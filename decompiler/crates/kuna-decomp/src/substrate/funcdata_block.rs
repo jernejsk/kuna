@@ -2510,57 +2510,62 @@ impl Funcdata {
     /// through the return-address register (the jump-table `fail_return` mode).
     /// `glb.default_return_addr == None` (C++ `space == 0`, no standard return
     /// storage in the cspec) yields `false`, exactly as the C++ does.
+    ///
+    /// (kuna) ARM's cspecs state no return address, so there the entry `lr`
+    /// stands in, and a join passes when every input reaches it: Ghidra's
+    /// `ArmAnalyzer` marks a computed jump a return when constant propagation
+    /// gives it the entry `lr`, through the stack and across joins.
     pub fn test_for_return_address(&self, vn: VarnodeId) -> bool {
-        let retaddr = match self.get_arch().default_return_addr.as_ref() {
-            Some(rd) => rd,
-            None => return false, // No standard storage location to compare to
+        let arch = self.get_arch();
+        let (retaddr, joins) = match (&arch.default_return_addr, &arch.arm_link_return_addr) {
+            (Some(rd), _) => (rd, false),
+            (None, Some(rd)) => (rd, true),
+            (None, None) => return false, // No standard storage location to compare to
         };
         let ra_space = match retaddr.space.as_ref() {
             Some(sp) => sp,
             None => return false,
         };
-        let mut cur = vn;
-        // Follow the def chain while the Varnode is written.
-        while self.vbank().get(cur).map(|v| v.is_written()).unwrap_or(false) {
-            let op = self.vbank().get(cur).unwrap().get_def().unwrap();
-            let opc = self.obank().get(op).map(|o| o.code());
-            match opc {
-                Some(OpCode::CPUI_INDIRECT) | Some(OpCode::CPUI_COPY) => {
-                    cur = match self.obank().get(op).and_then(|o| o.get_in(0)) {
-                        Some(v) => v,
-                        None => return false,
-                    };
+        let mut work = vec![vn];
+        let mut seen: Vec<VarnodeId> = Vec::new();
+        while let Some(cur) = work.pop() {
+            if seen.contains(&cur) {
+                continue;
+            }
+            if joins && seen.len() == 64 {
+                return false;
+            }
+            seen.push(cur);
+            let Some(v) = self.vbank().get(cur) else { return false };
+            if !v.is_written() {
+                // Compare the terminal Varnode to the return address's storage
+                // and require it be a function input (C++ `vn->isInput()`).
+                if v.get_space().get_index() != ra_space.get_index()
+                    || v.get_offset() != retaddr.offset
+                    || v.get_size() != retaddr.size as int4
+                    || !v.is_input()
+                {
+                    return false;
                 }
-                Some(OpCode::CPUI_INT_AND) => {
+                continue;
+            }
+            let Some(op) = v.get_def().and_then(|op| self.obank().get(op)) else { return false };
+            match op.code() {
+                OpCode::CPUI_INDIRECT | OpCode::CPUI_COPY => work.extend(op.get_in(0)),
+                OpCode::CPUI_INT_AND => {
                     // Only allow "alignment" style masking (constant mask).
-                    let in1 = match self.obank().get(op).and_then(|o| o.get_in(1)) {
-                        Some(v) => v,
-                        None => return false,
-                    };
-                    if !self.vbank().get(in1).map(|v| v.is_constant()).unwrap_or(false) {
+                    if !op.get_in(1).and_then(|c| self.vbank().get(c)).is_some_and(|c| c.is_constant()) {
                         return false;
                     }
-                    cur = match self.obank().get(op).and_then(|o| o.get_in(0)) {
-                        Some(v) => v,
-                        None => return false,
-                    };
+                    work.extend(op.get_in(0));
+                }
+                OpCode::CPUI_MULTIEQUAL if joins => {
+                    work.extend((0..op.num_input()).filter_map(|i| op.get_in(i)));
                 }
                 _ => return false,
             }
         }
-        // Compare the terminal Varnode to defaultReturnAddr's storage and require
-        // it be a function input (C++ `vn->isInput()`).
-        let v = match self.vbank().get(cur) {
-            Some(v) => v,
-            None => return false,
-        };
-        if v.get_space().get_index() != ra_space.get_index()
-            || v.get_offset() != retaddr.offset
-            || v.get_size() != retaddr.size as int4
-        {
-            return false;
-        }
-        v.is_input()
+        true
     }
 
     /// Recover a jump-table for a BRANCHIND using the existing flow, running the

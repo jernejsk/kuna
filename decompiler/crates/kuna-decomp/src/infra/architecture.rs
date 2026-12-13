@@ -4071,6 +4071,11 @@ impl Architecture {
             .default_return_addr
             .clone()
             .or_else(|| self.translate.probe_register_varnode(b"ra"));
+        ctx.arm_link_return_addr = self
+            .archid
+            .starts_with("ARM:")
+            .then(|| self.translate.probe_register_varnode(b"lr"))
+            .flatten();
         ctx.trim_recurse_max = self.trim_recurse_max;
         ctx.max_implied_ref = self.max_implied_ref;
         ctx.max_term_duplication = self.max_term_duplication;

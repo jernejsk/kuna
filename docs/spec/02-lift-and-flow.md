@@ -177,8 +177,10 @@ lives in `decompiler/crates/kuna-decomp/src/p2_lift/kuna_ppcpcread.rs (is_pc_cap
 The A32 single-register `POP {pc}` alias (`ldr pc,[sp],#4`) lifts as a return,
 including its conditional forms. Its address mode still advances SP by four
 bytes and its PC write preserves interworking. Other PC loads retain their
-existing branch behavior; an explicitly prepared LR retains the indirect-call
-form. This is a SLEIGH correctness repair, without an inference option.
+existing branch behavior, and jump-table recovery turns those that load the
+entry `lr` into returns (below); an explicitly prepared LR retains the
+indirect-call form. This is a SLEIGH correctness repair, without an inference
+option.
 
 The 16-bit Thumb `stmia Rn!,{list}` always writes the base back, adding four
 bytes per listed register, and disassembles with the `!`. Upstream gave it
@@ -2629,6 +2631,16 @@ never emulate -- but its only failing arm (the uninjected-CALLOTHER
 classification) is a stubbed loss, so in live kuna the check always passes, and `funcdata_block.rs (Funcdata::test_for_return_address)`
 recognizes a BRANCHIND whose input chains back to the saved return address —
 that is a return, not a switch (`RecoveryMode::FailReturn`).
+(kuna) ARM's cspecs state no `<returnaddress>`, so upstream's test never
+fires there, and Ghidra instead relies on `ArmAnalyzer`, which marks a
+computed jump a return when constant propagation gives it the entry `lr`. On
+an `ARM:` language the test uses `lr` as the return address
+(`context.rs (ArchContext::arm_link_return_addr)`) and also passes a MULTIEQUAL when every
+input reaches the entry `lr`. A `ldr pc,[sp],#N` epilogue that drops stack
+words (libgcc's `__aeabi_dcmplt`, variadic functions), a
+Thumb-1 `pop {r3}; bx r3` and the A32 `ldr pc,[sp],#8` therefore return,
+also when calls that receive stack addresses lie on some paths to them. A
+jump to any other value, such as a pushed `r0`, stays an indirect call.
 
 Failure demotes: `flow.rs (FlowInfo::truncate_indirect_jump)` rewrites the
 BRANCHIND to a RETURN (`fail_return`, warning `"Treating indirect jump as
