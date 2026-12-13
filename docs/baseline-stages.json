@@ -1,7 +1,7 @@
 {
   "data_footer": [
-    7418,
-    7418
+    7423,
+    7423
   ],
   "passing": [
     "data:64-bit logical shift retains unsigned destination",
@@ -169,6 +169,11 @@
     "data:ARM-FRAME-INVENTORY #4: the literal guard preserves the incoming value",
     "data:ARM-FRAME-INVENTORY #5: disabling the guard reproduces the literal entry",
     "data:ARM-FRAME-INVENTORY #6: disabling the guard clobbers the incoming value",
+    "data:ARMELFENTRY #1: the Thumb entry decodes",
+    "data:ARMELFENTRY #2: the entry passes the A32 helper's result to the Thumb helper",
+    "data:ARMELFENTRY #3: the bl target above the blx target keeps Thumb",
+    "data:ARMELFENTRY #4: the blx target decodes as A32",
+    "data:ARMELFENTRY #5: the A32 helper's blx target decodes as Thumb",
     "data:ARMFUNCMODE #1: for a size-0 symbol, arm_helper decodes as Thumb",
     "data:ARMFUNCMODE #2: arm_helper decodes as A32 in the three other passes",
     "data:ARMFUNCMODE #3: the A32 body appears in the three other passes",

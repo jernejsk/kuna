@@ -2428,11 +2428,22 @@ pub fn arm_isa_hint(file: &object::File, bytes: &[u8]) -> Option<bool> {
     }
 }
 
-/// The normalized entry of a PE image whose machine word leaves the mode to the
-/// entry bit and whose `AddressOfEntryPoint` carries it: the seed for the
-/// `entrythumbflow` walk. `None` for every other image.
+/// The normalized entry of an image whose entry carries the Thumb bit and
+/// whose metadata states no other mode, the seed for the `entrythumbflow`
+/// walk: a PE whose machine word leaves the mode to the entry bit, or a linked
+/// ARM ELF with no mapping symbol, no Thumb function symbol and no Cortex-M
+/// vector table (AAELF32 gives `e_entry` bit 0 the meaning of a Thumb
+/// `STT_FUNC` value). `None` for every other image.
 pub fn arm_entry_thumb_hint(file: &object::File, bytes: &[u8]) -> Option<u64> {
-    if pe_arm_mode_policy(container_machine(file, bytes)?, false)? != ArmModePolicy::EntryBit {
+    if file.format() == object::BinaryFormat::Elf {
+        if file.architecture() != object::Architecture::Arm
+            || file.kind() == object::ObjectKind::Relocatable
+            || !crate::loader::arm_markers::scan_arm_markers(file).context_paints.is_empty()
+            || !crate::analyzers::entry::cortexm_thumb_paints(file, true).is_empty()
+        {
+            return None;
+        }
+    } else if pe_arm_mode_policy(container_machine(file, bytes)?, false)? != ArmModePolicy::EntryBit {
         return None;
     }
     let (entry, thumb) = crate::analyzers::entry::image_code_entry(file, bytes)?;
@@ -3267,6 +3278,21 @@ mod tests {
         let image = ObjectLoadImage::from_bytes("arm-machine.exe", &bytes).expect("loads without a target");
         assert_eq!(image.arch_id(), b"ARM:LE:32:v8:windows");
         assert_eq!(image.image_entry(), Some(0x401000), "the retained entry is a code address");
+    }
+
+    #[test]
+    fn arm_elf_entry_bit_seeds_the_walk_only_where_no_metadata_states_a_mode() {
+        let hint = |name: &str| {
+            let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+            let bytes = std::fs::read(&path).expect("read ARM ELF fixture");
+            let file = object::File::parse(bytes.as_slice()).expect("parse ARM ELF fixture");
+            arm_entry_thumb_hint(&file, &bytes)
+        };
+        assert_eq!(hint("arm_interwork_thumb_entry_le32"), Some(0x20000c0));
+        assert_eq!(hint("arm_interwork_le32"), None, "an even entry is A32");
+        assert_eq!(hint("arm_walkmode_mapsyms_le32"), None, "mapping symbols state the modes");
+        assert_eq!(hint("globalref_flash_armv7m"), None, "Thumb function symbols state the modes");
+        assert_eq!(hint("condcall_le32"), None, "a Cortex-M vector table paints the image");
     }
 
     #[test]

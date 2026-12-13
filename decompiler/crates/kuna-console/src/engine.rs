@@ -5937,7 +5937,8 @@ pub(crate) fn bootstrap_object(
     // The container's ARM decode-mode evidence, read off the one policy table
     // both PE-family loaders share: a whole-image claim paints every code
     // section; an entry that only carries the Thumb bit arms the
-    // `entrythumbflow` walk, exactly as a TE with that shape does.
+    // `entrythumbflow` walk, exactly as a TE with that shape does, and so does
+    // the odd `e_entry` of an ARM ELF whose metadata states no mode.
     let arch_id = sleigh.arch_id().to_string();
     sleigh.base_mut().unwrap().runtime_code_relocation = loader.runtime_code_relocation;
     let parsed = is_arm32_language(&arch_id)

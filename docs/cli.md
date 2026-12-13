@@ -1770,7 +1770,11 @@ objects whose machine prefix the generic object parser does not recognize.
 `strings`, and `xrefs`. It controls ARM32's per-address `TMode`
 context, which a language id alone cannot select. `auto` is the default: kuna
 uses ELF mapping/FUNC markers, Cortex-M metadata, and Thumb-specific PE/COFF
-machine values when the resolved decoder is ARM32. These inferred hints preserve
+machine values when the resolved decoder is ARM32. On a linked ELF with none of
+those markers and no vector table, an `e_entry` with the Thumb bit set starts the
+same entry-reachable Thumb walk a PE or TE entry with that bit does (see UEFI TE
+images below), so a stripped image's Thumb entry and the code it reaches decode
+as Thumb. These inferred hints preserve
 an explicit non-ARM `--target`; explicit `--isa arm|thumb` still requires ARM32.
 Explicit `arm` or `thumb` takes precedence over that metadata
 during discovery, cross-reference analysis, and graph assembly as well as
