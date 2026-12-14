@@ -5,6 +5,15 @@
 //! the mode on each edge rather than inheriting writes from unrelated bytes.
 //! Extents and call-result evidence are read from a partition decoded in the
 //! modes the decompiler will use.
+//!
+//! The sweep and the candidate walk hold `TMode` as the proof walk does. A
+//! `BLX` commits its target's mode into the context database, which fills it
+//! up to the next set point: every byte above a target the sweep had already
+//! passed, the rest of the calling Thumb function included, then decoded as
+//! A32, so calls after the first `BLX` were lost, and a function the seeds do
+//! not reach listed none of the A32 functions it calls. Each edge now carries
+//! its mode instead, a `BLX` switching it along its own flow only, as Ghidra's
+//! `ArmAnalyzer` sets `TMode` at the target address alone.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,21 +52,44 @@ pub(super) fn discover(
     let field = ModeField::from_arch(arch)?;
     let hint = field.get(arch, space, seeds[0]);
     let scratch = translate.context_scope()?;
+    scratch.protect_variable(b"TMode").ok()?;
     let mut changed_context = false;
+    let mut swept_modes: Vec<(u64, u32)> = Vec::new();
     let mut entries = sweep_call_targets(translate, space, ranges, None, || {
-        if !changed_context {
-            changed_context = !translate.last_context_commits().is_empty();
+        let commits = translate.last_context_commits();
+        if !commits.is_empty() {
+            changed_context = true;
+            swept_modes.extend(field.commits(&commits));
         }
     });
     entries.extend_from_slice(seeds);
     entries.sort_unstable();
     entries.dedup();
+    // A swept call target starts in the one mode the sweep's calls gave it;
+    // a seed in the input mode.
+    swept_modes.sort_unstable();
+    swept_modes.dedup();
+    let mut sorted_seeds = seeds.to_vec();
+    sorted_seeds.sort_unstable();
+    let roots: Vec<ModeAddress> = entries
+        .iter()
+        .map(|&addr| {
+            let lo = swept_modes.partition_point(|&(at, _)| at < addr);
+            let hi = swept_modes.partition_point(|&(at, _)| at <= addr);
+            let mode = match &swept_modes[lo..hi] {
+                &[(_, mode)] if sorted_seeds.binary_search(&addr).is_err() => mode,
+                _ => hint,
+            };
+            ModeAddress { addr, mode }
+        })
+        .collect();
     let mut walk = Walk {
         translate, space, field, hint,
         ops: Vec::new(), functions: Vec::new(), pending: Vec::new(),
         visited: FxHashSet::default(), visited_functions: FxHashSet::default(), call_modes: Vec::new(),
     };
-    walk.enqueue_roots(&entries);
+    walk.functions.extend(roots.iter().map(|&location| Item { location, called: false }));
+    walk.call_modes.extend(roots.iter().filter(|root| root.mode != hint).map(|root| (root.addr, root.mode)));
     walk.run(ranges, None, &mut changed_context);
     drop(scratch);
     entries.clear();
@@ -92,9 +124,12 @@ pub(super) fn discover(
         mode_paints = proof.mode_paints(&coverage, hint, &starts);
         let alternate = alternate_spans(&mode_paints, hint);
         push_entry_stops(&starts, &alternate, &coverage, hint, &mut mode_paints);
-        // Only measurement reads a mode the candidate walk's calls committed
-        // at an entry, and only where the proof is silent and they agree.
-        let proven: FxHashSet<u64> = walk.visited_functions.iter().map(|item| item.location.addr).collect();
+        // An entry no proven call reaches takes the one mode the candidate
+        // walk's calls gave it; a seed's input hint alone is no evidence.
+        let proven: FxHashSet<u64> = walk.visited_functions.iter()
+            .filter(|item| item.called)
+            .map(|item| item.location.addr)
+            .collect();
         let mut call_modes = std::mem::take(&mut walk.call_modes);
         call_modes.sort_unstable();
         call_modes.dedup();
@@ -116,6 +151,9 @@ pub(super) fn discover(
         arch, translate, space, ranges, &entries, &mode_paints, &entry_modes, hint,
         std::mem::take(assertion_roots),
     );
+    // The decompiler reads the same modes: an entry's point paint fills its
+    // body up to the next entry stop, so it goes after the bounded paints.
+    mode_paints.extend(entry_modes);
     Some(RawDiscovery {
         entries,
         dos_exits: Default::default(),
@@ -130,9 +168,8 @@ pub(super) fn discover(
 /// ordinary raw path reads from its partition, and the partition unless a
 /// declared root's measurement consumed it. Decode that partition with
 /// `mode_paints` applied and TMode held, inside a scope that is discarded
-/// afterwards. An entry the seeds do not reach is decoded from the mode a
-/// `BLX` in the candidate walk committed at it (`entry_modes`), as that caller
-/// decompiled first would set it.
+/// afterwards. An entry the seeds do not reach is decoded from the one mode
+/// the candidate walk's calls gave it (`entry_modes`), as the decompiler will.
 #[allow(clippy::too_many_arguments)]
 fn listing_evidence(
     arch: &Architecture,
@@ -178,9 +215,9 @@ struct Walk<'a> {
     ops: Vec<RawOp>,
     functions: Vec<Item>,
     pending: Vec<Item>,
-    visited: FxHashSet<u64>,
+    visited: FxHashSet<ModeAddress>,
     visited_functions: FxHashSet<Item>,
-    /// The `TMode` each direct call of the candidate walk committed at its target.
+    /// The `TMode` each direct call of the candidate walk gave its target.
     call_modes: Vec<(u64, u32)>,
 }
 
@@ -205,9 +242,9 @@ impl Walk<'_> {
     /// The raw inventory needs only addresses, not a Listing's instruction,
     /// function or reference models. Use the same two-level worklist for both
     /// traversals, and the Listing's classifier and executable admission rule.
-    /// With no carried mode this preserves the legacy LIFO decode order.
+    /// Both carry the mode on each edge, in the legacy LIFO decode order.
     fn run(&mut self, coverage: &[(u64, u64)], mut proof: Option<&mut Proof>, changed_context: &mut bool) {
-        let mut reads = proof.as_ref().map(|_| self.field.read_override(self.translate));
+        let mut reads = self.field.read_override(self.translate);
         let mut return_budget = RETURN_SEARCH_LIMIT;
         loop {
             while let Some(item) = self.next() {
@@ -220,19 +257,17 @@ impl Walk<'_> {
                     if !addr.is_multiple_of(alignment) || proof.revisit(item, &mut self.pending) {
                         continue;
                     }
-                } else if !self.visited.insert(addr) {
+                } else if !self.visited.insert(item.location) {
                     continue;
                 }
-                if let Some(reads) = &mut reads {
-                    reads.set(Some(mode));
-                }
+                reads.set(Some(mode));
                 let len = decode_ops(self.translate, addr, self.space, &mut self.ops);
                 if proof.is_none() && !*changed_context {
                     *changed_context = !self.translate.last_context_commits().is_empty();
                 }
                 let Ok(len @ 1..) = len else {
                     if proof.is_none() {
-                        self.visited.remove(&addr);
+                        self.visited.remove(&item.location);
                     }
                     continue;
                 };
@@ -247,14 +282,10 @@ impl Walk<'_> {
                         if !in_exec(coverage, target) {
                             continue;
                         }
-                        let target_mode = if proof.is_some() {
-                            self.field.successor(target, mode, &commits)
-                        } else {
-                            if let Some(committed) = self.field.committed(target, &commits) {
-                                self.call_modes.push((target, committed));
-                            }
-                            mode
-                        };
+                        let target_mode = self.field.successor(target, mode, &commits);
+                        if proof.is_none() {
+                            self.call_modes.push((target, target_mode));
+                        }
                         let location = ModeAddress { addr: target, mode: target_mode };
                         self.functions.push(Item { location, called: proof.is_some() });
                         callee.get_or_insert(location);
