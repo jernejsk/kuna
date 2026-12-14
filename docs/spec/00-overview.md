@@ -3858,7 +3858,9 @@ executable byte-backed region;
 reads each slot in the language's instruction byte order and each literal in
 its data byte order (they differ on BE8), and takes `B <target>` (not `B .`)
 and `LDR PC, [PC, #±imm]` whose literal is a word-aligned A32 address or, with
-bit 0 set, a Thumb one; any other slot yields nothing. Slot 0 must yield a
+bit 0 set, a Thumb one; in the last slot an unconditional instruction other
+than a branch is FIQ code in place, an A32 handler at the slot itself; any
+other slot yields nothing. Slot 0 must yield a
 handler. Each handler is a stated entry in its mode (`MapPlan::entry_modes`),
 the eight slot words are painted A32 after the region modes, and the literal
 words join the sweep-excluded spans. Handlers are named `Reset_Handler`,

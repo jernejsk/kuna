@@ -9962,9 +9962,11 @@ and the stops. A mode the load states for a start beats all of these: a
 memory-map or raw entry's `arm`/`thumb` or odd address
 (`ConsoleProgram::pending_entry_isas`), and an odd `--define-function`,
 `--boundaries` or function-assertion start (Thumb). The candidate walk and
-the proof descent start such a seed in its stated mode, as call-backed, and
-a stated mode its address does not default to requires the proof descent
-even when no traversal wrote context. Where the spans leave a stated start in
+the proof descent start such a seed in its stated mode, as call-backed, even
+where its address defaults to that mode (the default may hold only at the
+start: an A32 exception slot whose code runs on into Thumb input), and the
+proof descent runs whenever the candidate walk decoded any instruction in a
+mode its address does not default to, even when no traversal wrote context. Where the spans leave a stated start in
 another mode, the start's mode is set there as a point paint after the
 spans and stops, running up to the next entry stop. A declared odd start is
 also painted Thumb when it is declared (`ConsoleProgram::declare_thumb_start`,

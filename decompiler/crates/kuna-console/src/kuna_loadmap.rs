@@ -240,8 +240,8 @@ pub enum VectorTable {
     /// A classic ARM exception table (ARMv4 to ARMv7-A/R): eight A32
     /// instructions, each `B <handler>` or `LDR PC, [PC, #±imm]` with its
     /// handler's address in a literal word. A literal with bit 0 set is a
-    /// Thumb handler; a slot holding anything else (`B .`, FIQ code in place)
-    /// seeds nothing. The slots decode as A32 whatever the load's mode, and
+    /// Thumb handler; FIQ code in place in the last slot is an A32 handler at
+    /// the slot; any other slot (`B .`, a reserved word) seeds nothing. The slots decode as A32 whatever the load's mode, and
     /// the handlers start in their own mode, with CMSIS-Core(A) style names
     /// (`Reset_Handler`, `Undef_Handler`, `SVC_Handler`, `PAbt_Handler`,
     /// `DAbt_Handler`, `IRQ_Handler`, `FIQ_Handler`) on a Cortex-M table's

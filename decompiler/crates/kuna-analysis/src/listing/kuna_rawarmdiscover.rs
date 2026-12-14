@@ -121,7 +121,12 @@ pub(super) fn discover(
     let mut mode_paints = Vec::new();
     let mut entry_modes = Vec::new();
 
-    if changed_context || stated_alternate {
+    // A stated start whose code runs on into input of the other mode decodes
+    // in a mode the input does not give without committing one.
+    let decoded_alternate = changed_context
+        || stated_alternate
+        || walk.visited.iter().any(|location| location.mode != hints.at(location.addr));
+    if decoded_alternate {
         // A commit-free compatibility walk already used the input modes
         // throughout. Otherwise even a non-mode write could have hidden a
         // seed-reached edge, so the decision does not depend on spotting BLX.
@@ -256,14 +261,19 @@ struct Walk<'a> {
 }
 
 impl Walk<'_> {
-    /// Each root in the mode it states, else its input mode. A stated mode
-    /// its address does not default to is evidence, as a call's is.
+    /// Each root in the mode it states, else its input mode. A stated mode is
+    /// evidence, as a call's is, even where its address defaults to it: the
+    /// default may hold only at the start (an A32 exception slot whose code
+    /// runs on into Thumb input).
     fn enqueue_roots(&mut self, roots: &[u64], stated: &BTreeMap<u64, u32>) {
         let hints = self.hints;
         self.functions.extend(roots.iter().map(|&addr| {
             let hint = hints.at(addr);
-            let mode = stated.get(&addr).copied().unwrap_or(hint);
-            Item { location: ModeAddress { addr, mode }, called: mode != hint }
+            let (mode, called) = match stated.get(&addr) {
+                Some(&mode) => (mode, true),
+                None => (hint, false),
+            };
+            Item { location: ModeAddress { addr, mode }, called }
         }));
     }
 

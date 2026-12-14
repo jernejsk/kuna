@@ -334,8 +334,8 @@ fn a_classic_arm_table_seeds_its_handlers_in_their_own_modes() {
     assert_eq!(
         names,
         [
-            (0x2c, "Reset_Handler"), (0x3c, "Undef_Handler"), (0x40, "SVC_Handler"), (0x4c, "sub_4c"),
-            (0x58, "IRQ_Handler"), (0x68, "sub_68"), (0x6e, "sub_6e"),
+            (0x1c, "FIQ_Handler"), (0x2c, "Reset_Handler"), (0x3c, "Undef_Handler"), (0x40, "SVC_Handler"),
+            (0x4c, "sub_4c"), (0x58, "IRQ_Handler"), (0x68, "sub_68"), (0x6e, "sub_6e"),
         ],
         "{doc}"
     );
@@ -347,5 +347,36 @@ fn a_classic_arm_table_seeds_its_handlers_in_their_own_modes() {
     // A table-only map decodes as A32 by default and gives the same handlers.
     let map = armvec(dir.path(), "");
     let doc = json(&["functions", &map, "--memory-map", "--json"]);
-    assert_eq!(doc["count"], 7, "{doc}");
+    assert_eq!(doc["count"], 8, "{doc}");
+}
+
+/// At 0x0 (GNU as, armv7-a): b reset (0x40); b . four times; nop; b irq (0x30);
+/// FIQ code in place at 0x1c running past the table: `mov r8,#0x40000000; ldr
+/// r9,[r8]; add r9,r9,#1; str r9,[r8]; subs pc,lr,#4`; irq 0x30 A32 `blx
+/// 0x44`; reset 0x40 A32 `blx 0x4a`; 0x44 Thumb `movs r0,#3; adds r0,#4; bx
+/// lr`; 0x4a Thumb `bl 0x44; b 0x4a`.
+const FIQVEC: &str = "0e0000eafeffffeafeffffeafeffffeafeffffea00f020e3040000ea0181a0e3009098e5019089e2009088e5\
+04f05ee20f502de9020000fa0f50bde804f05ee2000000fb032004307047fff7fbfffce7";
+
+#[test]
+fn fiq_code_in_place_decodes_as_a32_past_the_table() {
+    let dir = tempfile::tempdir().unwrap();
+    let bytes: Vec<u8> = (0..FIQVEC.len()).step_by(2).map(|i| u8::from_str_radix(&FIQVEC[i..i + 2], 16).unwrap()).collect();
+    std::fs::write(dir.path().join("fiqvec.bin"), bytes).unwrap();
+    let fiq = |lines: &str, name: &str| {
+        let path = dir.path().join("fiqvec.map");
+        std::fs::write(&path, format!("target ARM:LE:32:v7:default\nisa thumb\nregion 0x0 r-x file=fiqvec.bin\nvectors arm 0x0\n{lines}")).unwrap();
+        let doc = json(&["decompile-all", path.to_str().unwrap(), "--memory-map", "--json"]);
+        let function = doc["functions"].as_array().unwrap().iter().find(|f| f["address"] == 0x1c).cloned();
+        let function = function.unwrap_or_else(|| panic!("{doc}"));
+        assert_eq!(function["name"], name, "{doc}");
+        let code = function["code"].as_str().unwrap();
+        // The whole body is A32: the counter at 0x40000000 is read, bumped and stored.
+        assert!(code.contains("0x40000000") && code.contains("+ 1") && !code.contains("halt"), "{code}");
+        assert!(doc.get("bad_instruction_functions").is_none(), "{doc}");
+    };
+    // The slot itself is the handler.
+    fiq("", "FIQ_Handler");
+    // A stated entry names it, and its stated mode holds past the eight slots.
+    fiq("entry 0x1c=fiq arm\n", "fiq");
 }

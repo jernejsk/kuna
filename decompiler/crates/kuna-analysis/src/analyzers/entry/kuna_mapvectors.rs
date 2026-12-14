@@ -79,9 +79,11 @@ pub struct HarvestedArmTable {
 
 /// Harvest the classic (pre-Cortex-M) ARM exception table at `address`: eight
 /// A32 instructions, each `B <handler>` or `LDR PC, [PC, #±imm]` naming a word
-/// that holds the handler's address (bit 0 set: a Thumb handler). A slot
-/// branching to itself (`B .`) or holding anything else (in-place FIQ code, a
-/// `MOVS PC, LR`, a reserved word) seeds nothing. `read_insn` reads a slot in
+/// that holds the handler's address (bit 0 set: a Thumb handler). The FIQ slot,
+/// the last, may hold the handler's first instruction instead, as the
+/// architecture allows: an unconditional A32 instruction there is an A32
+/// handler at the slot itself. Any other slot branching to itself (`B .`) or
+/// holding anything else (a reserved word) seeds nothing. `read_insn` reads a slot in
 /// the instruction byte order, `read_data` a literal in the data byte order,
 /// each `None` past the bytes.
 pub fn harvest_arm_table(
@@ -110,6 +112,9 @@ pub fn harvest_arm_table(
                 1 | 3 => Some((value & !1, true)),
                 _ => None,
             }
+        } else if slot == ARM_VECTOR_SLOTS - 1 && word >> 28 == 0xe && word & 0x0e00_0000 != 0x0a00_0000 {
+            // FIQ code in place: anything unconditional but a branch.
+            Some((at, false))
         } else {
             None
         };
@@ -287,7 +292,8 @@ mod tests {
     #[test]
     fn classic_arm_table_branches_and_literals_in_either_mode() {
         // 0x0: b 0x100; ldr pc,[pc,#0x18] (0x24); b .; ldr pc,[pc,#0x18] (0x2c, Thumb);
-        // b 0x100; nop; ldr pc,[pc,#0x10] (0x30); subs pc,lr,#4 (FIQ in place).
+        // b 0x100; nop; ldr pc,[pc,#0x10] (0x30); subs pc,lr,#4 (FIQ in place, an A32
+        // handler at the slot).
         let words: [u32; 13] = [
             0xea00_003e, 0xe59f_f018, 0xeaff_fffe, 0xe59f_f018, 0xea00_003a, 0xe1a0_0000,
             0xe59f_f010, 0xe25e_f004, 0x0000_0000, 0x0000_0200, 0x0000_0000, 0x0000_0301,
@@ -295,7 +301,10 @@ mod tests {
         ];
         let read = |at: u64| words.get((at / 4) as usize).copied();
         let got = harvest_arm_table(0, &read, &read, &|t| t < 0x1000);
-        assert_eq!(got.handlers, vec![(0, 0x100, false), (1, 0x200, false), (3, 0x300, true), (4, 0x100, false)]);
+        assert_eq!(
+            got.handlers,
+            vec![(0, 0x100, false), (1, 0x200, false), (3, 0x300, true), (4, 0x100, false), (7, 0x1c, false)]
+        );
         assert_eq!(got.literals, vec![0x24, 0x2c, 0x30]);
         // A literal is read in the data byte order, a slot in the instruction one.
         let swapped = |at: u64| read(at).map(u32::swap_bytes);

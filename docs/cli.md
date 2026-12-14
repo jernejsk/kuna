@@ -1929,9 +1929,10 @@ An ARM32 entry may state its own mode, which beats every other source:
 `--define-function`, `--boundaries` or `--assert function` start is Thumb in
 the same way, on any ARM32 input: the declared extent (or, without one, the code
 from the start up to the next place a mode is set) decodes as Thumb. The order,
-strongest first: a mode stated for an entry or declared start; the mode flow
-gives (a `bx`/`blx` target, a vector slot with bit 0); a memory-map region's
-`isa=`; `--isa` or the map's `isa`.
+strongest first: a mode stated for an entry or declared start, which holds
+over the code that start reaches until flow switches it; the mode flow
+gives (a `bx`/`blx` target, a vector slot with bit 0, a vector table's A32
+slots); a memory-map region's `isa=`; `--isa` or the map's `isa`.
 
 An x86 real-mode image (`x86:LE:16:Real Mode`) also needs its code segment, the
 CS that a linear address is CS*16 + IP in. A file that ends inside the first
@@ -2086,8 +2087,10 @@ kuna decompile-all two.map --memory-map --addr 0x0
   `Reset_Handler`, `Undef_Handler`, `SVC_Handler`, `PAbt_Handler`,
   `DAbt_Handler`, `IRQ_Handler` or `FIQ_Handler` (a handler two slots share
   keeps a generated name, except reset). The handler starts in A32, or in Thumb
-  when the literal has bit 0 set. Any other slot (`B .`, FIQ code in place) is
-  left alone, slot 0 must reach a handler, the slots decode as A32 in any map,
+  when the literal has bit 0 set. FIQ code in place (an unconditional
+  instruction other than a branch in the last slot) is an A32 `FIQ_Handler` at
+  the slot, decoded as A32 past the table. Any other slot (`B .`, a reserved
+  word) is left alone, slot 0 must reach a handler, the slots decode as A32 in any map,
   and the literal words are never swept as code. Slots are read in the
   target's instruction byte order and literals in its data order, so a BE8
   (`ARM:LEBE`) image reads both correctly. The table implies `isa arm` when
