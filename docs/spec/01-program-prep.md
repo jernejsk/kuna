@@ -9954,6 +9954,23 @@ Neither the candidate sweep nor these context facts prove that unreferenced
 bytes are code, or infer an alternate entry mode without reachable
 interworking.
 
+The input mode is read per address: the load paints it (a memory-map
+region's `isa=`, else the load's ISA), so "input mode", "opposite mode" and
+the stops above all mean the mode painted at that address, and an image may
+hold opposite-mode spans of both modes, each bounded by the other's code
+and the stops. A mode the load states for a start beats all of these: a
+memory-map or raw entry's `arm`/`thumb` or odd address
+(`ConsoleProgram::pending_entry_isas`), and an odd `--define-function`,
+`--boundaries` or function-assertion start (Thumb). The candidate walk and
+the proof descent start such a seed in its stated mode, as call-backed, and
+a stated mode its address does not default to requires the proof descent
+even when no traversal wrote context. Where the spans leave a stated start in
+another mode, the start's mode is set there as a point paint after the
+spans and stops, running up to the next entry stop. A declared odd start is
+also painted Thumb when it is declared (`ConsoleProgram::declare_thumb_start`,
+over its extent, or from the start to the next point a mode is set), which
+is how an ELF or other non-raw ARM32 input reads an odd declaration.
+
 The ARM32 flow ends and literal pools, the Thumb call-result evidence and the
 declared-root extents described above are read from a `PARTITION_ONLY`
 Listing over the final entries, decoded in a discarded context scope with

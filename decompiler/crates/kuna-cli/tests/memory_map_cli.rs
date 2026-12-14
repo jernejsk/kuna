@@ -192,8 +192,10 @@ fn mistakes_are_named_and_other_commands_refuse_the_flag() {
         (&["functions", &missing, "--memory-map"], "two.map:7: cannot read rom.bin (resolved to "),
         (&["functions", &good, "--memory-map", "--base", "0"], "--base does not apply to --memory-map input"),
         (&["functions", &good, "--memory-map", "--raw-image"], "two ways to load a headerless image"),
-        (&["functions", &good, "--memory-map", "--isa", "arm", "--entry", "0x19"],
-         "--entry/--addr 0x19 is a Thumb address (bit 0 set), but this map decodes as arm"),
+        (&["functions", &good, "--memory-map", "--isa", "arm", "--entry", "0x19:arm"],
+         "two.map: --entry: entry 0x19 is a Thumb address (bit 0 set) but states arm"),
+        (&["functions", &good, "--memory-map", "--entry", "0x18:big"],
+         "--entry \"0x18:big\": unknown mode \"big\" (expected ADDR, ADDR:arm or ADDR:thumb)"),
         (&["decompile-all", &good, "--memory-map", "--jobs", "2"], "--jobs does not apply to --memory-map"),
         (&["decompile-graph", &good, "--memory-map"], "--memory-map is not supported by decompile-graph yet"),
         (&["decompile", &good, "0x0", "--memory-map"], "--memory-map is not supported by decompile yet"),
@@ -206,4 +208,96 @@ fn mistakes_are_named_and_other_commands_refuse_the_flag() {
         assert_ne!(status, 0, "{args:?} unexpectedly succeeded");
         assert!(stderr.contains(expected), "{args:?}: expected {expected:?}, got {stderr:?}");
     }
+}
+
+/// The island image of `raw_arm_discovery` (Thumb 0x8000..0x8010, A32
+/// 0x8010..0x8034, Thumb from 0x8034) as one file, or as three files of one
+/// mode each, with a map whose remaining lines are `lines`.
+fn island(dir: &Path, split: bool, lines: &str) -> String {
+    let bytes = crate::raw_arm_discovery::island_bytes();
+    let mut map = String::from("target ARM:LE:32:v7:default\n");
+    if split {
+        for (at, end, isa) in [(0x8000, 0x8010, "thumb"), (0x8010, 0x8034, "arm"), (0x8034, bytes.len() + 0x8000, "thumb")] {
+            let file = format!("{at:x}.bin");
+            std::fs::write(dir.join(&file), &bytes[at - 0x8000..end - 0x8000]).unwrap();
+            map += &format!("region 0x{at:x} r-x file={file} isa={isa}\n");
+        }
+    } else {
+        std::fs::write(dir.join("island.bin"), &bytes).unwrap();
+        map += "region 0x8000 r-x file=island.bin\n";
+    }
+    map += lines;
+    let path = dir.join(if split { "split.map" } else { "island.map" });
+    std::fs::write(&path, map).unwrap();
+    path.to_str().unwrap().to_owned()
+}
+
+fn rows(doc: &Value) -> Vec<(u64, &str)> {
+    fn code(f: &Value) -> &str {
+        f["code"].as_str().or(f["name"].as_str()).unwrap_or("")
+    }
+    doc["functions"].as_array().unwrap().iter().map(|f| (f["address"].as_u64().unwrap(), code(f))).collect()
+}
+
+#[test]
+fn a32_islands_in_thumb_code_decode_in_their_own_mode_through_a_map() {
+    let dir = tempfile::tempdir().unwrap();
+    let starts = [0x8000, 0x8010, 0x8024, 0x802c, 0x8034];
+    let check = |doc: &Value| {
+        let rows = rows(doc);
+        assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), starts, "{doc}");
+        assert!(rows[1].1.contains("+ a0"), "{doc}");
+        assert!(rows[2].1.contains("* 5"), "{doc}");
+        assert!(rows[3].1.contains("Wait_for_interrupt"), "{doc}");
+    };
+    // A BLX switches the mode at its target only; isa thumb is the default.
+    let map = island(dir.path(), false, "isa thumb\nentry 0x8001\n");
+    check(&json(&["decompile-all", &map, "--memory-map", "--json"]));
+    // Each region states its mode, and no default is needed.
+    let map = island(dir.path(), true, "entry 0x8001\n");
+    check(&json(&["decompile-all", &map, "--memory-map", "--json"]));
+}
+
+#[test]
+fn an_entry_states_its_mode_over_the_default() {
+    let dir = tempfile::tempdir().unwrap();
+    // a_helper alone, reached by no flow: only its own mode places it.
+    let helper = |doc: &Value| -> String {
+        let rows = rows(doc);
+        let row = rows.iter().find(|r| r.0 == 0x8024).unwrap_or_else(|| panic!("{doc}"));
+        row.1.to_owned()
+    };
+    let map = island(dir.path(), false, "isa thumb\nentry 0x8024=helper arm\n");
+    let doc = json(&["decompile-all", &map, "--memory-map", "--json", "--functions", "helper"]);
+    assert!(helper(&doc).contains("a0 * 5"), "{doc}");
+    // The same from the command line: `ADDR:arm` over the load's thumb.
+    let map = island(dir.path(), false, "isa thumb\n");
+    let doc = json(&["decompile-all", &map, "--memory-map", "--json", "--entry", "0x8024:arm", "--addr", "0x8024"]);
+    assert!(helper(&doc).contains("a0 * 5"), "{doc}");
+    // An odd entry is Thumb in an arm map: t_caller, which calls the A32 code.
+    let map = island(dir.path(), false, "isa arm\nentry 0x8035\n");
+    let doc = json(&["functions", &map, "--memory-map", "--json"]);
+    let starts: Vec<u64> = rows(&doc).iter().map(|r| r.0).collect();
+    assert!(starts.contains(&0x8034) && starts.contains(&0x8010) && starts.contains(&0x8024), "{doc}");
+    // An entry may not state a mode its address contradicts.
+    let map = island(dir.path(), false, "isa thumb\nentry 0x8035 arm\n");
+    let (_stdout, stderr, status) = kuna(&["functions", &map, "--memory-map"]);
+    assert_ne!(status, 0);
+    assert!(stderr.contains("island.map:4: entry 0x8035 is a Thumb address (bit 0 set) but states arm"), "{stderr}");
+}
+
+#[test]
+fn boundaries_apply_to_a_map_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let map = island(dir.path(), false, "isa thumb\nentry 0x8001\n");
+    let doc = json(&["functions", &map, "--memory-map", "--json", "--boundaries", "0x8010-0x8034=a_block"]);
+    let names: Vec<(u64, &str)> = doc["functions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["address"].as_u64().unwrap(), f["name"].as_str().unwrap()))
+        .collect();
+    // The range is one A32 function: the starts discovery finds inside it go.
+    assert_eq!(names, [(0x8000, "sub_8000"), (0x8010, "a_block"), (0x8034, "sub_8034")], "{doc}");
+    assert_eq!(doc["boundaries"]["dropped_inside"], 2, "{doc}");
 }

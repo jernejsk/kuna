@@ -37,12 +37,29 @@ use super::walk::in_exec;
 use super::{Listing, ListingDetail, kuna_callerreads, kuna_rawextent};
 use crate::pass::ContextPaint;
 
+/// The input mode at each address: the `TMode` the load painted (the
+/// region's mode or the load's), read before discovery writes anything.
+#[derive(Clone, Copy)]
+struct Hints<'a> {
+    arch: &'a Architecture,
+    space: &'a Rc<AddrSpace>,
+    field: &'a ModeField,
+}
+
+impl Hints<'_> {
+    fn at(&self, addr: u64) -> u32 {
+        self.field.get(self.arch, self.space, addr)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn discover(
     arch: &Architecture,
     translate: &dyn Translate,
     space: &Rc<AddrSpace>,
     ranges: &[(u64, u64)],
     seeds: &[u64],
+    stated: &BTreeMap<u64, u32>,
     assertion_roots: &mut BTreeSet<u64>,
     declared: &[u64],
 ) -> Option<RawDiscovery> {
@@ -50,7 +67,10 @@ pub(super) fn discover(
         return None;
     }
     let field = ModeField::from_arch(arch)?;
-    let hint = field.get(arch, space, seeds[0]);
+    let hints = Hints { arch, space, field: &field };
+    // A start stated in a mode its address does not default to needs the
+    // proof walk to place that mode.
+    let stated_alternate = stated.iter().any(|(&addr, &mode)| in_exec(ranges, addr) && mode != hints.at(addr));
     let scratch = translate.context_scope()?;
     scratch.protect_variable(b"TMode").ok()?;
     let mut changed_context = false;
@@ -65,8 +85,8 @@ pub(super) fn discover(
     entries.extend_from_slice(seeds);
     entries.sort_unstable();
     entries.dedup();
-    // A swept call target starts in the one mode the sweep's calls gave it;
-    // a seed in the input mode.
+    // A seed starts in the mode it states, else in its input mode; a swept
+    // call target in the one mode the sweep's calls gave it.
     swept_modes.sort_unstable();
     swept_modes.dedup();
     let mut sorted_seeds = seeds.to_vec();
@@ -76,20 +96,24 @@ pub(super) fn discover(
         .map(|&addr| {
             let lo = swept_modes.partition_point(|&(at, _)| at < addr);
             let hi = swept_modes.partition_point(|&(at, _)| at <= addr);
-            let mode = match &swept_modes[lo..hi] {
-                &[(_, mode)] if sorted_seeds.binary_search(&addr).is_err() => mode,
-                _ => hint,
+            let seed = sorted_seeds.binary_search(&addr).is_ok();
+            let mode = match (stated.get(&addr), &swept_modes[lo..hi]) {
+                (Some(&mode), _) if seed => mode,
+                (_, &[(_, mode)]) if !seed => mode,
+                _ => hints.at(addr),
             };
             ModeAddress { addr, mode }
         })
         .collect();
     let mut walk = Walk {
-        translate, space, field, hint,
+        translate, space, field: &field, hints,
         ops: Vec::new(), functions: Vec::new(), pending: Vec::new(),
         visited: FxHashSet::default(), visited_functions: FxHashSet::default(), call_modes: Vec::new(),
     };
     walk.functions.extend(roots.iter().map(|&location| Item { location, called: false }));
-    walk.call_modes.extend(roots.iter().filter(|root| root.mode != hint).map(|root| (root.addr, root.mode)));
+    walk.call_modes.extend(
+        roots.iter().filter(|root| root.mode != hints.at(root.addr)).map(|root| (root.addr, root.mode)),
+    );
     walk.run(ranges, None, &mut changed_context);
     drop(scratch);
     entries.clear();
@@ -97,8 +121,8 @@ pub(super) fn discover(
     let mut mode_paints = Vec::new();
     let mut entry_modes = Vec::new();
 
-    if changed_context {
-        // A commit-free compatibility walk already used the input mode
+    if changed_context || stated_alternate {
+        // A commit-free compatibility walk already used the input modes
         // throughout. Otherwise even a non-mode write could have hidden a
         // seed-reached edge, so the decision does not depend on spotting BLX.
         let scratch = translate.context_scope()?;
@@ -106,7 +130,7 @@ pub(super) fn discover(
         walk.visited_functions.clear();
         let coverage = proof_coverage(ranges);
         let mut proof = Proof::default();
-        walk.enqueue_roots(seeds);
+        walk.enqueue_roots(seeds, stated);
         walk.functions.sort_unstable_by_key(|item| item.location.addr);
         walk.run(&coverage, Some(&mut proof), &mut changed_context);
         entries.extend(walk.visited_functions.iter().map(|item| item.location.addr));
@@ -121,9 +145,9 @@ pub(super) fn discover(
             starts.dedup();
             Cow::Owned(starts)
         };
-        mode_paints = proof.mode_paints(&coverage, hint, &starts);
-        let alternate = alternate_spans(&mode_paints, hint);
-        push_entry_stops(&starts, &alternate, &coverage, hint, &mut mode_paints);
+        mode_paints = proof.mode_paints(&coverage, hints, &starts);
+        let alternate = alternate_spans(&mode_paints, hints);
+        push_entry_stops(&starts, &alternate, &coverage, hints, &mut mode_paints);
         // An entry no proven call reaches takes the one mode the candidate
         // walk's calls gave it; a seed's input hint alone is no evidence.
         let proven: FxHashSet<u64> = walk.visited_functions.iter()
@@ -135,7 +159,8 @@ pub(super) fn discover(
         call_modes.dedup();
         for group in call_modes.chunk_by(|a, b| a.0 == b.0) {
             let [(addr, value)] = *group else { continue };
-            if value != hint
+            if value != hints.at(addr)
+                && !stated.contains_key(&addr)
                 && entries.binary_search(&addr).is_ok()
                 && !proven.contains(&addr)
                 && !painted(&alternate, addr)
@@ -143,12 +168,21 @@ pub(super) fn discover(
                 entry_modes.push(ContextPaint { addr, end: None, var: "TMode", value });
             }
         }
+        // A start's own mode beats every other: where the spans leave it in
+        // another, set it at the start, up to the next entry stop.
+        for (&addr, &value) in stated {
+            let placed = painted_value(&alternate, addr).unwrap_or_else(|| hints.at(addr));
+            if value != placed && in_exec(&coverage, addr) {
+                entry_modes.push(ContextPaint { addr, end: None, var: "TMode", value });
+            }
+        }
     }
 
     entries.sort_unstable();
     entries.dedup();
+    let thumb_input = ranges.iter().any(|&(lo, _)| hints.at(lo) == 1);
     let (flow_ends, call_returns, listing) = listing_evidence(
-        arch, translate, space, ranges, &entries, &mode_paints, &entry_modes, hint,
+        arch, translate, space, ranges, &entries, &mode_paints, &entry_modes, thumb_input,
         std::mem::take(assertion_roots),
     );
     // The decompiler reads the same modes: an entry's point paint fills its
@@ -179,7 +213,7 @@ fn listing_evidence(
     entries: &[u64],
     mode_paints: &[ContextPaint],
     entry_modes: &[ContextPaint],
-    hint: u32,
+    thumb_input: bool,
     assertion_roots: BTreeSet<u64>,
 ) -> (Option<BTreeMap<u64, u64>>, RawThumbCallReturns, Option<Listing>) {
     let Some(scope) = translate.context_scope() else { return (None, Default::default(), None) };
@@ -199,7 +233,7 @@ fn listing_evidence(
     let listing = Listing::build_raw(arch, translate, space, ranges, entries, ListingDetail::PARTITION_ONLY);
     let ends = kuna_rawextent::measure_arm(arch, translate, space, &listing, entries, None);
     let mut flow_ends = (!ends.is_empty()).then_some(ends);
-    let call_returns = if hint == 1 { kuna_callerreads::raw_call_returns(&listing) } else { Default::default() };
+    let call_returns = if thumb_input { kuna_callerreads::raw_call_returns(&listing) } else { Default::default() };
     let mut partition = Some(listing);
     measure_declared_roots(
         arch, translate, space, ranges, &mut partition, entries, entries, assertion_roots, &mut flow_ends,
@@ -210,8 +244,8 @@ fn listing_evidence(
 struct Walk<'a> {
     translate: &'a dyn Translate,
     space: &'a Rc<AddrSpace>,
-    field: ModeField,
-    hint: u32,
+    field: &'a ModeField,
+    hints: Hints<'a>,
     ops: Vec<RawOp>,
     functions: Vec<Item>,
     pending: Vec<Item>,
@@ -222,9 +256,14 @@ struct Walk<'a> {
 }
 
 impl Walk<'_> {
-    fn enqueue_roots(&mut self, roots: &[u64]) {
-        self.functions.extend(roots.iter().map(|&addr| Item {
-            location: ModeAddress { addr, mode: self.hint }, called: false,
+    /// Each root in the mode it states, else its input mode. A stated mode
+    /// its address does not default to is evidence, as a call's is.
+    fn enqueue_roots(&mut self, roots: &[u64], stated: &BTreeMap<u64, u32>) {
+        let hints = self.hints;
+        self.functions.extend(roots.iter().map(|&addr| {
+            let hint = hints.at(addr);
+            let mode = stated.get(&addr).copied().unwrap_or(hint);
+            Item { location: ModeAddress { addr, mode }, called: mode != hint }
         }));
     }
 
@@ -292,7 +331,8 @@ impl Walk<'_> {
                     }
                 }
                 if let Some(proof) = &mut proof {
-                    proof.record(item, len, flow, callee, self.hint, &self.ops, &mut self.pending);
+                    let hint = self.hints.at(addr);
+                    proof.record(item, len, flow, callee, hint, &self.ops, &mut self.pending);
                 } else {
                     push_successors(item, &flow, &mut self.pending);
                 }
@@ -427,38 +467,63 @@ impl Proof {
     /// A seed's initial hint is weaker than a direct call's mode. When two
     /// call-backed instruction spans overlap, retain the hint there rather
     /// than treating the opposite-mode decode as the only one with evidence.
-    fn mode_paints(self, coverage: &[(u64, u64)], hint: u32, entries: &[u64]) -> Vec<ContextPaint> {
+    /// The hint is the input mode at each address, so both modes can be the
+    /// alternate one, each in the code whose input mode is the other.
+    fn mode_paints(self, coverage: &[(u64, u64)], hints: Hints<'_>, entries: &[u64]) -> Vec<ContextPaint> {
         if !self.has_alternate {
             return Vec::new();
         }
         let mut hint_spans = Vec::new();
-        let mut alternate = Vec::new();
+        let mut alternate: [Vec<(u64, u64)>; 2] = [Vec::new(), Vec::new()];
+        let mut by_mode: [Vec<(u64, u64)>; 2] = [Vec::new(), Vec::new()];
         for (at, insn) in self.decoded {
-            if !insn.called {
+            if !insn.called || at.mode > 1 {
                 continue;
             }
-            let spans = if at.mode == hint { &mut hint_spans } else { &mut alternate };
-            spans.push((at.addr, at.addr + u64::from(insn.len)));
+            let span = (at.addr, at.addr + u64::from(insn.len));
+            if at.mode == hints.at(at.addr) {
+                hint_spans.push(span);
+                by_mode[at.mode as usize].push(span);
+            } else {
+                alternate[at.mode as usize].push(span);
+            }
         }
-        if alternate.is_empty() {
+        if alternate.iter().all(Vec::is_empty) {
             return Vec::new();
         }
         merge_spans(&mut hint_spans);
-        alternate.sort_unstable();
-        let mut opposing = hint_spans.iter().copied().peekable();
-        alternate.retain(|&(start, end)| {
-            while opposing.peek().is_some_and(|&(_, hi)| hi <= start) {
-                opposing.next();
-            }
-            !opposing.peek().is_some_and(|&(lo, _)| lo < end)
-        });
-        merge_sorted_spans(&mut alternate);
-        bridge_gaps(&mut alternate, &hint_spans, entries, coverage);
+        for spans in &mut by_mode {
+            merge_spans(spans);
+        }
+        for (mode, spans) in alternate.iter_mut().enumerate() {
+            spans.sort_unstable();
+            let mut opposing = by_mode[mode ^ 1].iter().copied().peekable();
+            spans.retain(|&(start, end)| {
+                while opposing.peek().is_some_and(|&(_, hi)| hi <= start) {
+                    opposing.next();
+                }
+                !opposing.peek().is_some_and(|&(lo, _)| lo < end)
+            });
+            merge_sorted_spans(spans);
+        }
+        // A gap may not be bridged across code of the other mode either.
+        for mode in 0..2 {
+            let mut blockers = [hint_spans.as_slice(), alternate[mode ^ 1].as_slice()].concat();
+            merge_spans(&mut blockers);
+            bridge_gaps(&mut alternate[mode], &blockers, entries, coverage);
+        }
+        let mut spans: Vec<(u64, u64, u32)> = alternate
+            .iter()
+            .enumerate()
+            .flat_map(|(mode, spans)| spans.iter().map(move |&(lo, hi)| (lo, hi, mode as u32)))
+            .collect();
+        spans.sort_unstable();
         let mut paints = Vec::new();
-        for (addr, end) in alternate {
-            paints.push(ContextPaint { addr, end: Some(end), var: "TMode", value: hint ^ 1 });
-            if in_exec(coverage, end) {
-                paints.push(ContextPaint { addr: end, end: Some(end + 1), var: "TMode", value: hint });
+        for (i, &(addr, end, value)) in spans.iter().enumerate() {
+            paints.push(ContextPaint { addr, end: Some(end), var: "TMode", value });
+            let next_starts_here = spans.get(i + 1).is_some_and(|&(next, _, _)| next == end);
+            if in_exec(coverage, end) && !next_starts_here {
+                paints.push(ContextPaint { addr: end, end: Some(end + 1), var: "TMode", value: hints.at(end) });
             }
         }
         paints
@@ -498,30 +563,35 @@ fn bridge_gaps(spans: &mut Vec<(u64, u64)>, hint_spans: &[(u64, u64)], entries: 
 /// stops at the next entry.
 fn push_entry_stops(
     entries: &[u64],
-    alternate: &[(u64, u64)],
+    alternate: &[(u64, u64, u32)],
     coverage: &[(u64, u64)],
-    hint: u32,
+    hints: Hints<'_>,
     paints: &mut Vec<ContextPaint>,
 ) {
     for &entry in entries {
         if !painted(alternate, entry) && in_exec(coverage, entry) {
-            paints.push(ContextPaint { addr: entry, end: Some(entry + 1), var: "TMode", value: hint });
+            paints.push(ContextPaint { addr: entry, end: Some(entry + 1), var: "TMode", value: hints.at(entry) });
         }
     }
 }
 
-/// The sorted opposite-mode spans of `paints`.
-fn alternate_spans(paints: &[ContextPaint], hint: u32) -> Vec<(u64, u64)> {
+/// The sorted opposite-mode spans of `paints`, with their modes.
+fn alternate_spans(paints: &[ContextPaint], hints: Hints<'_>) -> Vec<(u64, u64, u32)> {
     paints
         .iter()
-        .filter(|paint| paint.value != hint)
-        .filter_map(|paint| Some((paint.addr, paint.end?)))
+        .filter(|paint| paint.value != hints.at(paint.addr))
+        .filter_map(|paint| Some((paint.addr, paint.end?, paint.value)))
         .collect()
 }
 
-fn painted(alternate: &[(u64, u64)], addr: u64) -> bool {
-    let index = alternate.partition_point(|&(lo, _)| lo <= addr);
-    index != 0 && addr < alternate[index - 1].1
+fn painted(alternate: &[(u64, u64, u32)], addr: u64) -> bool {
+    painted_value(alternate, addr).is_some()
+}
+
+/// The mode the opposite-mode span holding `addr` paints there.
+fn painted_value(alternate: &[(u64, u64, u32)], addr: u64) -> Option<u32> {
+    let index = alternate.partition_point(|&(lo, _, _)| lo <= addr);
+    (index != 0 && addr < alternate[index - 1].1).then(|| alternate[index - 1].2)
 }
 
 fn contains_span(coverage: &[(u64, u64)], addr: u64, len: u64) -> bool {

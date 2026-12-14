@@ -373,8 +373,8 @@ fn usage() {
          \x20                   [--boundaries S-E[=N]|@FILE].. [--strict-boundaries] \\\n\
          \x20                   [--svd FILE] \\\n\
          \x20                   [--option N V].. [--isa auto|arm|thumb] [--slice ARCH] [--target T] [--sleighpath D]\n\
-         \x20                   [--raw-image --target T --base VMA (--entry|--addr VMA)..]\n\
-         \x20                   [--memory-map [--entry|--addr VMA].. [--isa arm|thumb] [--target T]]\n\
+         \x20                   [--raw-image --target T --base VMA (--entry VMA[:arm|thumb]|--addr VMA)..]\n\
+         \x20                   [--memory-map [--entry VMA[:arm|thumb]|--addr VMA].. [--isa arm|thumb] [--target T]]\n\
          \n\
          Decompile a whole binary in one in-process load and write a project folder\n\
          (default `<binary-filename>.kuna/` next to the binary; -o DIR overrides):\n\

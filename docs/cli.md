@@ -1922,6 +1922,17 @@ switches the mode at its target only, and an A32 function's `bl` callee is
 A32, so A32 islands called from Thumb code (or the reverse) decode in their own
 mode.
 
+An ARM32 entry may state its own mode, which beats every other source:
+`--entry 0x4001` (odd) and `--entry 0x4000:thumb` start Thumb code,
+`--entry 0x4000:arm` A32 code, whatever `--isa` says; `0x4001:arm` is refused.
+`--entry` and `--addr` without a suffix keep `--isa` at an even address. An odd
+`--define-function`, `--boundaries` or `--assert function` start is Thumb in
+the same way, on any ARM32 input: the declared extent (or, without one, the code
+from the start up to the next place a mode is set) decodes as Thumb. The order,
+strongest first: a mode stated for an entry or declared start; the mode flow
+gives (a `bx`/`blx` target, a vector slot with bit 0); a memory-map region's
+`isa=`; `--isa` or the map's `isa`.
+
 An x86 real-mode image (`x86:LE:16:Real Mode`) also needs its code segment, the
 CS that a linear address is CS*16 + IP in. A file that ends inside the first
 64 KiB runs with CS 0 (a `.COM` program at `--base 0x100`, a boot sector at
@@ -2020,8 +2031,8 @@ line, `#` starts a comment at the start of a line or after a blank:
 ```text
 target  <SLEIGH-language-id>                 # once; --target overrides it
 isa     arm|thumb                            # once, 32-bit ARM only; --isa overrides it
-region  <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile]
-entry   <addr>[=<name>]
+region  <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile] [isa=arm|thumb]
+entry   <addr>[=<name>] [arm|thumb]
 vectors cortex-m <addr> [slots=<n>]
 ```
 
@@ -2058,18 +2069,24 @@ kuna decompile-all two.map --memory-map --addr 0x0
   sections get (`funcstart_patterns`). String literals in byte-backed regions
   get the `char[N]` data an object file's sections get (`strings`), so a
   pointer to one prints as the literal. Both options turn them off.
-- `entry` seeds discovery and may name the function. On 32-bit ARM the map
-  decodes in one mode, `isa arm` or `isa thumb`; an odd entry is a Thumb entry
-  and is refused in an `arm` map. `vectors cortex-m` declares a Cortex-M vector
+- `entry` seeds discovery and may name the function. On 32-bit ARM, `isa arm`
+  or `isa thumb` is the mode of code nothing else places, and an executable
+  region's `isa=` replaces it inside that region (a map whose executable
+  regions all state `isa=` needs no `isa`). An entry's own mode beats both: an
+  odd entry is Thumb, and `entry 0x8000 arm` or `entry 0x8000=boot thumb`
+  states it; a mode its address contradicts (`entry 0x8001 arm`) is refused.
+  Calls carry modes as on a raw image: a `blx` target switches, a `bl` keeps
+  the caller's. `vectors cortex-m` declares a Cortex-M vector
   table: its handlers seed discovery under their CMSIS names (`Reset_Handler`,
   ...), its words are never swept as code, and it implies `isa thumb`. `slots`
   counts the stack pointer word (0x2 to 0x200).
 - `--target` and `--isa` override the file; `--entry` and `--addr` add numeric
-  entries (`--addr` also selects, as for `--raw-image`); `--functions` selects
+  entries (`--addr` also selects, as for `--raw-image`), and `--entry
+  ADDR:arm|thumb` states a mode as `entry` does; `--functions` selects
   by entry or CMSIS name. `--base`, `--raw-image`, `--slice`, `--summary`,
   `--reachable-from`, and `--jobs N` on `decompile-all` and
-  `decompile-project`, are refused; `--define-function`, `--assert` and
-  `--svd` apply as on any input. Omitted `--mode` sizes `auto` by the bytes the
+  `decompile-project`, are refused; `--define-function`, `--boundaries`,
+  `--assert` and `--svd` apply as on any input. Omitted `--mode` sizes `auto` by the bytes the
   map loads, not by the map file.
 - A mistake names its line, for example `fw.map:7: region 0x20000010 overlaps
   region 0x20000000 on line 4` or `fw.map:3: flash.bin has 0x28 bytes after

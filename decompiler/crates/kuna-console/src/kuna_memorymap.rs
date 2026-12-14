@@ -11,6 +11,7 @@ use kuna_analysis::analyzers::entry::kuna_mapvectors::{
 };
 use kuna_sleigh::kuna_mappedimage::MappedRegion;
 
+use crate::engine::ArmIsa;
 use crate::kuna_loadmap::{LoadMap, RegionBytes, VectorTable};
 
 /// Defensive ceiling on regions in one map: large enough for SVD-derived
@@ -23,6 +24,12 @@ pub(crate) const MAX_REGIONS: usize = 1024;
 pub(crate) struct MapPlan {
     pub(crate) regions: Vec<MappedRegion>,
     pub(crate) executable: Vec<(u64, u64)>,
+    /// The ARM32 decode mode of each executable range, `(start, size, mode)`:
+    /// its region's `isa`, else the load's ISA; ranges with neither are left
+    /// out.
+    pub(crate) modes: Vec<(u64, u64, ArmIsa)>,
+    /// The mode each ARM32 entry states (its `isa`, or bit 0), by byte address.
+    pub(crate) entry_modes: BTreeMap<u64, ArmIsa>,
     pub(crate) volatile: Vec<(u64, u64)>,
     pub(crate) entries: Vec<u64>,
     pub(crate) names: BTreeMap<u64, String>,
@@ -31,16 +38,18 @@ pub(crate) struct MapPlan {
 }
 
 /// Check `map` against a code space of `word_size`-byte units whose highest
-/// byte address is `highest`. `arm32` drops bit 0 of each entry; `arm32` and
-/// `thumb` allow Cortex-M vector tables, whose words `big_endian` orders.
+/// byte address is `highest`. On `arm32`, bit 0 of an entry makes it Thumb,
+/// `isa` is the mode of code nothing else places, and a Cortex-M vector table,
+/// whose words `big_endian` orders, needs it to be Thumb.
 pub(crate) fn plan(
     map: &LoadMap,
     word_size: u64,
     highest: u64,
     arm32: bool,
-    thumb: bool,
+    isa: Option<ArmIsa>,
     big_endian: bool,
 ) -> Result<MapPlan, String> {
+    let thumb = isa == Some(ArmIsa::Thumb);
     if map.regions.is_empty() {
         return Err("a memory map needs at least one region".into());
     }
@@ -55,12 +64,34 @@ pub(crate) fn plan(
 
     let mut regions: Vec<MappedRegion> = Vec::new();
     let mut volatile = Vec::new();
+    let mut modes = Vec::new();
     for region in &map.regions {
         let size = region.size();
         if size == 0 {
             return Err(format!("region at 0x{:x} is empty", region.address));
         }
+        if let Some(stated) = region.isa {
+            if !arm32 {
+                return Err(format!(
+                    "region at 0x{:x} states isa {}, which only a 32-bit ARM target has",
+                    region.address,
+                    stated.as_str()
+                ));
+            }
+            if !region.execute {
+                return Err(format!(
+                    "region at 0x{:x} states isa {} but is not executable",
+                    region.address,
+                    stated.as_str()
+                ));
+            }
+        }
         let address = to_byte(region.address, "region address")?;
+        if region.execute {
+            if let Some(mode) = region.isa.or(isa).filter(|_| arm32) {
+                modes.push((address, size, mode));
+            }
+        }
         let last = address
             .checked_add(size - 1)
             .filter(|&last| last <= highest)
@@ -131,7 +162,14 @@ pub(crate) fn plan(
     let mut seen_entries: BTreeSet<u64> = BTreeSet::new();
     let mut names: BTreeMap<u64, String> = BTreeMap::new();
     let mut used_names: BTreeMap<String, u64> = BTreeMap::new();
+    let mut entry_modes: BTreeMap<u64, ArmIsa> = BTreeMap::new();
     for entry in &map.entries {
+        if !arm32 && entry.isa.is_some() {
+            return Err(format!(
+                "entry 0x{:x} states a mode, which only a 32-bit ARM target has",
+                entry.address
+            ));
+        }
         let units = if arm32 {
             entry.address & !1
         } else {
@@ -143,6 +181,11 @@ pub(crate) fn plan(
                 "entry 0x{:x} is outside every executable region",
                 entry.address
             ));
+        }
+        if arm32 {
+            if let Some(mode) = entry.stated_isa()? {
+                state_mode(&mut entry_modes, at, mode, entry.address)?;
+            }
         }
         if seen_entries.insert(at) {
             entries.push(at);
@@ -258,6 +301,8 @@ pub(crate) fn plan(
         }
     }
     for &(_, target) in &handlers {
+        // A Cortex-M handler is Thumb by the architecture.
+        state_mode(&mut entry_modes, target, ArmIsa::Thumb, target / word_size)?;
         if seen_entries.insert(target) {
             entries.push(target);
         }
@@ -266,12 +311,33 @@ pub(crate) fn plan(
     Ok(MapPlan {
         regions,
         executable,
+        modes,
+        entry_modes,
         volatile,
         entries,
         names,
         table_names,
         vector_table_spans,
     })
+}
+
+/// Record that the code at byte address `at` (`address` in target units)
+/// starts in `mode`; two different modes at one address are refused.
+fn state_mode(
+    modes: &mut BTreeMap<u64, ArmIsa>,
+    at: u64,
+    mode: ArmIsa,
+    address: u64,
+) -> Result<(), String> {
+    match modes.insert(at, mode) {
+        Some(other) if other != mode => Err(format!(
+            "entry 0x{:x} is stated both {} and {}",
+            address & !1,
+            other.as_str(),
+            mode.as_str()
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// The CMSIS handler name of system exception `slot` (1 to 15); `None` for a
@@ -334,7 +400,7 @@ mod tests {
     }
 
     fn refusal(map: &LoadMap) -> String {
-        plan(map, 1, u64::from(u32::MAX), true, true, false).unwrap_err()
+        plan(map, 1, u64::from(u32::MAX), true, Some(ArmIsa::Thumb), false).unwrap_err()
     }
 
     fn resolved_name<'a>(planned: &'a MapPlan, at: u64) -> Option<&'a str> {
@@ -351,7 +417,7 @@ mod tests {
             vec![LoadRegion::bytes(0x1000, [0u8; 0x100]).executable(true)],
             &[(0x1001, Some("  reset  ")), (0x1000, None)],
         );
-        let plan = plan(&map, 1, u64::from(u32::MAX), true, true, false).unwrap();
+        let plan = plan(&map, 1, u64::from(u32::MAX), true, Some(ArmIsa::Thumb), false).unwrap();
         assert_eq!(plan.entries, vec![0x1000]);
         assert_eq!(plan.names.get(&0x1000).map(String::as_str), Some("reset"));
     }
@@ -362,7 +428,7 @@ mod tests {
             vec![LoadRegion::bytes(0x100, [0u8; 0x10]).executable(true)],
             &[(0x101, None)],
         );
-        let plan = plan(&map, 2, 0xffff, false, false, false).unwrap();
+        let plan = plan(&map, 2, 0xffff, false, None, false).unwrap();
         assert_eq!(plan.regions[0].address(), 0x200);
         assert_eq!(plan.entries, vec![0x202]);
     }
@@ -376,7 +442,7 @@ mod tests {
             ],
             &[(0x100, None)],
         );
-        let err = plan(&map, 2, 0xffff, false, false, false).unwrap_err();
+        let err = plan(&map, 2, 0xffff, false, None, false).unwrap_err();
         assert!(err.contains("0x100") && err.contains("0x104"), "{err}");
     }
 
@@ -389,7 +455,7 @@ mod tests {
             ],
             &[(0x1000, None)],
         );
-        let err = plan(&top, 1, u64::MAX, false, false, false).unwrap_err();
+        let err = plan(&top, 1, u64::MAX, false, None, false).unwrap_err();
         assert!(err.contains("last byte of the 64-bit address space"), "{err}");
         let past = map(
             vec![
@@ -398,7 +464,7 @@ mod tests {
             ],
             &[(0x1000, None)],
         );
-        let err = plan(&past, 1, u64::MAX, false, false, false).unwrap_err();
+        let err = plan(&past, 1, u64::MAX, false, None, false).unwrap_err();
         assert!(err.contains("outside the target address space"), "{err}");
 
         let blank = map(
@@ -414,7 +480,7 @@ mod tests {
         for i in 1..MAX_REGIONS {
             at_limit = at_limit.region(LoadRegion::zero_filled(0x2000 + (i as u64) * 0x10, 4));
         }
-        assert!(plan(&at_limit, 1, u64::from(u32::MAX), true, true, false).is_ok());
+        assert!(plan(&at_limit, 1, u64::from(u32::MAX), true, Some(ArmIsa::Thumb), false).is_ok());
         let over_limit =
             at_limit.region(LoadRegion::zero_filled(0x2000 + (MAX_REGIONS as u64) * 0x10, 4));
         assert!(refusal(&over_limit).contains(&format!("at most {MAX_REGIONS}")));
@@ -460,7 +526,7 @@ mod tests {
             vec![flash(), LoadRegion::zero_filled(0x2000, 4).executable(true)],
             &[(0x1000, None), (0x2000, Some("ramfunc"))],
         );
-        let planned = plan(&code_in_ram, 1, u64::from(u32::MAX), true, true, false).unwrap();
+        let planned = plan(&code_in_ram, 1, u64::from(u32::MAX), true, Some(ArmIsa::Thumb), false).unwrap();
         assert_eq!(planned.executable, vec![(0x1000, 0x80), (0x2000, 4)]);
         assert_eq!(planned.entries, vec![0x1000, 0x2000]);
         let volatile_flash = map(vec![flash().volatile(true)], &[(0x1000, None)]);
@@ -474,7 +540,7 @@ mod tests {
             vec![flash()],
             &[(0x1001, Some("init")), (0x1000, Some("  init  "))],
         );
-        assert!(plan(&same_entry_same_name, 1, u64::from(u32::MAX), true, true, false).is_ok());
+        assert!(plan(&same_entry_same_name, 1, u64::from(u32::MAX), true, Some(ArmIsa::Thumb), false).is_ok());
     }
 
     #[test]
@@ -486,7 +552,7 @@ mod tests {
         let map = LoadMap::new()
             .region(LoadRegion::bytes(0x1000, flash).executable(true))
             .vector_table(VectorTable::cortex_m(0x1000));
-        let planned = plan(&map, 1, u64::from(u32::MAX), true, true, false).unwrap();
+        let planned = plan(&map, 1, u64::from(u32::MAX), true, Some(ArmIsa::Thumb), false).unwrap();
         assert_eq!(planned.entries, vec![0x1040]);
         assert_eq!(
             resolved_name(&planned, 0x1040),
@@ -496,9 +562,9 @@ mod tests {
         assert!(planned.names.is_empty());
         assert_eq!(planned.table_names.len(), 1);
         assert_eq!(planned.vector_table_spans, vec![(0x1000, 0x1040)]);
-        let err = plan(&map, 1, u64::from(u32::MAX), false, false, false).unwrap_err();
+        let err = plan(&map, 1, u64::from(u32::MAX), false, None, false).unwrap_err();
         assert!(err.contains("32-bit ARM"), "{err}");
-        let err = plan(&map, 1, u64::from(u32::MAX), true, false, false).unwrap_err();
+        let err = plan(&map, 1, u64::from(u32::MAX), true, Some(ArmIsa::Arm), false).unwrap_err();
         assert!(err.contains("Thumb mode"), "{err}");
     }
 
@@ -513,7 +579,7 @@ mod tests {
         let map = LoadMap::new()
             .region(LoadRegion::bytes(0x1000, flash).executable(true))
             .vector_table(VectorTable::cortex_m(0x1000));
-        let planned = plan(&map, 1, u64::from(u32::MAX), true, true, false).unwrap();
+        let planned = plan(&map, 1, u64::from(u32::MAX), true, Some(ArmIsa::Thumb), false).unwrap();
         let expected = [
             (1, Some("Reset_Handler")),
             (2, Some("NMI_Handler")),
@@ -569,7 +635,7 @@ mod tests {
             .region(LoadRegion::bytes(0x1000, two_tables_bytes()).executable(true))
             .vector_table(VectorTable::cortex_m(0x1000))
             .vector_table(VectorTable::cortex_m(0x1080));
-        let planned = plan(&map, 1, u64::from(u32::MAX), true, true, false).unwrap();
+        let planned = plan(&map, 1, u64::from(u32::MAX), true, Some(ArmIsa::Thumb), false).unwrap();
         assert_eq!(resolved_name(&planned, 0x1040), Some("Reset_Handler"));
         assert_eq!(resolved_name(&planned, 0x1050), Some("NMI_Handler"));
         assert_eq!(
@@ -601,7 +667,7 @@ mod tests {
             .entry(LoadEntry::new(0x10a1).named("NMI_Handler"))
             .vector_table(VectorTable::cortex_m(0x1000))
             .vector_table(VectorTable::cortex_m(0x1080));
-        let planned = plan(&map, 1, u64::from(u32::MAX), true, true, false).unwrap();
+        let planned = plan(&map, 1, u64::from(u32::MAX), true, Some(ArmIsa::Thumb), false).unwrap();
         assert_eq!(resolved_name(&planned, 0x1040), Some("boot_reset"));
         assert_eq!(resolved_name(&planned, 0x1070), Some("Reset_Handler"));
         assert_eq!(resolved_name(&planned, 0x1050), None);
@@ -619,7 +685,7 @@ mod tests {
             .region(LoadRegion::bytes(0x2000, [0u8; 0x40]).executable(true))
             .region(LoadRegion::zero_filled(0x3000, 0x40).executable(true))
             .vector_table(VectorTable::cortex_m(0x1000));
-        let planned = plan(&map, 1, u64::from(u32::MAX), true, true, true).unwrap();
+        let planned = plan(&map, 1, u64::from(u32::MAX), true, Some(ArmIsa::Thumb), true).unwrap();
         assert_eq!(planned.entries, vec![0x2000, 0x3000, 0x2008]);
         assert_eq!(resolved_name(&planned, 0x2000), Some("Reset_Handler"));
         assert_eq!(resolved_name(&planned, 0x3000), Some("NMI_Handler"));
@@ -640,13 +706,13 @@ mod tests {
         let min_map = LoadMap::new()
             .region(LoadRegion::bytes(0x1000, flash.clone()).executable(true))
             .vector_table(VectorTable::cortex_m_with_slots(0x1000, 2));
-        let min_plan = plan(&min_map, 1, u64::from(u32::MAX), true, true, false).unwrap();
+        let min_plan = plan(&min_map, 1, u64::from(u32::MAX), true, Some(ArmIsa::Thumb), false).unwrap();
         assert_eq!(min_plan.vector_table_spans, vec![(0x1000, 0x1008)]);
 
         let max_map = LoadMap::new()
             .region(LoadRegion::bytes(0x1000, flash).executable(true))
             .vector_table(VectorTable::cortex_m_with_slots(0x1000, CORTEXM_MAX_SLOTS));
-        let max_plan = plan(&max_map, 1, u64::from(u32::MAX), true, true, false).unwrap();
+        let max_plan = plan(&max_map, 1, u64::from(u32::MAX), true, Some(ArmIsa::Thumb), false).unwrap();
         assert_eq!(
             max_plan.vector_table_spans,
             vec![(0x1000, 0x1000 + u64::from(CORTEXM_MAX_SLOTS) * 4)]
