@@ -209,7 +209,8 @@ A whole `--raw-image` run takes the same order. It has no object file for the
 call graph to parse. Instead, `decompiler/crates/kuna-cli/src/callgraph.rs (CallGraph::load)` walks
 the bytes the program loaded at `--base`
 (`decompiler/crates/kuna-console/src/engine.rs (ConsoleProgram::headerless_image)`), which are
-the same addresses the inventory uses. Before, a raw image decompiled in address
+the same addresses the inventory uses. A `--memory-map` run walks its regions
+(`decompiler/crates/kuna-console/src/engine.rs (ConsoleProgram::image_view)`). Before, a raw image decompiled in address
 order, and none of the rounds that settle what a callee returns ever ran. A
 forwarding wrapper whose result its callers read was then declared `void` in the
 `decompile-project` header, next to callers assigning that result, and the
@@ -3842,6 +3843,16 @@ exceptions (slots 2–7, 11–12, 14–15, where slot 7 is ARMv8-M
 across any table points at the same handler; explicit `LoadEntry` names win over
 table names even after symbol-name sanitization, and the first table keeps any
 CMSIS name two tables would both claim.
+The CLI's `--memory-map` (`functions`, `decompile-all`, `decompile-project`)
+reads the text form of a map through
+`decompiler/crates/kuna-console/src/kuna_mapfile.rs (MapFile)`: `target`,
+`isa`, `region` (a file slice or zero fill, with permissions and `volatile`),
+`entry` and `vectors cortex-m` lines, hexadecimal numbers, paths relative to the
+map. `MapFile::resolve` applies `--target`, `--isa` and the numeric
+`--entry`/`--addr` seeds, refuses an odd entry in an `arm` map instead of
+dropping its bit, and states Thumb when a Cortex-M table alone implies it, so
+such a map takes the same discovery path as one that says `isa thumb`.
+`MapFile::explain` names the line of a region, entry or table `plan` refuses.
 A memory-map program exposes its regions through
 `decompiler/crates/kuna-console/src/engine.rs (ConsoleProgram::image_view)` for
 the view-based reference and string queries, including

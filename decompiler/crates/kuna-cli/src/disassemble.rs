@@ -1247,6 +1247,7 @@ pub(crate) fn parse_args_for(argv: &[String], command: &str) -> Result<DisArgs, 
             "--slice" => slice = Some(take(argv, &mut i, "--slice")?),
             "--target" => target = Some(take(argv, &mut i, "--target")?),
             "--raw-image" => raw_image = true,
+            "--memory-map" => return Err(format!("--memory-map is not supported by {command} yet")),
             "--base" => {
                 raw_base = Some(parse_addr(&take(argv, &mut i, "--base")?)
                     .map_err(|e| format!("--base: {e}"))?);

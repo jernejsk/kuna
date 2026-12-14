@@ -374,6 +374,7 @@ fn usage() {
          \x20                   [--svd FILE] \\\n\
          \x20                   [--option N V].. [--isa auto|arm|thumb] [--slice ARCH] [--target T] [--sleighpath D]\n\
          \x20                   [--raw-image --target T --base VMA (--entry|--addr VMA)..]\n\
+         \x20                   [--memory-map [--entry|--addr VMA].. [--isa arm|thumb] [--target T]]\n\
          \n\
          Decompile a whole binary in one in-process load and write a project folder\n\
          (default `<binary-filename>.kuna/` next to the binary; -o DIR overrides):\n\
@@ -422,6 +423,7 @@ fn usage() {
          Load errors / an empty target set / I/O errors also exit nonzero.",
         crate::decompile_all::BOUNDARIES_HELP
     );
+    eprintln!("{}", crate::decompile_all::MEMORY_MAP_HELP);
 }
 
 /// What a `--progress` export observes of [`decompile_project`]:
