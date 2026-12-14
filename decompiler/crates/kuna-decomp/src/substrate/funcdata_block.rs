@@ -1765,10 +1765,18 @@ impl Funcdata {
 
     /// Drop the jump-table at `idx` from the registry (C++
     /// `Funcdata::removeJumpTable`, `funcdata_block.cc:470`).  The C++ `clear()`
-    /// before `delete` is the Rust drop.
+    /// before `delete` is the Rust drop.  The BRANCHIND's block is no longer a
+    /// switch point.
     pub fn remove_jump_table(&mut self, idx: usize) {
         if idx < self.jumpvec_ref().len() {
-            self.jumpvec_mut().remove(idx);
+            let jt = self.jumpvec_mut().remove(idx);
+            let parent = jt
+                .get_indirect_op()
+                .and_then(|op| self.obank().get(op))
+                .and_then(|op| op.get_parent());
+            if let Some(bl) = parent {
+                self.bblocks_mut().block_mut(bl).clear_flag(block_flags::f_switch_out);
+            }
         }
     }
 

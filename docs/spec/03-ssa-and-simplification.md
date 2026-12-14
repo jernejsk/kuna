@@ -2368,6 +2368,15 @@ over a computed value is left alone: kuna's table recovery can keep only the
 entries its guards prove reachable, so a single kept entry is not proof that
 the dispatch has one destination. This is a strict fix with no option: a
 `switch` with one `default:` arm states a selection the code does not make.
+Dropping the table also clears the block's `f_switch_out` mark, as upstream
+`Funcdata::removeJumpTable` does (`funcdata_block.rs
+(Funcdata::remove_jump_table)`). A block that kept the mark was taken for a
+switch with no table by `CollapseStructure`, structuring stopped there, and
+the half-collapsed graph printed: a computed jump with one constant
+destination (Xtensa `movi a8,L; jx a8`, x86-64 `lea rdx,[rip+L]; jmp rdx`,
+forward or closing a loop) lost the `if`s and loops around it and printed
+their conditions as bare statements (`tests/stages/kuna-xtensa-switchsingle.xml`,
+`tests/stages/kuna-x86-switchsingle.xml`).
 
 **Ordered floating-point condition negation.** The shared
 `decompiler/crates/kuna-num/src/opcodes.rs (get_booleanflip)` table returns no
