@@ -1932,7 +1932,8 @@ from the start up to the next place a mode is set) decodes as Thumb. The order,
 strongest first: a mode stated for an entry or declared start, which holds
 over the code that start reaches until flow switches it; the mode flow
 gives (a `bx`/`blx` target, a vector slot with bit 0, a vector table's A32
-slots); a memory-map region's `isa=`; `--isa` or the map's `isa`.
+slots, bit 0 of a constant a `bx`/`blx`/`ldr pc` through a register just
+loaded with it jumps to); a memory-map region's `isa=`; `--isa` or the map's `isa`.
 
 An x86 real-mode image (`x86:LE:16:Real Mode`) also needs its code segment, the
 CS that a linear address is CS*16 + IP in. A file that ends inside the first

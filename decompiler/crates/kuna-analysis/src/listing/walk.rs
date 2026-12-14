@@ -713,12 +713,14 @@ fn walk_carried(
 ) {
     let mut modes = mode.begin();
     let mut resumed = Vec::new();
+    let jumps = super::kuna_constjump::ConstJumps::new(arch, ctx.translate);
+    let jumps = jumps.as_ref();
     loop {
-        walk_items(ctx, &mut modes, std::mem::take(&mut resumed), func_worklist, sinks);
+        walk_items(ctx, &mut modes, jumps, std::mem::take(&mut resumed), func_worklist, sinks);
         while let Some(entry) = func_worklist.pop() {
             if visited_funcs.insert(entry) {
                 let start = vec![(entry, modes.entry(entry))];
-                walk_items(ctx, &mut modes, start, func_worklist, sinks);
+                walk_items(ctx, &mut modes, jumps, start, func_worklist, sinks);
             }
         }
         resumed = modes.resume(arch, ctx.code_space, sinks.insns);
@@ -730,10 +732,13 @@ fn walk_carried(
 }
 
 /// Walk from `start`, each item in the mode it carries (`None` reads the
-/// database), filing what it decodes as [`step`] does.
+/// database), filing what it decodes as [`step`] does. The target of a register
+/// jump or call to a constant ([`super::kuna_constjump`]) is a function entry
+/// in the mode the constant states.
 fn walk_items(
     ctx: &StepCtx<'_>,
     modes: &mut super::kuna_armwalkmode::WalkModes<'_>,
+    jumps: Option<&super::kuna_constjump::ConstJumps>,
     start: Vec<(u64, Option<u32>)>,
     func_worklist: &mut Vec<u64>,
     sinks: &mut WalkSinks<'_>,
@@ -766,6 +771,17 @@ fn walk_items(
                     } else {
                         pending.push((next, Some(next_mode)));
                     }
+                }
+                let decoded = |at: u64| sinks.insns.decoded(at);
+                let transfer = jumps.filter(|_| last.flow.is_computed).and_then(|jumps| {
+                    jumps.resolve(ctx.translate, ctx.code_space, vma, mode, &decoded, ctx.exec_ranges)
+                });
+                if let Some(transfer) = transfer {
+                    let target = transfer.target;
+                    sinks.funcs.claim(target);
+                    sinks.refs.file(vma, target, if transfer.call { RefKind::Call } else { RefKind::Code });
+                    modes.called(target, transfer.mode);
+                    work.funcs.push(target);
                 }
             }
             (Some(_), None) => pending.extend(work.insns.drain(..).map(|next| (next, None))),

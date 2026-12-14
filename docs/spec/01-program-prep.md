@@ -9223,7 +9223,21 @@ function symbol, which the ELF for the ARM architecture makes A32. An
 instruction decoded in a carried mode passes it to its branch targets and its
 fall-through, and a direct call passes its target the mode it commits there
 (`blx imm` switches) or else its own (`bl`); the first call to reach a target
-decides. Each such instruction decodes through a context read override
+decides. A register jump or call whose target the instructions falling into
+it load as a constant (`ldr r0,=cont; bx r0`, `ldr pc,=cont`, `movw`/`movt`
+then `blx r3`) passes the target the mode the instruction writes into `TB`,
+bit 0 of the constant under `BXWritePC`, and its own where it writes none (a
+Thumb `mov pc,rN`)
+(`decompiler/crates/kuna-analysis/src/listing/kuna_constjump.rs (ConstJumps::resolve)`):
+at most four instructions before the transfer are folded, they must be ones
+the walk decoded, fall through and make no call, and a word is read only from
+executable memory, so a jump through a GOT slot is never followed. The target
+is a function entry, of a jump as of a call: code that leaves through a loaded
+register goes to another routine (a boot stub's continuation, a veneer's
+destination), and a raw image gives the decompiler no read-only literal to
+fold, so only an entry makes that code visible; where the decompiler folds the
+literal it follows the jump as before. A stripped ELF's `funcstart_patterns`
+pass may still fold an entry the jumping function's body runs through. Each such instruction decodes through a context read override
 (`Translate::set_context_read_override`), so the database's partition is not
 touched while it decodes. A function entry nothing carries a mode to (a
 prologue-pattern, pointer, callback or gap seed) and everything reached from
@@ -9966,7 +9980,12 @@ the proof descent start such a seed in its stated mode, as call-backed, even
 where its address defaults to that mode (the default may hold only at the
 start: an A32 exception slot whose code runs on into Thumb input), and the
 proof descent runs whenever the candidate walk decoded any instruction in a
-mode its address does not default to, even when no traversal wrote context. Where the spans leave a stated start in
+mode its address does not default to, even when no traversal wrote context. A register jump or call to a constant
+(`kuna_constjump.rs`, as in the `armwalkmode` paragraph) makes its target an
+entry in the mode the constant states in both walks, so a boot stub's
+`ldr r0,=cont; bx r0` reaches A32 code inside Thumb input and a Thumb `bx r1`
+to an even constant reaches A32 code; the decoded spans are painted as any
+other opposite-mode span. Where the spans leave a stated start in
 another mode, the start's mode is set there as a point paint after the
 spans and stops, running up to the next entry stop. A declared odd start is
 also painted Thumb when it is declared (`ConsoleProgram::declare_thumb_start`,

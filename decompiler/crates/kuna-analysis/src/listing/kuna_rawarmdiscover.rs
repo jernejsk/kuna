@@ -31,6 +31,7 @@ use smallvec::SmallVec;
 use super::classify::{Classified, absolute_branch_target, classify};
 use super::decode::decode_ops;
 use super::kuna_armwalkmode::{ModeField, RETURN_SEARCH_LIMIT, ReturnSearch, return_evidence};
+use super::kuna_constjump::ConstJumps;
 use super::kuna_rawdiscover::{RawDiscovery, measure_declared_roots, sweep_call_targets};
 use super::model::RawOp;
 use super::walk::in_exec;
@@ -109,6 +110,7 @@ pub(super) fn discover(
         translate, space, field: &field, hints,
         ops: Vec::new(), functions: Vec::new(), pending: Vec::new(),
         visited: FxHashSet::default(), visited_functions: FxHashSet::default(), call_modes: Vec::new(),
+        jumps: ConstJumps::new(arch, translate),
     };
     walk.functions.extend(roots.iter().map(|&location| Item { location, called: false }));
     walk.call_modes.extend(
@@ -121,8 +123,9 @@ pub(super) fn discover(
     let mut mode_paints = Vec::new();
     let mut entry_modes = Vec::new();
 
-    // A stated start whose code runs on into input of the other mode decodes
-    // in a mode the input does not give without committing one.
+    // A stated start whose code runs on into input of the other mode, or a
+    // register jump to a constant that switches, decodes in a mode the input
+    // does not give without committing one.
     let decoded_alternate = changed_context
         || stated_alternate
         || walk.visited.iter().any(|location| location.mode != hints.at(location.addr));
@@ -258,6 +261,8 @@ struct Walk<'a> {
     visited_functions: FxHashSet<Item>,
     /// The `TMode` each direct call of the candidate walk gave its target.
     call_modes: Vec<(u64, u32)>,
+    /// A register jump or call to a constant takes the mode its target states.
+    jumps: Option<ConstJumps>,
 }
 
 impl Walk<'_> {
@@ -324,6 +329,18 @@ impl Walk<'_> {
                     continue;
                 }
                 let flow = classify(&self.ops, addr, len);
+                let transfer = if flow.flow.is_computed {
+                    self.const_transfer(item.location, coverage, proof.as_deref())
+                } else {
+                    None
+                };
+                if let Some(transfer) = transfer {
+                    let location = ModeAddress { addr: transfer.target, mode: transfer.mode };
+                    if proof.is_none() {
+                        self.call_modes.push((transfer.target, transfer.mode));
+                    }
+                    self.functions.push(Item { location, called: proof.is_some() });
+                }
                 let mut callee = None;
                 if !flow.calls().is_empty() {
                     let commits = self.translate.last_context_commits();
@@ -351,6 +368,22 @@ impl Walk<'_> {
                 break;
             }
         }
+    }
+}
+
+impl Walk<'_> {
+    /// The constant target of the register jump or call decoded at `at`.
+    fn const_transfer(
+        &self,
+        at: ModeAddress,
+        coverage: &[(u64, u64)],
+        proof: Option<&Proof>,
+    ) -> Option<super::kuna_constjump::ConstTransfer> {
+        let decoded = |addr: u64| {
+            let location = ModeAddress { addr, mode: at.mode };
+            self.visited.contains(&location) || proof.is_some_and(|proof| proof.decoded.contains_key(&location))
+        };
+        self.jumps.as_ref()?.resolve(self.translate, self.space, at.addr, at.mode, &decoded, coverage)
     }
 }
 

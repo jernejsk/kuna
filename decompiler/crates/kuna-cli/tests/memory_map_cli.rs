@@ -8,6 +8,10 @@ use serde_json::Value;
 
 use crate::common;
 
+#[path = "common/arm_images.rs"]
+#[allow(dead_code)]
+mod arm_images;
+
 fn kuna(args: &[&str]) -> (String, String, i32) {
     let specs = common::repo_root().join("specs");
     let mut all = args.to_vec();
@@ -372,11 +376,61 @@ fn fiq_code_in_place_decodes_as_a32_past_the_table() {
         assert_eq!(function["name"], name, "{doc}");
         let code = function["code"].as_str().unwrap();
         // The whole body is A32: the counter at 0x40000000 is read, bumped and stored.
-        assert!(code.contains("0x40000000") && code.contains("+ 1") && !code.contains("halt"), "{code}");
+        assert!(code.contains("dat_40000000 += 1") && !code.contains("halt"), "{code}");
         assert!(doc.get("bad_instruction_functions").is_none(), "{doc}");
     };
     // The slot itself is the handler.
     fiq("", "FIQ_Handler");
     // A stated entry names it, and its stated mode holds past the eight slots.
     fiq("entry 0x1c=fiq arm\n", "fiq");
+}
+
+/// At 0x10000 (GNU as, armv7-a): stub, A32, `ldr r0,=0x1000c; bx r0`; 0x1000c
+/// A32 `ldr sp,=0x40001000; bl 0x10028; bl 0x10034; ldr r0,=0x10041; bx r0`;
+/// 0x10028 and 0x10034 A32 `mov r0,#n; str r0,[sp,#-4n]; bx lr`; 0x10040
+/// Thumb `movs r0,#7; bl 0x10050; ldr r1,=0x10054; bx r1`; 0x10050 Thumb
+/// `adds r0,#1; bx lr`; 0x10054 A32 `mov r0,#0; bl 0x10028; b 0x10054`.
+const CONSTJUMP: &str = "00001fe510ff2fe10c0001000cd09fe5040000eb060000eb04009fe510ff2fe100100040410001000100a0e3\
+04000de51eff2fe10200a0e308000de51eff2fe1072000f005f801490847000054000100013070470000a0e3f2ffffebfcffffea";
+
+#[test]
+fn a_register_jump_to_a_constant_reaches_code_in_the_mode_the_constant_states() {
+    let dir = tempfile::tempdir().unwrap();
+    let bytes: Vec<u8> = (0..CONSTJUMP.len()).step_by(2).map(|i| u8::from_str_radix(&CONSTJUMP[i..i + 2], 16).unwrap()).collect();
+    std::fs::write(dir.path().join("stub.bin"), &bytes).unwrap();
+    // Each target of a jump through a loaded register is a function in its mode.
+    let starts = [0x10000, 0x1000c, 0x10028, 0x10034, 0x10040, 0x10050, 0x10054];
+    let check = |doc: &Value, starts: &[u64]| {
+        let rows = rows(doc);
+        assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), starts, "{doc}");
+        assert!(rows.iter().all(|r| !r.1.contains("halt")), "{doc}");
+        assert!(doc.get("bad_instruction_functions").is_none(), "{doc}");
+        let code = |at: u64| rows.iter().find(|r| r.0 == at).unwrap().1;
+        // Thumb main and the A32 tail it jumps to each call what they should.
+        assert!(code(0x10040).contains("sub_10050"), "{doc}");
+        assert!(code(0x10054).contains("sub_10028"), "{doc}");
+    };
+    // A32 to A32 (an even constant) and A32 to Thumb in a Thumb map; Thumb to
+    // A32 (0x10054, reached by a Thumb `bx r1`) in an A32 one. Read-only code
+    // folds the literals, so the stub runs through its A32 continuation.
+    for head in ["isa thumb\nentry 0x10000=stub arm\n", "isa arm\nentry 0x10000=stub\n"] {
+        let path = dir.path().join("stub.map");
+        std::fs::write(&path, format!("target ARM:LE:32:v7:default\nregion 0x10000 r-x file=stub.bin\n{head}")).unwrap();
+        let doc = json(&["decompile-all", path.to_str().unwrap(), "--memory-map", "--json"]);
+        check(&doc, &starts);
+        let stub = rows(&doc)[0].1.to_owned();
+        assert!(stub.contains("sub_10028") && stub.contains("sub_10034") && stub.contains("sub_10040"), "{stub}");
+    }
+    // A raw image of the same bytes lists the same functions.
+    let raw = dir.path().join("stub.bin");
+    let args = ["--raw-image", "--target", "ARM:LE:32:v7:default", "--base", "0x10000", "--isa", "thumb", "--entry", "0x10000:arm"];
+    check(&json(&[&["decompile-all", raw.to_str().unwrap(), "--json"][..], &args].concat()), &starts);
+    // A stripped ELF whose entry is the stub too, except that its
+    // `funcstart_patterns` pass folds the continuation the stub's body runs
+    // through into the stub.
+    let elf = dir.path().join("stub.elf");
+    std::fs::write(&elf, arm_images::elf(&bytes, &[], &[])).unwrap();
+    let doc = json(&["decompile-all", elf.to_str().unwrap(), "--json"]);
+    check(&doc, &[0x10000, 0x10028, 0x10034, 0x10040, 0x10050, 0x10054]);
+    assert!(rows(&doc)[0].1.contains("sub_10034"), "{doc}");
 }
