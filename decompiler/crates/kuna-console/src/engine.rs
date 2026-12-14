@@ -4846,8 +4846,31 @@ fn input_isa_paints_for_ranges(
     let Some(isa) = isa else {
         return Ok(Vec::new());
     };
+    if !input_isa_decodes(isa, arch, arch_id)? {
+        return Ok(Vec::new());
+    }
     let modes: Vec<(u64, u64, ArmIsa)> = ranges.iter().map(|&(addr, size)| (addr, size, isa)).collect();
     input_mode_paints(&modes, arch, arch_id)
+}
+
+/// Whether the target can take an explicit `isa`: an error for a non-ARM32
+/// target or Thumb without `TMode`, `false` for ARM without `TMode`.
+fn input_isa_decodes(isa: ArmIsa, arch: &Architecture, arch_id: &str) -> KunaResult<bool> {
+    if !is_arm32_language(arch_id) {
+        return Err(KunaError::lowlevel(format!(
+            "--isa {} requires a 32-bit ARM SLEIGH target (resolved {arch_id})",
+            isa.as_str()
+        )));
+    }
+    if !arch.with_context_db_mut(|db| db.get_variable(b"TMode").is_ok()) {
+        return match isa {
+            ArmIsa::Arm => Ok(false),
+            ArmIsa::Thumb => Err(KunaError::lowlevel(format!(
+                "ARM SLEIGH target {arch_id} does not support Thumb decoding; select a Thumb-capable --target"
+            ))),
+        };
+    }
+    Ok(true)
 }
 
 /// The `TMode` paints of executable ranges `(start, size, mode)`, each in its
@@ -4860,19 +4883,8 @@ fn input_mode_paints(
     let Some(&(_, _, isa)) = modes.iter().find(|m| m.2 == ArmIsa::Thumb).or(modes.first()) else {
         return Ok(Vec::new());
     };
-    if !is_arm32_language(arch_id) {
-        return Err(KunaError::lowlevel(format!(
-            "--isa {} requires a 32-bit ARM SLEIGH target (resolved {arch_id})",
-            isa.as_str()
-        )));
-    }
-    if !arch.with_context_db_mut(|db| db.get_variable(b"TMode").is_ok()) {
-        return match isa {
-            ArmIsa::Arm => Ok(Vec::new()),
-            ArmIsa::Thumb => Err(KunaError::lowlevel(format!(
-                "ARM SLEIGH target {arch_id} does not support Thumb decoding; select a Thumb-capable --target"
-            ))),
-        };
+    if !input_isa_decodes(isa, arch, arch_id)? {
+        return Ok(Vec::new());
     }
 
     Ok(modes
