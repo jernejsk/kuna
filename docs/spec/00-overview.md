@@ -3853,6 +3853,13 @@ map. `MapFile::resolve` applies `--target`, `--isa` and the numeric
 dropping its bit, and states Thumb when a Cortex-M table alone implies it, so
 such a map takes the same discovery path as one that says `isa thumb`.
 `MapFile::explain` names the line of a region, entry or table `plan` refuses.
+A map's discovery also takes the `funcstart_patterns` prologue starts of its
+code regions as seeds
+(`decompiler/crates/kuna-console/src/engine.rs (ConsoleProgram::raw_discovery)`),
+and the bootstrap stashes `strings` facts for every byte-backed region
+(`decompiler/crates/kuna-analysis/src/analyzers/strings/mod.rs (string_facts_in)`),
+both committed under their options as on an object file; a `--raw-image` input
+keeps its seeds and gets no string facts.
 A memory-map program exposes its regions through
 `decompiler/crates/kuna-console/src/engine.rs (ConsoleProgram::image_view)` for
 the view-based reference and string queries, including

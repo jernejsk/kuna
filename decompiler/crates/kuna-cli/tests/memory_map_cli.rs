@@ -58,9 +58,7 @@ fn a_map_of_the_sections_matches_the_linked_image() {
     let raw = ["--raw-image", "--target", "ARM:LE:32:v7:default", "--base", "0x10000", "--isa", "arm", "--entry", "0x10000"];
     for command in ["functions", "decompile-all"] {
         let from_map = json(&[command, &map, "--memory-map", "--json"]);
-        // The `strings` pass reads object sections and does not run on a
-        // headerless image, so the linked run goes without it.
-        let from_elf = json(&[command, &elf, "--isa", "arm", "--json", "--option", "strings", "off"]);
+        let from_elf = json(&[command, &elf, "--isa", "arm", "--json"]);
         assert_eq!(without_sizes(from_map.clone()), without_sizes(from_elf), "{command}");
         assert_eq!(from_map["count"], 5, "{from_map}");
         // Extents follow the headerless rule, as for the same code as a raw image.
@@ -70,11 +68,11 @@ fn a_map_of_the_sections_matches_the_linked_image() {
         let sizes = |doc: &Value| -> Vec<Value> { doc["functions"].as_array().unwrap().iter().map(|f| f["size"].clone()).collect() };
         assert_eq!(sizes(&from_map), sizes(&from_raw), "{command}");
     }
-    // The pool word at 0x10028 is in read-only code, so it folds; as a raw
-    // image, whose bytes may be written, it does not.
+    // The pool word at 0x10028 is in read-only code, so it folds to the string
+    // it points at; as a raw image, whose bytes may be written, it does not.
     let code = |doc: Value| doc["functions"][0]["code"].as_str().unwrap().to_owned();
     let from_map = code(json(&["decompile-all", &map, "--memory-map", "--json", "--addr", "0x10020"]));
-    assert!(from_map.contains("return 0x10100;"), "{from_map}");
+    assert!(from_map.contains("return \"kuna poolref prompt\";"), "{from_map}");
     let mut args = vec!["decompile-all", text.as_str(), "--json", "--addr", "0x10020"];
     args.extend(raw);
     let from_raw = code(json(&args));
@@ -129,6 +127,24 @@ fn zero_filled_ram_is_read_and_a_pool_into_flash_folds() {
     let map = two_regions(dir.path(), "");
     let doc = json(&["decompile-all", &map, "--memory-map", "--json", "--addr", "0x0"]);
     assert_eq!(doc["count"], 1, "{doc}");
+}
+
+#[test]
+fn a_prologue_after_a_return_is_a_function_start() {
+    let dir = tempfile::tempdir().unwrap();
+    // movs r0,#0x11; bx lr | push {r4,lr}; sub sp,#8; movs r0,#0x33; add sp,#8; pop {r4,pc}
+    let code = [0x11, 0x20, 0x70, 0x47, 0x10, 0xb5, 0x82, 0xb0, 0x33, 0x20, 0x02, 0xb0, 0x10, 0xbd];
+    std::fs::write(dir.path().join("flash.bin"), code).unwrap();
+    let map = dir.path().join("m.map");
+    std::fs::write(&map, "target ARM:LE:32:v7:default\nisa thumb\nregion 0x0 r-x file=flash.bin\nentry 0x1\n").unwrap();
+    let map = map.to_str().unwrap();
+    let starts = |extra: &[&str]| -> Vec<u64> {
+        let mut args = vec!["functions", map, "--memory-map", "--json"];
+        args.extend(extra);
+        json(&args)["functions"].as_array().unwrap().iter().map(|f| f["address"].as_u64().unwrap()).collect()
+    };
+    assert_eq!(starts(&[]), [0x0, 0x4]);
+    assert_eq!(starts(&["--option", "funcstart_patterns", "off"]), [0x0]);
 }
 
 #[test]

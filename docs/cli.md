@@ -2049,6 +2049,11 @@ kuna decompile-all two.map --memory-map --addr 0x0
   writable or zero-filled one never folds, and a `volatile` one keeps every
   access. A one-file map is `--raw-image` with stated permissions: with `r-x`
   its literal pools fold, which `--raw-image` needs `--assert readonly` for.
+- Discovery starts from the entries, every direct call target in the
+  executable regions, and the prologue-pattern starts an object file's code
+  sections get (`funcstart_patterns`). String literals in byte-backed regions
+  get the `char[N]` data an object file's sections get (`strings`), so a
+  pointer to one prints as the literal. Both options turn them off.
 - `entry` seeds discovery and may name the function. On 32-bit ARM the map
   decodes in one mode, `isa arm` or `isa thumb`; an odd entry is a Thumb entry
   and is refused in an `arm` map. `vectors cortex-m` declares a Cortex-M vector
