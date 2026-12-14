@@ -3851,6 +3851,22 @@ exceptions (slots 2–7, 11–12, 14–15, where slot 7 is ARMv8-M
 across any table points at the same handler; explicit `LoadEntry` names win over
 table names even after symbol-name sanitization, and the first table keeps any
 CMSIS name two tables would both claim.
+A classic ARM exception table (`VectorTable::Arm`, ARMv4 to ARMv7-A/R) is eight
+A32 instructions at a 4-aligned address whose eight words lie in one
+executable byte-backed region;
+`decompiler/crates/kuna-analysis/src/analyzers/entry/kuna_mapvectors.rs (harvest_arm_table)`
+reads each slot in the language's instruction byte order and each literal in
+its data byte order (they differ on BE8), and takes `B <target>` (not `B .`)
+and `LDR PC, [PC, #±imm]` whose literal is a word-aligned A32 address or, with
+bit 0 set, a Thumb one; any other slot yields nothing. Slot 0 must yield a
+handler. Each handler is a stated entry in its mode (`MapPlan::entry_modes`),
+the eight slot words are painted A32 after the region modes, and the literal
+words join the sweep-excluded spans. Handlers are named `Reset_Handler`,
+`Undef_Handler`, `SVC_Handler`, `PAbt_Handler`, `DAbt_Handler`, `IRQ_Handler`
+and `FIQ_Handler` on the Cortex-M terms (reset always, another only when no
+other slot shares it). A map holds one kind of table; with no ISA an ARM table
+implies `ArmIsa::Arm`, and either table kind may sit in a load of the other
+mode only for the ARM table (a Cortex-M table still needs Thumb).
 The CLI's `--memory-map` (`functions`, `decompile-all`, `decompile-project`)
 reads the text form of a map through
 `decompiler/crates/kuna-console/src/kuna_mapfile.rs (MapFile)`: `target`,

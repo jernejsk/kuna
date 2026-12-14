@@ -8,6 +8,7 @@
 //! region  <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile] [isa=arm|thumb]
 //! entry   <addr>[=<name>] [arm|thumb]
 //! vectors cortex-m <addr> [slots=<n>]
+//! vectors arm <addr>
 //! ```
 //!
 //! Every number is hexadecimal with `0x`. Addresses are in target address
@@ -174,6 +175,21 @@ impl MapFile {
             .to_string();
         let arm32 = is_arm32_language(&target);
         let first_table = self.vector_lines.first().copied();
+        let table_line = |arm: bool| {
+            self.map
+                .vector_tables
+                .iter()
+                .zip(&self.vector_lines)
+                .find(|(table, _)| matches!(table, VectorTable::Arm { .. }) == arm)
+                .map(|(_, &line)| line)
+        };
+        let (first_cortexm, first_arm) = (table_line(false), table_line(true));
+        if let (Some(cortexm), Some(arm)) = (first_cortexm, first_arm) {
+            return Err(format!(
+                "{label}:{}: a map holds Cortex-M or ARM exception tables, not both",
+                cortexm.max(arm)
+            ));
+        }
         if !arm32 {
             if let (None, Some((_, line))) = (isa, self.isa) {
                 return Err(format!(
@@ -198,16 +214,20 @@ impl MapFile {
                 ));
             }
             if let Some(line) = first_table {
+                let kind = if first_arm == Some(line) { "arm" } else { "cortex-m" };
                 return Err(format!(
-                    "{label}:{line}: vectors cortex-m needs a 32-bit ARM target, not {target}"
+                    "{label}:{line}: vectors {kind} needs a 32-bit ARM target, not {target}"
                 ));
             }
         }
-        // A Cortex-M table implies Thumb; stating it keeps a table-only map on
-        // the same discovery path as one that says `isa thumb`.
-        let isa = isa
-            .or(self.isa.map(|(isa, _)| isa))
-            .or(first_table.filter(|_| arm32).map(|_| ArmIsa::Thumb));
+        // A Cortex-M table implies Thumb and an ARM exception table A32 when
+        // nothing else gives the default; stating it keeps a table-only map on
+        // the same discovery path as one that says its `isa`.
+        let isa = isa.or(self.isa.map(|(isa, _)| isa)).or(match (arm32, first_arm) {
+            (false, _) => None,
+            (true, Some(_)) => Some(ArmIsa::Arm),
+            (true, None) => first_table.map(|_| ArmIsa::Thumb),
+        });
         if arm32 {
             let unstated = self
                 .map
@@ -222,7 +242,7 @@ impl MapFile {
                     ))
                 }
                 (Some(ArmIsa::Arm), _) => {
-                    if let Some(line) = first_table {
+                    if let Some(line) = first_cortexm {
                         return Err(format!(
                             "{label}:{line}: vectors cortex-m needs Thumb code, but this map decodes as arm"
                         ));
@@ -494,10 +514,17 @@ fn mode(token: &str) -> Result<ArmIsa, String> {
 
 fn vectors(operands: &[String]) -> Result<VectorTable, String> {
     let [kind, address, rest @ ..] = operands else {
-        return Err("vectors needs a kind and an address: vectors cortex-m <addr> [slots=<n>]".into());
+        return Err("vectors needs a kind and an address: vectors cortex-m <addr> [slots=<n>] or vectors arm <addr>".into());
     };
+    if kind == "arm" {
+        let address = number(address)?;
+        return match rest {
+            [] => Ok(VectorTable::arm(address)),
+            _ => Err("vectors arm takes only an address".into()),
+        };
+    }
     if kind != "cortex-m" {
-        return Err(format!("unknown vector table kind {kind:?} (expected cortex-m)"));
+        return Err(format!("unknown vector table kind {kind:?} (expected cortex-m or arm)"));
     }
     let address = number(address)?;
     match rest {
@@ -665,7 +692,12 @@ mod tests {
             (format!("{HEAD}{code}entry 0x0 arm 0x2\n"),
              "fw.map:4: entry takes one address and an optional mode: entry <addr>[=<name>] [arm|thumb]"),
             (format!("{HEAD}{code}isa=thumb\n"), "fw.map:4: unknown directive \"isa=thumb\" (expected target, isa, region, entry or vectors)"),
-            (format!("{HEAD}{code}vectors arm 0x0\n"), "fw.map:4: unknown vector table kind \"arm\" (expected cortex-m)"),
+            (format!("{HEAD}{code}vectors mips 0x0\n"), "fw.map:4: unknown vector table kind \"mips\" (expected cortex-m or arm)"),
+            (format!("{HEAD}{code}vectors arm 0x0 slots=0x8\n"), "fw.map:4: vectors arm takes only an address"),
+            (format!("target ARM:LE:32:v5t:default\n{code}vectors cortex-m 0x0\nvectors arm 0x20\n"),
+             "fw.map:4: a map holds Cortex-M or ARM exception tables, not both"),
+            (format!("target x86:LE:32:default\n{code}vectors arm 0x0"),
+             "fw.map:3: vectors arm needs a 32-bit ARM target, not x86:LE:32:default"),
             (format!("{HEAD}{code}vectors cortex-m 0x0 slots=0x201\n"),
              "fw.map:4: slots=0x201 is out of range (0x2 to 0x200, counting the stack pointer)"),
             (format!("target ARM:LE:32:Cortex:default\nisa arm\n{code}vectors cortex-m 0x0\n"),
@@ -696,6 +728,9 @@ mod tests {
         .resolve(None, None, &[])
         .unwrap();
         assert_eq!(regions.isa, None, "isa= on every executable region is enough");
+        let arm_table = |head: &str| parse(&format!("{head}{code}vectors arm 0x0")).unwrap().resolve(None, None, &[]).unwrap().isa;
+        assert_eq!(arm_table("target ARM:LE:32:v7:default\n"), Some(ArmIsa::Arm), "the table implies arm");
+        assert_eq!(arm_table(HEAD), Some(ArmIsa::Thumb), "a thumb map may hold an ARM exception table");
         assert_eq!(
             regions.map.regions.iter().map(|r| r.isa).collect::<Vec<_>>(),
             [Some(ArmIsa::Arm), Some(ArmIsa::Thumb)]

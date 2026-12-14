@@ -301,3 +301,51 @@ fn boundaries_apply_to_a_map_load() {
     assert_eq!(names, [(0x8000, "sub_8000"), (0x8010, "a_block"), (0x8034, "sub_8034")], "{doc}");
     assert_eq!(doc["boundaries"]["dropped_inside"], 2, "{doc}");
 }
+
+/// At 0x0 (GNU as, armv7-a): b reset; ldr pc (undef 0x3c, svc 0x40); b .; b .;
+/// nop; ldr pc (irq 0x58, a Thumb literal 0x59); subs pc,lr,#4 (FIQ in place);
+/// literals 0x20..0x2c; reset 0x2c, A32, `blx main`; svc 0x40 `bl svc_dispatch`
+/// 0x4c, A32 `and r0,r0,#0xff`; irq 0x58, Thumb, `bl irq_dispatch` 0x68, Thumb,
+/// `movs r0,#2; adds r0,#5`; main 0x6e, Thumb, `bl irq_dispatch`.
+const ARMVEC: &str = "090000ea14f09fe514f09fe5feffffeafeffffea00f020e308f09fe504f05ee23c000000400000005900\
+000020d09fe50d0000fb03f020e3fdffffea0ef0b0e110402de9000000eb1080fde8ff0000e21eff2fe1001000402de90f5000\
+f004f8bde80f50def3048f02200530704710b50720fff7f9ff10bd";
+
+fn armvec(dir: &Path, head: &str) -> String {
+    let bytes: Vec<u8> = (0..ARMVEC.len()).step_by(2).map(|i| u8::from_str_radix(&ARMVEC[i..i + 2], 16).unwrap()).collect();
+    std::fs::write(dir.join("armvec.bin"), bytes).unwrap();
+    let path = dir.join("armvec.map");
+    std::fs::write(&path, format!("target ARM:LE:32:v7:default\n{head}region 0x0 r-x file=armvec.bin\nvectors arm 0x0\n")).unwrap();
+    path.to_str().unwrap().to_owned()
+}
+
+#[test]
+fn a_classic_arm_table_seeds_its_handlers_in_their_own_modes() {
+    let dir = tempfile::tempdir().unwrap();
+    // Thumb by default, so only the table places the A32 handlers.
+    let map = armvec(dir.path(), "isa thumb\n");
+    let doc = json(&["decompile-all", &map, "--memory-map", "--json"]);
+    let names: Vec<(u64, &str)> = doc["functions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["address"].as_u64().unwrap(), f["name"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            (0x2c, "Reset_Handler"), (0x3c, "Undef_Handler"), (0x40, "SVC_Handler"), (0x4c, "sub_4c"),
+            (0x58, "IRQ_Handler"), (0x68, "sub_68"), (0x6e, "sub_6e"),
+        ],
+        "{doc}"
+    );
+    let code = |at: u64| rows(&doc).into_iter().find(|r| r.0 == at).unwrap().1.to_owned();
+    assert!(code(0x4c).contains("unsigned char sub_4c(unsigned char a0)"), "{doc}");
+    assert!(code(0x68).contains("return 7;"), "{doc}");
+    assert!(code(0x58).contains("sub_68()"), "{doc}");
+    assert!(code(0x2c).contains("sub_6e()"), "{doc}");
+    // A table-only map decodes as A32 by default and gives the same handlers.
+    let map = armvec(dir.path(), "");
+    let doc = json(&["functions", &map, "--memory-map", "--json"]);
+    assert_eq!(doc["count"], 7, "{doc}");
+}

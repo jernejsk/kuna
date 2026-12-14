@@ -237,6 +237,20 @@ pub enum VectorTable {
         /// at or above `address`.
         slots: Option<u32>,
     },
+    /// A classic ARM exception table (ARMv4 to ARMv7-A/R): eight A32
+    /// instructions, each `B <handler>` or `LDR PC, [PC, #±imm]` with its
+    /// handler's address in a literal word. A literal with bit 0 set is a
+    /// Thumb handler; a slot holding anything else (`B .`, FIQ code in place)
+    /// seeds nothing. The slots decode as A32 whatever the load's mode, and
+    /// the handlers start in their own mode, with CMSIS-Core(A) style names
+    /// (`Reset_Handler`, `Undef_Handler`, `SVC_Handler`, `PAbt_Handler`,
+    /// `DAbt_Handler`, `IRQ_Handler`, `FIQ_Handler`) on a Cortex-M table's
+    /// terms. Slot 0 must reach a handler.
+    #[non_exhaustive]
+    Arm {
+        /// The table's address, in a byte-backed executable region and aligned to 4.
+        address: u64,
+    },
 }
 
 impl VectorTable {
@@ -259,18 +273,24 @@ impl VectorTable {
         }
     }
 
+    /// A classic ARM exception table at `address`.
+    pub fn arm(address: u64) -> Self {
+        Self::Arm { address }
+    }
+
     /// The table's address in target address units.
     pub fn address(&self) -> u64 {
         match *self {
-            Self::CortexM { address, .. } => address,
+            Self::CortexM { address, .. } | Self::Arm { address } => address,
         }
     }
 
     /// The caller-stated slot count, or `None` when the scan stops
-    /// automatically.
+    /// automatically (a classic ARM table always has eight).
     pub fn slots(&self) -> Option<u32> {
         match *self {
             Self::CortexM { slots, .. } => slots,
+            Self::Arm { .. } => Some(8),
         }
     }
 }

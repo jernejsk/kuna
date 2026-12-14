@@ -5320,13 +5320,16 @@ pub(crate) fn bootstrap_memory_map(
     let word_size = u64::from(code_space.get_word_size());
     let arch_id = raw.sleigh().arch_id().to_string();
     let arm32 = is_arm32_language(&arch_id);
-    let table_isa = (arm32
-        && !map.vector_tables.is_empty()
-        && map
-            .vector_tables
-            .iter()
-            .all(|table| matches!(table, VectorTable::CortexM { .. })))
-    .then_some(ArmIsa::Thumb);
+    // A table implies the mode of its kind when nothing else gives one.
+    let table_isa = if !arm32 || map.vector_tables.is_empty() {
+        None
+    } else if map.vector_tables.iter().all(|table| matches!(table, VectorTable::CortexM { .. })) {
+        Some(ArmIsa::Thumb)
+    } else if map.vector_tables.iter().all(|table| matches!(table, VectorTable::Arm { .. })) {
+        Some(ArmIsa::Arm)
+    } else {
+        None
+    };
     let effective_isa = isa.or(table_isa);
     let regions_state_isa = map.regions.iter().any(|region| region.isa.is_some());
     if arm32
@@ -5337,8 +5340,9 @@ pub(crate) fn bootstrap_memory_map(
             "memory-map ARM32 input requires an ISA, arm or thumb, for the executable regions that state none",
         ));
     }
-    let data_big_endian =
-        db.descriptions()[raw.sleigh().language_index() as usize].is_big_endian();
+    let description = &db.descriptions()[raw.sleigh().language_index() as usize];
+    let data_big_endian = description.is_big_endian();
+    let instruction_big_endian = description.is_instruction_big_endian();
     let plan = crate::kuna_memorymap::plan(
         map,
         word_size,
@@ -5346,6 +5350,7 @@ pub(crate) fn bootstrap_memory_map(
         arm32,
         effective_isa,
         data_big_endian,
+        instruction_big_endian,
     )
     .map_err(|e| KunaError::lowlevel(format!("memory map: {e}")))?;
     let bytes = MappedBytes::new(plan.regions)
@@ -5362,7 +5367,10 @@ pub(crate) fn bootstrap_memory_map(
             &plan.modes,
             // A table-implied Thumb load has no discovery of its own unless
             // something in it states A32.
-            isa.is_some() || regions_state_isa || plan.entry_modes.values().any(|&mode| mode == ArmIsa::Arm),
+            isa.is_some()
+                || regions_state_isa
+                || plan.entry_modes.values().any(|&mode| mode == ArmIsa::Arm)
+                || map.vector_tables.iter().any(|table| matches!(table, VectorTable::Arm { .. })),
         )?
     } else {
         install_input_isa(

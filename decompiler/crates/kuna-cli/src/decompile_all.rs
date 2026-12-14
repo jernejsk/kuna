@@ -3936,10 +3936,12 @@ several regions. One directive per line, '#' starts a comment:
   region <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile] [isa=arm|thumb]
   entry <addr>[=<name>] [arm|thumb]
   vectors cortex-m <addr> [slots=<n>]
+  vectors arm <addr>
 A region without file= is zero-filled; only it may be volatile. Numbers are
 hex with 0x; addresses in target units, offset and size in bytes. Paths are
 relative to the map file. On 32-bit ARM an entry's mode (stated, or bit 0)
-beats a region's isa=, which beats isa. A Cortex-M vector table implies Thumb.
+beats a region's isa=, which beats isa. A Cortex-M vector table implies Thumb,
+an ARM exception table (B / LDR PC slots) A32.
 --target and --isa override the file; --entry and --addr add entries, and
 --entry ADDR:arm|thumb states a mode; --base is refused.";
 

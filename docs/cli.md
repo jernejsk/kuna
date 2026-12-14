@@ -2034,6 +2034,7 @@ isa     arm|thumb                            # once, 32-bit ARM only; --isa over
 region  <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile] [isa=arm|thumb]
 entry   <addr>[=<name>] [arm|thumb]
 vectors cortex-m <addr> [slots=<n>]
+vectors arm <addr>
 ```
 
 ```bash
@@ -2079,7 +2080,19 @@ kuna decompile-all two.map --memory-map --addr 0x0
   the caller's. `vectors cortex-m` declares a Cortex-M vector
   table: its handlers seed discovery under their CMSIS names (`Reset_Handler`,
   ...), its words are never swept as code, and it implies `isa thumb`. `slots`
-  counts the stack pointer word (0x2 to 0x200).
+  counts the stack pointer word (0x2 to 0x200). `vectors arm` declares a
+  classic ARM exception table (ARMv4 to ARMv7-A/R): each of its eight slots
+  that holds `B <handler>` or `LDR PC, [PC, #imm]` seeds that handler as
+  `Reset_Handler`, `Undef_Handler`, `SVC_Handler`, `PAbt_Handler`,
+  `DAbt_Handler`, `IRQ_Handler` or `FIQ_Handler` (a handler two slots share
+  keeps a generated name, except reset). The handler starts in A32, or in Thumb
+  when the literal has bit 0 set. Any other slot (`B .`, FIQ code in place) is
+  left alone, slot 0 must reach a handler, the slots decode as A32 in any map,
+  and the literal words are never swept as code. Slots are read in the
+  target's instruction byte order and literals in its data order, so a BE8
+  (`ARM:LEBE`) image reads both correctly. The table implies `isa arm` when
+  nothing else gives a default, and may sit in an `isa thumb` map. A map holds
+  Cortex-M or ARM tables, not both.
 - `--target` and `--isa` override the file; `--entry` and `--addr` add numeric
   entries (`--addr` also selects, as for `--raw-image`), and `--entry
   ADDR:arm|thumb` states a mode as `entry` does; `--functions` selects
