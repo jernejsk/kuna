@@ -1916,7 +1916,11 @@ checked for arithmetic and address-space overflow, and an entry outside its
 half-open range is rejected. Duplicate entries collapse. ARM32 raw input requires
 `--isa arm|thumb`; odd ARM function pointers are normalized to their underlying
 even byte address before validation. Other addresses retain every input bit, so
-an odd ARM data or property address still selects the odd byte.
+an odd ARM data or property address still selects the odd byte. `--isa` is
+the mode of code that nothing else places: a direct `blx` found by discovery
+switches the mode at its target only, and an A32 function's `bl` callee is
+A32, so A32 islands called from Thumb code (or the reverse) decode in their own
+mode.
 
 An x86 real-mode image (`x86:LE:16:Real Mode`) also needs its code segment, the
 CS that a linear address is CS*16 + IP in. A file that ends inside the first
