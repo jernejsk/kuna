@@ -9229,7 +9229,21 @@ function symbol, which the ELF for the ARM architecture makes A32. An
 instruction decoded in a carried mode passes it to its branch targets and its
 fall-through, and a direct call passes its target the mode it commits there
 (`blx imm` switches) or else its own (`bl`); the first call to reach a target
-decides. Each such instruction decodes through a context read override
+decides. A register jump or call whose target the instructions falling into
+it load as a constant (`ldr r0,=cont; bx r0`, `ldr pc,=cont`, `movw`/`movt`
+then `blx r3`) passes the target the mode the instruction writes into `TB`,
+bit 0 of the constant under `BXWritePC`, and its own where it writes none (a
+Thumb `mov pc,rN`)
+(`decompiler/crates/kuna-analysis/src/listing/kuna_constjump.rs (ConstJumps::resolve)`):
+at most four instructions before the transfer are folded, they must be ones
+the walk decoded, fall through and make no call, and a word is read only from
+executable memory, so a jump through a GOT slot is never followed. The target
+is a function entry, of a jump as of a call: code that leaves through a loaded
+register goes to another routine (a boot stub's continuation, a veneer's
+destination), and a raw image gives the decompiler no read-only literal to
+fold, so only an entry makes that code visible; where the decompiler folds the
+literal it follows the jump as before. A stripped ELF's `funcstart_patterns`
+pass may still fold an entry the jumping function's body runs through. Each such instruction decodes through a context read override
 (`Translate::set_context_read_override`), so the database's partition is not
 touched while it decodes. A function entry nothing carries a mode to (a
 prologue-pattern, pointer, callback or gap seed) and everything reached from
@@ -9919,12 +9933,17 @@ functions to build its prologue fingerprint histogram, which is a corpus a raw
 image does not have until this pass has already produced one.
 
 On raw 32-bit ARM, `--isa arm|thumb` supplies the initial mode, not a
-restriction on the modes direct calls can reach. The established stateful
-sweep and its descent run in private context. This preserves their entry
-candidates even when the input mode is wrong, but their mode and Thumb IT
-writes never become program context. When either traversal wrote context, a
-separate descent starts from the explicit seeds, without using the sweep's
-decodes. An ordinary `BL` carries the caller's mode, as do branches and
+restriction on the modes direct calls can reach. The call sweep and its
+candidate descent run in private context with `TMode` held, as the proof
+descent below does: a `BLX` sets the mode at its target only, never on the
+bytes above it, so the rest of a Thumb caller is still swept as Thumb and its
+later calls are found (Ghidra's `ArmAnalyzer` sets `TMode` at the target
+address alone). Each candidate root starts in the one mode the sweep's direct
+calls gave it, or in the input mode, and each edge carries its mode as in the
+proof descent, so an A32 function's `BL` callee is A32 even where no seed
+reaches the caller. Thumb IT writes stay private too. When either traversal
+wrote context, a separate descent starts from the explicit seeds, without
+using the sweep's decodes. An ordinary `BL` carries the caller's mode, as do branches and
 fall-through; a direct `BLX` takes the mode it commits at its callee alone. A
 seed visited in the input mode can still be visited in the opposite mode
 through a call, regardless of address or seed order. A32 proof decodes start
@@ -9955,17 +9974,42 @@ Neither the candidate sweep nor these context facts prove that unreferenced
 bytes are code, or infer an alternate entry mode without reachable
 interworking.
 
+The input mode is read per address: the load paints it (a memory-map
+region's `isa=`, else the load's ISA), so "input mode", "opposite mode" and
+the stops above all mean the mode painted at that address, and an image may
+hold opposite-mode spans of both modes, each bounded by the other's code
+and the stops. A mode the load states for a start beats all of these: a
+memory-map or raw entry's `arm`/`thumb` or odd address
+(`ConsoleProgram::pending_entry_isas`), and an odd `--define-function`,
+`--boundaries` or function-assertion start (Thumb). The candidate walk and
+the proof descent start such a seed in its stated mode, as call-backed, even
+where its address defaults to that mode (the default may hold only at the
+start: an A32 exception slot whose code runs on into Thumb input), and the
+proof descent runs whenever the candidate walk decoded any instruction in a
+mode its address does not default to, even when no traversal wrote context. A register jump or call to a constant
+(`kuna_constjump.rs`, as in the `armwalkmode` paragraph) makes its target an
+entry in the mode the constant states in both walks, so a boot stub's
+`ldr r0,=cont; bx r0` reaches A32 code inside Thumb input and a Thumb `bx r1`
+to an even constant reaches A32 code; the decoded spans are painted as any
+other opposite-mode span. Where the spans leave a stated start in
+another mode, the start's mode is set there as a point paint after the
+spans and stops, running up to the next entry stop. A declared odd start is
+also painted Thumb when it is declared (`ConsoleProgram::declare_thumb_start`,
+over its extent, or from the start to the next point a mode is set), which
+is how an ELF or other non-raw ARM32 input reads an odd declaration.
+
 The ARM32 flow ends and literal pools, the Thumb call-result evidence and the
 declared-root extents described above are read from a `PARTITION_ONLY`
 Listing over the final entries, decoded in a discarded context scope with
 these paints applied and TMode held. They therefore see the modes the
 decompiler uses rather than the sweep's speculative commits. The one
-exception is an entry that the seeds do not reach and no opposite-mode span
-covers, where the candidate walk decoded a direct `BLX` to it and every such
-call agrees on the mode. That entry is measured in the mode those calls
-commit, up to the next entry, as when one of its callers is decompiled before
-it. The decompiler's own context is not changed. FID naming and `fid query`
-hash the bodies of this partition with only the opposite-mode spans applied,
+exception is an entry that no call from the seeds reaches (being a seed
+itself is no evidence of a mode) and no opposite-mode span covers, where every direct call the candidate walk decoded to it gives the
+same opposite mode (a `BLX`, or a `BL` from code decoded in that mode). That
+mode is set at the entry and runs up to the next entry stop, for this
+partition and for the decompiler alike, so the function decodes the same
+whether or not one of its callers is decompiled first. FID naming and `fid query`
+hash the bodies of this partition with the same mode paints applied,
 in a discarded scope, so a Thumb body called from A32 code is hashed as the
 Thumb code the decompiler decodes.
 
@@ -13386,7 +13430,9 @@ the C++ inheritance chain modeled by composition:
   (`CODE` when executable, `NOLOAD` when zero-filled, `READONLY` when
   byte-backed without write access) and one segment; `get_readonly` reports only
   byte-backed regions without write access, so zero-filled regions read as zero
-  bytes without folding into constants.
+  bytes without folding into constants. The live CLI reaches it through
+  `--memory-map`, whose map file
+  `decompiler/crates/kuna-console/src/kuna_mapfile.rs (MapFile)` reads.
 
 (kuna) **Image views for whole-image walks.**
 `decompiler/crates/kuna-analysis/src/kuna_imageview.rs (ImageView)` lets the

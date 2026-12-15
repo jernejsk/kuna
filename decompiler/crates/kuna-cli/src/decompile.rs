@@ -1057,6 +1057,7 @@ pub fn main(argv: &[String]) -> Result<i32, String> {
             }
             "--raw" => raw = true,
             "--raw-image" => raw_image = true,
+            "--memory-map" => return Err("--memory-map is not supported by decompile yet".into()),
             "--base" => base = Some(parse_cli_address(&take_value(argv, &mut i, "--base")?)?),
             "--regions" => regions = true,
             "--slice" => slice = Some(take_value(argv, &mut i, "--slice")?),

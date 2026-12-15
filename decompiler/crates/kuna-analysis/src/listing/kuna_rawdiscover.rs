@@ -84,7 +84,9 @@ pub struct RawDiscovery {
 /// Mapped ARM32 `assertion_roots` can supply private extent evidence after
 /// the ordinary partition; they cannot publish entries or affect its decode.
 /// Every `declared` function start (sorted) bounds the raw ARM32 mode spans
-/// as an entry does, without being published.
+/// as an entry does, without being published. `stated` holds the ARM32
+/// `TMode` a seed or declared start states for itself, which beats every
+/// other source of a mode there.
 #[allow(clippy::too_many_arguments)]
 pub fn discover(
     arch: &Architecture,
@@ -92,6 +94,7 @@ pub fn discover(
     code_space: &Rc<AddrSpace>,
     exec_ranges: &[(u64, u64)],
     seeds: &[u64],
+    stated: &BTreeMap<u64, u32>,
     mut assertion_roots: BTreeSet<u64>,
     declared: &[u64],
     mz: Option<&MzEvidence>,
@@ -108,7 +111,7 @@ pub fn discover(
     }
     if mz.is_none() {
         let arm = super::kuna_rawarmdiscover::discover(
-            arch, translate, code_space, exec_ranges, seeds, &mut assertion_roots, declared,
+            arch, translate, code_space, exec_ranges, seeds, stated, &mut assertion_roots, declared,
         );
         if let Some(arm) = arm {
             return arm;
