@@ -1977,3 +1977,9 @@ after its loop.
 `gapwalkcallee_aarch64` with `aif off`: the two functions only a `.rodata`
 pointer table reaches are `fast_funcdisc` roots, and the helper only they call
 is listed; with `fast_funcdisc off` as well nothing lists them or the helper.
+
+`kuna-thumbdyn.xml` checks the ARM pointer scans and the Thumb `.dynamic`
+entry paints on a stripped armhf `-mthumb` PIE: the `r_info` word of an
+`R_ARM_GLOB_DAT` relocation names no function, and `frame_dummy`, which
+`INIT_ARRAY` names with the Thumb bit, decodes as Thumb, so `twice` after it
+stays a function that `main` calls.

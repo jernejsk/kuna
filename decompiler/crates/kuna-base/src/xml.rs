@@ -2531,7 +2531,8 @@ mod tests {
         // and kuna-statedwrite / a slot inside the bytes a call states it writes past the gap is the buffer's
         // and kuna-gapwalk-callee / a function only gap-walk functions call is in the inventory
         // and kuna-closure-roots / the callee of pointer-table roots is a function (inventory closure)
-        assert_eq!(count, 1163, "corpus file count drifted");
+        // and kuna-thumbdyn / no relocation word is a code pointer and Thumb .dynamic entries decode as Thumb
+        assert_eq!(count, 1164, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors
