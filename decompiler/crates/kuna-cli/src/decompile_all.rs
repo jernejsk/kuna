@@ -3933,7 +3933,7 @@ pub(crate) const MEMORY_MAP_HELP: &str = "\
 several regions. One directive per line, '#' starts a comment:
   target <SLEIGH-language-id>
   isa arm|thumb
-  region <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile] [isa=arm|thumb]
+  region <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile] [isa=arm|thumb] [name=<name>]
   entry <addr>[=<name>] [arm|thumb]
   vectors cortex-m <addr> [slots=<n>]
   vectors arm <addr>

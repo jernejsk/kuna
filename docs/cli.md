@@ -2033,7 +2033,7 @@ line, `#` starts a comment at the start of a line or after a blank:
 ```text
 target  <SLEIGH-language-id>                 # once; --target overrides it
 isa     arm|thumb                            # once, 32-bit ARM only; --isa overrides it
-region  <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile] [isa=arm|thumb]
+region  <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile] [isa=arm|thumb] [name=<name>]
 entry   <addr>[=<name>] [arm|thumb]
 vectors cortex-m <addr> [slots=<n>]
 vectors arm <addr>
@@ -2062,6 +2062,8 @@ kuna decompile-all two.map --memory-map --addr 0x0
   `size` (default: the rest of the file); one file may back several regions. A
   region without `file=` is zero-filled and needs `size`; only it may be
   `volatile`. Regions may not overlap, and at least one must be executable.
+  `name=` names a region; two regions may not share a name. A command that
+  reports sections names a region by it, or `region at 0x...` when unnamed.
 - The permissions are load facts. A byte-backed region without `w` is
   read-only, so loads from it fold into constants (the literal pool above); a
   writable or zero-filled one never folds, and a `volatile` one keeps every

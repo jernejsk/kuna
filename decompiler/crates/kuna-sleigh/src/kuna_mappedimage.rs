@@ -40,6 +40,7 @@ pub struct MappedRegion {
     backing: MappedBacking,
     write: bool,
     execute: bool,
+    name: Option<Arc<str>>,
 }
 
 impl MappedRegion {
@@ -51,6 +52,7 @@ impl MappedRegion {
             backing: MappedBacking::Bytes(bytes.into()),
             write: false,
             execute: false,
+            name: None,
         }
     }
 
@@ -62,6 +64,7 @@ impl MappedRegion {
             backing: MappedBacking::Zero(size),
             write: true,
             execute: false,
+            name: None,
         }
     }
 
@@ -75,6 +78,17 @@ impl MappedRegion {
     pub fn executable(mut self, execute: bool) -> Self {
         self.execute = execute;
         self
+    }
+
+    /// Name the region (a memory map's `name=`).
+    pub fn named(mut self, name: impl Into<Arc<str>>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
+    /// The region's name, if it has one.
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
     }
 
     /// Byte address of the region's first byte.

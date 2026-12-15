@@ -3872,8 +3872,8 @@ mode only for the ARM table (a Cortex-M table still needs Thumb).
 The CLI's `--memory-map` (`functions`, `decompile-all`, `decompile-project`)
 reads the text form of a map through
 `decompiler/crates/kuna-console/src/kuna_mapfile.rs (MapFile)`: `target`,
-`isa`, `region` (a file slice or zero fill, with permissions, `volatile` and
-`isa=`), `entry` (with an optional `arm`/`thumb` mode) and `vectors cortex-m`
+`isa`, `region` (a file slice or zero fill, with permissions, `volatile`,
+`isa=` and a unique `name=`), `entry` (with an optional `arm`/`thumb` mode) and `vectors cortex-m`
 lines, hexadecimal numbers, paths relative to the map. `MapFile::resolve`
 applies `--target`, `--isa` and the numeric `--entry`/`--addr` seeds (an
 `--entry ADDR:arm|thumb` states its mode), refuses a stated mode an odd address

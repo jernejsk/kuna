@@ -5,7 +5,7 @@
 //! ```text
 //! target  <SLEIGH-language-id>
 //! isa     arm|thumb
-//! region  <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile] [isa=arm|thumb]
+//! region  <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile] [isa=arm|thumb] [name=<name>]
 //! entry   <addr>[=<name>] [arm|thumb]
 //! vectors cortex-m <addr> [slots=<n>]
 //! vectors arm <addr>
@@ -33,6 +33,8 @@ pub struct MapFile {
     isa: Option<(ArmIsa, usize)>,
     map: LoadMap,
     region_lines: Vec<usize>,
+    /// Each region's `file=` as written and its `offset=`; `None` when zero-filled.
+    region_files: Vec<Option<(String, u64)>>,
     entry_lines: Vec<usize>,
     vector_lines: Vec<usize>,
 }
@@ -56,6 +58,14 @@ impl ResolvedMap {
     /// [`MapFile::loaded_bytes`].
     pub fn loaded_bytes(&self) -> u64 {
         self.file.loaded_bytes()
+    }
+
+    /// The file the region at `address` (target units) loads, as the map
+    /// writes it, and the offset into it; `None` for a zero-filled region or
+    /// no region there.
+    pub fn region_file(&self, address: u64) -> Option<(&str, u64)> {
+        let index = self.file.map.regions.iter().position(|region| region.address == address)?;
+        self.file.region_files[index].as_ref().map(|(path, offset)| (path.as_str(), *offset))
     }
 }
 
@@ -82,6 +92,7 @@ impl MapFile {
             isa: None,
             map: LoadMap::new(),
             region_lines: Vec::new(),
+            region_files: Vec::new(),
             entry_lines: Vec::new(),
             vector_lines: Vec::new(),
         };
@@ -116,9 +127,16 @@ impl MapFile {
                     out.isa = Some((isa, n));
                 }
                 "region" => {
-                    let region = region(operands, dir, &mut files, read).map_err(at)?;
+                    let (region, source) = region(operands, dir, &mut files, read).map_err(at)?;
+                    if let Some(name) = &region.name {
+                        let first = out.map.regions.iter().zip(&out.region_lines).find(|(r, _)| r.name.as_ref() == Some(name));
+                        if let Some((_, first)) = first {
+                            return Err(at(format!("name={name} given to two regions (first on line {first})")));
+                        }
+                    }
                     out.map.regions.push(region);
                     out.region_lines.push(n);
+                    out.region_files.push(source);
                 }
                 "entry" => {
                     let entry = entry(operands).map_err(at)?;
@@ -366,7 +384,7 @@ fn region(
     dir: &Path,
     files: &mut BTreeMap<PathBuf, Arc<[u8]>>,
     read: &mut dyn FnMut(&Path) -> std::io::Result<Vec<u8>>,
-) -> Result<LoadRegion, String> {
+) -> Result<(LoadRegion, Option<(String, u64)>), String> {
     let [address, perms, attributes @ ..] = operands else {
         return Err("region needs an address and permissions: region <addr> r--|rw-|r-x|rwx ...".into());
     };
@@ -379,6 +397,7 @@ fn region(
         _ => return Err(format!("{perms:?} is not a permission set (expected r--, rw-, r-x or rwx)")),
     };
     let (mut file, mut offset, mut size, mut volatile, mut isa) = (None, None, None, false, None);
+    let mut name: Option<String> = None;
     for attribute in attributes {
         let (key, value) = match attribute.split_once('=') {
             Some((key, value)) => (key, Some(value)),
@@ -414,9 +433,17 @@ fn region(
                     return Err(twice());
                 }
             }
+            ("name", Some(value)) => {
+                if value.is_empty() {
+                    return Err("name= needs a name".into());
+                }
+                if name.replace(value.to_string()).is_some() {
+                    return Err(twice());
+                }
+            }
             _ => {
                 return Err(format!(
-                    "unknown region attribute {attribute:?} (expected file=, offset=, size=, volatile or isa=)"
+                    "unknown region attribute {attribute:?} (expected file=, offset=, size=, volatile, isa= or name=)"
                 ))
             }
         }
@@ -427,19 +454,25 @@ fn region(
     if isa.is_some() && !execute {
         return Err("isa= needs an executable region (r-x or rwx)".into());
     }
-    let with_isa = |region: LoadRegion| match isa {
-        Some(isa) => region.isa(isa),
-        None => region,
+    let with_isa = |region: LoadRegion| {
+        let region = match isa {
+            Some(isa) => region.isa(isa),
+            None => region,
+        };
+        match &name {
+            Some(name) => region.named(name.as_str()),
+            None => region,
+        }
     };
     let Some(path) = file else {
         if offset.is_some() {
             return Err("offset= needs file= (a zero-filled region has no file to take bytes from)".into());
         }
         let size = size.ok_or("a region without file= is zero-filled and needs size=")?;
-        return Ok(with_isa(LoadRegion::zero_filled(address, size)
-            .writable(write)
-            .executable(execute)
-            .volatile(volatile)));
+        return Ok((
+            with_isa(LoadRegion::zero_filled(address, size).writable(write).executable(execute).volatile(volatile)),
+            None,
+        ));
     };
     if volatile {
         return Err("volatile needs a region without file= (device memory has no file bytes)".into());
@@ -478,7 +511,7 @@ fn region(
     } else {
         data[offset as usize..(offset + size) as usize].into()
     };
-    Ok(with_isa(LoadRegion::bytes(address, bytes).writable(write).executable(execute)))
+    Ok((with_isa(LoadRegion::bytes(address, bytes).writable(write).executable(execute)), Some((path, offset))))
 }
 
 fn entry(operands: &[String]) -> Result<LoadEntry, String> {
@@ -616,6 +649,20 @@ mod tests {
     }
 
     #[test]
+    fn a_region_keeps_its_name_and_its_file() {
+        let map = resolve(
+            &format!("{HEAD}region 0x0 r-x file=flash.bin name=flash\nregion 0x100 rw- file=flash.bin offset=0x20 size=0x8\nregion 0x200 rw- size=0x4 name=bss\nentry 0x1\n"),
+            &[],
+        )
+        .unwrap();
+        let names: Vec<Option<&str>> = map.map.regions.iter().map(|r| r.name.as_deref()).collect();
+        assert_eq!(names, [Some("flash"), None, Some("bss")]);
+        assert_eq!(map.region_file(0x0), Some(("flash.bin", 0)));
+        assert_eq!(map.region_file(0x100), Some(("flash.bin", 0x20)));
+        assert_eq!(map.region_file(0x200), None, "zero fill has no file");
+    }
+
+    #[test]
     fn region_files_are_relative_to_the_map() {
         let mut seen = Vec::new();
         let text = format!("{HEAD}region 0x0 r-x file=sub/a.bin\nregion 0x100 r-- \"file=../b c.bin\"\nentry 0x1\n");
@@ -686,8 +733,11 @@ mod tests {
             (format!("{HEAD}{code}region 0x100 rw- size=0x4 size=0x8\nentry 0x0"), "fw.map:4: size given twice"),
             (format!("{HEAD}{code}region 0x100 r-w size=0x4\nentry 0x0"),
              "fw.map:4: \"r-w\" is not a permission set (expected r--, rw-, r-x or rwx)"),
-            (format!("{HEAD}{code}region 0x100 rw- size=0x4 name=ram\nentry 0x0"),
-             "fw.map:4: unknown region attribute \"name=ram\" (expected file=, offset=, size=, volatile or isa=)"),
+            (format!("{HEAD}{code}region 0x100 rw- size=0x4 bank=1\nentry 0x0"),
+             "fw.map:4: unknown region attribute \"bank=1\" (expected file=, offset=, size=, volatile, isa= or name=)"),
+            (format!("{HEAD}{code}region 0x100 rw- size=0x4 name=\nentry 0x0"), "fw.map:4: name= needs a name"),
+            (format!("{HEAD}region 0x0 r-x file=flash.bin name=ram\nregion 0x100 rw- size=0x4 name=ram\nentry 0x0"),
+             "fw.map:4: name=ram given to two regions (first on line 3)"),
             (format!("{HEAD}{code}entry 0x0=\n"), "fw.map:4: entry 0x0= needs a name after ="),
             (format!("{HEAD}{code}entry 0x0 arm 0x2\n"),
              "fw.map:4: entry takes one address and an optional mode: entry <addr>[=<name>] [arm|thumb]"),
