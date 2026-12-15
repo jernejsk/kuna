@@ -10627,7 +10627,12 @@ passes the containment model above. Unlike the ARM object-file scan, the accepte
 targets are roots of the inventory closure: the function a callback
 struct names is walked and its callees listed, and in a memory map raw
 discovery runs again with the targets as roots in the mode their words state,
-round by round until a round adds none. Ghidra creates no functions from data
+round by round until a round adds none. The rounds and the probes decode in
+context scopes that are dropped, so each round reads the input's modes rather
+than the context an earlier walk committed; the last walk runs once more
+outside a scope and keeps its context. Measured on a mixed A32/Thumb firmware
+map, a probe that left its committed context behind cost the next walk about a
+hundred real starts. Ghidra creates no functions from data
 pointers (`OperandReferenceAnalyzer` and `AddressTableAnalyzer` leave it to
 the disassembly); kuna goes further here on the strength of the containment
 model's measurements.

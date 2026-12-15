@@ -3383,33 +3383,45 @@ impl ConsoleProgram {
         )
     }
 
+    /// The loaded regions without execute permission, as `(vma, size)`.
+    fn data_regions(&self) -> Vec<(u64, u64)> {
+        self.sections()
+            .into_iter()
+            .filter(|&(_, size, flags)| {
+                size != 0 && flags & section_flags::CODE == 0 && flags & section_flags::NOLOAD == 0
+            })
+            .map(|(vma, size, _)| (vma, size))
+            .collect()
+    }
+
+    /// (kuna `ptrentry`) Whether raw discovery reads data pointers: a memory map
+    /// with a region without execute permission, of ARM32 or of an architecture
+    /// whose data words are read (`data_pointers_read`).
+    fn data_pointer_regions(&self) -> bool {
+        let arch = self.arch();
+        arch.analysis_listing
+            && arch.analysis_ptrentry
+            && self.mz_evidence.is_none()
+            && (is_arm32_language(&arch.archid)
+                || kuna_analysis::aif::kuna_ptrentry::data_pointers_read(&arch.archid))
+            && !self.data_regions().is_empty()
+    }
+
     /// (kuna `ptrentry`) The function starts a word in a region without execute
     /// permission points at, which `found` does not list yet, each with the mode
     /// it states on ARM32. Only a memory map has such regions; a raw image is
     /// one executable region, so this finds nothing there.
     fn data_pointer_entries(&self, code_space: &Rc<AddrSpace>, found: &RawDiscovery) -> Vec<(u64, Option<u32>)> {
         let arch = self.arch();
-        if !arch.analysis_listing || !arch.analysis_ptrentry || self.mz_evidence.is_some() {
-            return Vec::new();
-        }
         let Some(listing) = found.listing.as_ref() else {
             return Vec::new();
         };
         let data: Vec<(u64, Vec<u8>)> = self
-            .sections()
+            .data_regions()
             .into_iter()
-            .filter(|&(_, size, flags)| {
-                size != 0 && flags & section_flags::CODE == 0 && flags & section_flags::NOLOAD == 0
-            })
-            .filter_map(|(vma, size, _)| Some((vma, self.read_bytes(vma, usize::try_from(size).ok()?)?)))
+            .filter_map(|(vma, size)| Some((vma, self.read_bytes(vma, usize::try_from(size).ok()?)?)))
             .collect();
-        if data.is_empty() {
-            return Vec::new();
-        }
         let arm32 = is_arm32_language(&arch.archid);
-        if !arm32 && !kuna_analysis::aif::kuna_ptrentry::data_pointers_read(&arch.archid) {
-            return Vec::new();
-        }
         let mode_at = |vma: u64| {
             arch.with_context_db(|db| db.get_variable_value(b"TMode", &Address::new(Rc::clone(code_space), vma)).ok())
                 .unwrap_or(0)
@@ -3423,16 +3435,15 @@ impl ConsoleProgram {
         };
         let exec = listing.exec_ranges().to_vec();
         let sites = kuna_analysis::aif::kuna_ptrentry::region_pointer_sites(&words, &exec);
-        // A Thumb word into A32 input is probed as Thumb, in a scope that drops
-        // the mode again; discovery then states it.
+        // A Thumb word into A32 input is probed as Thumb; discovery then states
+        // it. The probes decode in a scope that drops the paint and the context
+        // the decodes commit, or the next round would read them as input.
         let thumb: Vec<u64> =
             sites.iter().filter(|(&vma, (_, mode))| *mode == Some(1) && mode_at(vma) != 1).map(|(&vma, _)| vma).collect();
-        let _scope = if thumb.is_empty() { None } else { arch.translate().context_scope() };
-        if _scope.is_some() {
-            for &vma in &thumb {
-                let at = Address::new(Rc::clone(code_space), vma);
-                let _ = arch.with_context_db_mut(|db| db.set_variable(b"TMode", &at, 1));
-            }
+        let _scope = arch.translate().context_scope();
+        for &vma in &thumb {
+            let at = Address::new(Rc::clone(code_space), vma);
+            let _ = arch.with_context_db_mut(|db| db.set_variable(b"TMode", &at, 1));
         }
         kuna_analysis::aif::kuna_ptrentry::region_entry_seeds(listing, arch.translate(), Rc::clone(code_space), &exec, &sites)
         .into_iter()
@@ -3515,15 +3526,25 @@ impl ConsoleProgram {
             None
         };
         let mut pointed: Vec<(u64, Option<u32>)> = Vec::new();
-        let mut found = self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed);
         // (kuna `ptrentry`) The starts only a data word points at, and what they
-        // reach, round by round until a round adds none.
-        for _ in 0..kuna_analysis::listing::kuna_closure::MAX_ROUNDS {
-            let fresh = self.data_pointer_entries(&code_space, &found);
-            if fresh.is_empty() {
-                break;
+        // reach, round by round until a round adds none. Discovery writes the
+        // context it decodes in, and a later round must read the input's modes,
+        // so the rounds decode in discarded scopes and the last walk runs again.
+        let rounds = self.data_pointer_regions();
+        let mut found = {
+            let _scope = if rounds { self.arch().translate().context_scope() } else { None };
+            self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed)
+        };
+        if rounds {
+            for _ in 0..kuna_analysis::listing::kuna_closure::MAX_ROUNDS {
+                let fresh = self.data_pointer_entries(&code_space, &found);
+                if fresh.is_empty() {
+                    break;
+                }
+                pointed.extend(fresh);
+                let _scope = self.arch().translate().context_scope();
+                found = self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed);
             }
-            pointed.extend(fresh);
             found = self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed);
         }
         if let Some(path) = fid_db {
