@@ -206,7 +206,7 @@ fn mistakes_are_named_and_other_commands_refuse_the_flag() {
         (&["decompile", &good, "0x0", "--memory-map", "--raw"], "--raw is not supported with --memory-map"),
         (&["read", &good, "0x0", "--memory-map", "--slice", "arm"], "--slice does not apply to --memory-map input"),
         (&["disassemble", &good, "0x0", "--memory-map", "--raw-image"], "two ways to load a headerless image"),
-        (&["xrefs", &good, "--memory-map", "--to", "0x0"], "--memory-map is not supported by xrefs yet"),
+        (&["xrefs", &good, "--to", "0x0", "--entry", "0x0"], "--entry requires --memory-map"),
     ];
     for (args, expected) in cases {
         let (_stdout, stderr, status) = kuna(args);
@@ -261,6 +261,19 @@ fn strings_are_listed_under_their_region_names() {
     let strings = ok(&["strings", &map, "--memory-map", "--min-length", "2", "--section", "data"]);
     let rows: Vec<Vec<&str>> = strings.lines().filter(|l| !l.starts_with('#')).map(|l| l.split('\t').collect()).collect();
     assert_eq!(rows.iter().map(|r| (r[0], r[3], r[6])).collect::<Vec<_>>(), [("0x20000000", "data", "ok"), ("0x20000004", "data", "fail")]);
+}
+
+#[test]
+fn xrefs_walk_the_functions_of_a_map() {
+    let dir = tempfile::tempdir().unwrap();
+    let map = two_regions(dir.path(), "entry 0x0\nentry 0x19=start\n");
+    let to = ok(&["xrefs", &map, "--memory-map", "--to", "0x20000014"]);
+    assert!(to.contains("0x0\tdata\tsub_0\tldr r3,[0x10]"), "{to}");
+    let from = json(&["xrefs", &map, "--memory-map", "--from", "start", "--json"]);
+    assert_eq!(from["coverage"]["section"], "flash", "{from}");
+    assert_eq!(from["data_refs_coverage"], "none", "{from}");
+    let calls: Vec<&Value> = from["xrefs"].as_array().unwrap().iter().filter(|x| x["kind"] == "call").map(|x| &x["to_address"]).collect();
+    assert_eq!(calls, [&Value::from(0)], "{from}");
 }
 
 #[test]

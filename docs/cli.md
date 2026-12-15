@@ -2027,7 +2027,7 @@ payload`).
 image made of several regions, such as code in flash, a data image the code
 copies to RAM, zero-filled RAM and peripheral blocks. `functions`,
 `decompile-all`, `decompile-project`, `decompile`, `disassemble`, `read`,
-`raw-pcode` and `strings` take it; the other commands refuse the flag
+`raw-pcode`, `strings` and `xrefs` take it; the other commands refuse the flag
 (`--memory-map is not supported by <command> yet`). One directive per line,
 `#` starts a comment at the start of a line or after a blank:
 
@@ -2116,6 +2116,8 @@ kuna decompile-all two.map --memory-map --addr 0x0
   `read --json` provenance gives each region's `file` and file offset, or
   `zero-fill`.
   `strings` lists each region as a section.
+  `xrefs` walks from the inventory; a map keeps no relocations, so
+  `data_refs_coverage` is `none`.
 - A mistake names its line, for example `fw.map:7: region 0x20000010 overlaps
   region 0x20000000 on line 4` or `fw.map:3: flash.bin has 0x28 bytes after
   offset 0x0, not the 0x40 that size= states`. The JSON `binary` field is the
