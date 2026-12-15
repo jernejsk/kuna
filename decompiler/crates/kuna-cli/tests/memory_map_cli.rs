@@ -207,7 +207,6 @@ fn mistakes_are_named_and_other_commands_refuse_the_flag() {
         (&["read", &good, "0x0", "--memory-map", "--slice", "arm"], "--slice does not apply to --memory-map input"),
         (&["disassemble", &good, "0x0", "--memory-map", "--raw-image"], "two ways to load a headerless image"),
         (&["xrefs", &good, "--memory-map", "--to", "0x0"], "--memory-map is not supported by xrefs yet"),
-        (&["strings", &good, "--memory-map"], "--memory-map is not supported by strings yet"),
     ];
     for (args, expected) in cases {
         let (_stdout, stderr, status) = kuna(args);
@@ -253,6 +252,15 @@ fn read_names_the_region_and_file_behind_each_byte() {
         })
         .collect();
     assert_eq!(cut, [("file", "data", 0x10.into(), "ram.bin".into()), ("zero-fill", "bss", Value::Null, Value::Null)]);
+}
+
+#[test]
+fn strings_are_listed_under_their_region_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let map = two_regions(dir.path(), "entry 0x0\n");
+    let strings = ok(&["strings", &map, "--memory-map", "--min-length", "2", "--section", "data"]);
+    let rows: Vec<Vec<&str>> = strings.lines().filter(|l| !l.starts_with('#')).map(|l| l.split('\t').collect()).collect();
+    assert_eq!(rows.iter().map(|r| (r[0], r[3], r[6])).collect::<Vec<_>>(), [("0x20000000", "data", "ok"), ("0x20000004", "data", "fail")]);
 }
 
 #[test]
