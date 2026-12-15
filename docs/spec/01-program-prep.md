@@ -10641,6 +10641,16 @@ pointers (`OperandReferenceAnalyzer` and `AddressTableAnalyzer` leave it to
 the disassembly); kuna goes further here on the strength of the containment
 model's measurements.
 
+A table of code labels is no table of callbacks: glibc's `printf` dispatches
+through a computed `goto` whose table holds the addresses of its labels, and a
+switch of absolute case addresses (RISC-V built with `-mcmodel=medany`) does the
+same. A data-pointer target is such a label (`label_tables`) when it lies in the
+region of a function, up to the next function, that holds a computed jump the
+walk could not resolve, and the nearest address at or below its table word that
+code forms (`adr`, `adrp`+`add`, `auipc`+`addi`: the table's base) is formed in
+that region. A callback table next to it in read-only data keeps its targets,
+because the code that takes its base lies elsewhere.
+
 **Call tables** (`calltable`, on by default; kuna;
 `decompiler/crates/kuna-analysis/src/listing/kuna_calltable.rs (scan)`). A
 table a computed transfer indexes is either a switch or a table of functions.

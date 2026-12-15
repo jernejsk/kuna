@@ -55,6 +55,14 @@ fn a_relocated_callback_tail_calls_out_of_its_gap() {
     assert_eq!(functions("dataptrtail_aarch64", &[]), vec![0x400160, 0x400190]);
 }
 
+/// A table of code labels (a computed `goto`, a switch of absolute case
+/// addresses) names no functions; a table of callbacks next to it does.
+#[test]
+fn label_tables_are_not_function_pointers() {
+    assert_eq!(functions("labeltable_aarch64", &[]), vec![0x4000f0, 0x400100, 0x400110, 0x4001a0, 0x400224]);
+    assert_eq!(functions("labeltable_riscv64", &[]), vec![0x1120e, 0x1125a, 0x112d4, 0x11320, 0x1132a]);
+}
+
 #[test]
 fn x86_64_data_words_are_not_read() {
     let found = functions("dataptr_x86_64", &["--option", "listing", "on"]);

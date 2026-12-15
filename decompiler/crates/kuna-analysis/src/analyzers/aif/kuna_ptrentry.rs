@@ -107,7 +107,7 @@ use std::rc::Rc;
 use kuna_base::space::AddrSpace;
 use kuna_sleigh::translate::Translate;
 
-use crate::listing::{CodeUnit, FlowKind, Listing};
+use crate::listing::{CodeUnit, FlowKind, Insn, Listing};
 
 use super::{GapDecoder, MAX_FOLLOW_INSNS};
 
@@ -469,7 +469,11 @@ pub fn data_entry_seeds(
     let mut decoder = GapDecoder::new(translate, code_space, exec_ranges);
     let mut accepted: BTreeSet<u64> = BTreeSet::new();
     let mut claimed: BTreeSet<u64> = BTreeSet::new();
+    let labels = label_tables(listing, &sites);
     for (&target, sites) in &sites {
+        if labels.contains(&target) {
+            continue;
+        }
         if let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, sites, relocated) {
             accepted.insert(target);
             claimed.extend(body);
@@ -477,6 +481,81 @@ pub fn data_entry_seeds(
     }
     accepted.into_iter().collect()
 }
+
+/// The targets that are labels of a computed `goto` or a switch: each lies in
+/// the region of a function with an unresolved computed jump, up to the next
+/// function, and the nearest address below its table word that code takes (the
+/// table's base) is taken in that region.
+fn label_tables(listing: &Listing, sites: &BTreeMap<u64, Vec<u64>>) -> BTreeSet<u64> {
+    let taken = code_taken_sites(listing);
+    let label = |target: u64, at: &[u64]| {
+        let Some(owner) = listing.function_containing(target).map(|f| f.entry) else {
+            return false;
+        };
+        let end = listing.next_function_after(owner).map_or(u64::MAX, |f| f.entry);
+        let inside = |vma: u64| owner <= vma && vma < end;
+        owner < target
+            && listing
+                .instructions_in_range(owner, Some(end))
+                .any(|(_, insn)| insn.flow.kind == FlowKind::ComputedJump && insn.flows.is_empty())
+            && at.iter().any(|&site| {
+                taken.range(..=site).next_back().is_some_and(|(_, takers)| takers.iter().any(|&by| inside(by)))
+            })
+    };
+    sites.iter().filter(|(&target, at)| label(target, at)).map(|(&target, _)| target).collect()
+}
+
+/// The addresses walked code takes: an AArch64 `adr` or `adrp`+`add` pair, a
+/// RISC-V `auipc`+`addi` pair, as `target -> taking instruction VMAs`.
+pub(crate) fn code_taken_sites(listing: &Listing) -> BTreeMap<u64, Vec<u64>> {
+    let mut out: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
+    let mut prev: Option<&Insn> = None;
+    for (&at, insn) in listing.instructions() {
+        let before = prev.filter(|p| p.addr.wrapping_add(u64::from(p.len)) == at);
+        if let Some(target) = materialized(before, insn) {
+            out.entry(target).or_default().push(at);
+        }
+        prev = Some(insn);
+    }
+    out
+}
+
+/// The address `insn` forms, with `prev` the instruction right before it.
+fn materialized(prev: Option<&Insn>, insn: &Insn) -> Option<u64> {
+    let ops: Vec<&str> = insn.operands.split(',').map(str::trim).collect();
+    let pair = |mnemonic: &str| {
+        let prev = prev.filter(|p| p.mnemonic.eq_ignore_ascii_case(mnemonic))?;
+        let pops: Vec<&str> = prev.operands.split(',').map(str::trim).collect();
+        (pops.len() == 2 && ops.len() == 3 && ops[1] == pops[0]).then(|| (prev.addr, pops[1]))
+    };
+    match insn.mnemonic.as_str().to_ascii_lowercase().as_str() {
+        "adr" if ops.len() == 2 => number(ops[1]).map(|v| v as u64),
+        "add" => {
+            let (_, page) = pair("adrp")?;
+            Some((number(page)? as u64).wrapping_add(number(ops[2].strip_prefix('#')?)? as u64))
+        }
+        "addi" => {
+            let (base, high) = pair("auipc")?;
+            let high = i64::from(((number(high)? as u32) << 12) as i32);
+            Some(base.wrapping_add(high as u64).wrapping_add(number(ops[2])? as u64))
+        }
+        _ => None,
+    }
+}
+
+/// A signed hex or decimal operand.
+fn number(text: &str) -> Option<i64> {
+    let (negative, digits) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text),
+    };
+    let value = match digits.strip_prefix("0x") {
+        Some(hex) => i64::from_str_radix(hex, 16).ok()?,
+        None => digits.parse().ok()?,
+    };
+    Some(if negative { -value } else { value })
+}
+
 
 /// Whether the data words of `archid`'s images are read for function
 /// pointers off ARM32: only where switch tables hold offsets rather than
@@ -648,5 +727,33 @@ mod tests {
             !code_pointer_sites(&file, &[(0x0800_0000, 0x0800_0060)]).is_empty(),
             "the scan itself is architecture-blind, so the gate is load-bearing"
         );
+    }
+
+    fn insn(addr: u64, mnemonic: &str, operands: &str) -> Insn {
+        Insn {
+            addr,
+            len: 4,
+            call_count: 0,
+            fall_through: Some(addr + 4),
+            flow: crate::listing::FlowType::default(),
+            flows: Vec::new(),
+            mnemonic: mnemonic.into(),
+            operands: operands.into(),
+            pcode: None,
+        }
+    }
+
+    #[test]
+    fn code_forms_addresses_from_adr_and_adjacent_pairs() {
+        let adrp = insn(0x40_0214, "adrp", "x0, 0x400000");
+        assert_eq!(materialized(None, &insn(0x40_0174, "adr", "x0, 0x400180")), Some(0x40_0180));
+        assert_eq!(materialized(Some(&adrp), &insn(0x40_0218, "add", "x0, x0, #0x100")), Some(0x40_0100));
+        assert_eq!(materialized(Some(&adrp), &insn(0x40_0218, "add", "x1, x2, #0x100")), None);
+        assert_eq!(materialized(Some(&adrp), &insn(0x40_0218, "add", "x0, x0, x3")), None);
+        let auipc = insn(0x1_1276, "auipc", "a2,0xfffff");
+        assert_eq!(materialized(Some(&auipc), &insn(0x1_127a, "addi", "a2,a2,-0xe6")), Some(0x1_0190));
+        let auipc = insn(0x1_1220, "auipc", "a0,0x0");
+        assert_eq!(materialized(Some(&auipc), &insn(0x1_1224, "addi", "a0,a0,0x44")), Some(0x1_1264));
+        assert_eq!(materialized(None, &insn(0x1_1224, "addi", "a0,a0,0x44")), None);
     }
 }
