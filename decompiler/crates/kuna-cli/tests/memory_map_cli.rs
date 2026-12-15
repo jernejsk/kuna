@@ -201,7 +201,6 @@ fn mistakes_are_named_and_other_commands_refuse_the_flag() {
         (&["functions", &good, "--memory-map", "--entry", "0x18:big"],
          "--entry \"0x18:big\": unknown mode \"big\" (expected ADDR, ADDR:arm or ADDR:thumb)"),
         (&["decompile-all", &good, "--memory-map", "--jobs", "2"], "--jobs does not apply to --memory-map"),
-        (&["decompile-graph", &good, "--memory-map"], "--memory-map is not supported by decompile-graph yet"),
         (&["decompile", &good, "--rva", "0", "--memory-map"], "a memory map declares none; pass the address with --addr"),
         (&["decompile", &good, "0x0", "--memory-map", "--raw"], "--raw is not supported with --memory-map"),
         (&["read", &good, "0x0", "--memory-map", "--slice", "arm"], "--slice does not apply to --memory-map input"),
@@ -274,6 +273,16 @@ fn xrefs_walk_the_functions_of_a_map() {
     assert_eq!(from["data_refs_coverage"], "none", "{from}");
     let calls: Vec<&Value> = from["xrefs"].as_array().unwrap().iter().filter(|x| x["kind"] == "call").map(|x| &x["to_address"]).collect();
     assert_eq!(calls, [&Value::from(0)], "{from}");
+}
+
+#[test]
+fn the_graph_of_a_map_has_its_functions() {
+    let dir = tempfile::tempdir().unwrap();
+    let map = two_regions(dir.path(), "entry 0x0\nentry 0x19=start\n");
+    let graph: Value = serde_json::from_str(&ok(&["decompile-graph", &map, "--memory-map"])).unwrap();
+    let nodes: Vec<u64> = graph["functions"].as_array().unwrap().iter().map(|f| f["address"].as_u64().unwrap()).collect();
+    assert_eq!(nodes, [0x0, 0x18], "{graph}");
+    assert_eq!(graph["binary"]["analysisImageBase"], 0, "{graph}");
 }
 
 #[test]

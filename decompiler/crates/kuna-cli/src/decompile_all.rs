@@ -3429,10 +3429,7 @@ pub(crate) fn parse_args_with_filters(
             "--slice" => slice = Some(take(argv, &mut i, "--slice")?),
             "--isa" => isa = ArmIsa::parse(&take(argv, &mut i, "--isa")?)?,
             "--raw-image" => raw_image = true,
-            "--memory-map" if matches!(cmd, "functions" | "decompile-all" | "decompile-project") => {
-                memory_map = true
-            }
-            "--memory-map" => return Err(format!("--memory-map is not supported by {cmd} yet")),
+            "--memory-map" => memory_map = true,
             "--base" => base = Some(parse_hex(&take(argv, &mut i, "--base")?)?),
             "--target" => target = Some(take(argv, &mut i, "--target")?),
             "--sleighpath" => sleighpath = Some(take(argv, &mut i, "--sleighpath")?),
