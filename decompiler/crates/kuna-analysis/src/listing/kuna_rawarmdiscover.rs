@@ -63,6 +63,7 @@ pub(super) fn discover(
     stated: &BTreeMap<u64, u32>,
     assertion_roots: &mut BTreeSet<u64>,
     declared: &[u64],
+    memo: Option<&super::kuna_rawdiscover::SweepMemo>,
 ) -> Option<RawDiscovery> {
     if !arch.input_arm_isa_override || !crate::loadimage_object::is_arm32_language(&arch.archid) {
         return None;
@@ -76,13 +77,31 @@ pub(super) fn discover(
     scratch.protect_variable(b"TMode").ok()?;
     let mut changed_context = false;
     let mut swept_modes: Vec<(u64, u32)> = Vec::new();
-    let mut entries = sweep_call_targets(translate, space, ranges, None, || {
-        let commits = translate.last_context_commits();
-        if !commits.is_empty() {
-            changed_context = true;
-            swept_modes.extend(field.commits(&commits));
+    let mut entries = match memo.and_then(|memo| memo.get(ranges)) {
+        Some(sweep) => {
+            changed_context = sweep.changed_context;
+            swept_modes = sweep.modes;
+            sweep.targets
         }
-    });
+        None => {
+            let targets = sweep_call_targets(translate, space, ranges, None, || {
+                let commits = translate.last_context_commits();
+                if !commits.is_empty() {
+                    changed_context = true;
+                    swept_modes.extend(field.commits(&commits));
+                }
+            });
+            if let Some(memo) = memo {
+                memo.keep(super::kuna_rawdiscover::ArmSweep {
+                    ranges: ranges.to_vec(),
+                    targets: targets.clone(),
+                    modes: swept_modes.clone(),
+                    changed_context,
+                });
+            }
+            targets
+        }
+    };
     entries.extend_from_slice(seeds);
     entries.sort_unstable();
     entries.dedup();
@@ -203,6 +222,7 @@ pub(super) fn discover(
         call_returns,
         mode_paints,
         listing,
+        context_clean: true,
     })
 }
 

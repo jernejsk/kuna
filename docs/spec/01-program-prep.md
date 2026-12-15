@@ -10630,7 +10630,11 @@ discovery runs again with the targets as roots in the mode their words state,
 round by round until a round adds none. The rounds and the probes decode in
 context scopes that are dropped, so each round reads the input's modes rather
 than the context an earlier walk committed; the last walk runs once more
-outside a scope and keeps its context. Measured on a mixed A32/Thumb firmware
+outside a scope and keeps its context, unless it left the context as it found
+it (`RawDiscovery::context_clean`: the raw ARM32 path decodes only in scopes it
+drops), when its result stands. The rounds share the ARM32 call-target sweep
+(`decompiler/crates/kuna-analysis/src/listing/kuna_rawdiscover.rs (SweepMemo)`),
+which reads only the input context and the executable ranges. Measured on a mixed A32/Thumb firmware
 map, a probe that left its committed context behind cost the next walk about a
 hundred real starts. Ghidra creates no functions from data
 pointers (`OperandReferenceAnalyzer` and `AddressTableAnalyzer` leave it to

@@ -3322,6 +3322,7 @@ impl ConsoleProgram {
         declared: &[u64],
         declared_thumb: &BTreeSet<u64>,
         pointed: &[(u64, Option<u32>)],
+        memo: Option<&kuna_analysis::listing::kuna_rawdiscover::SweepMemo>,
     ) -> RawDiscovery {
         let exec = subtract_spans(
             self.sections()
@@ -3379,7 +3380,7 @@ impl ConsoleProgram {
         let _scope = if for_fid { translate.decode_context_scope() } else { None };
         kuna_analysis::listing::kuna_rawdiscover::discover(
             arch, translate, code_space, &exec, &seeds, &stated, assertion_roots, &declared,
-            self.mz_evidence.as_ref(),
+            self.mz_evidence.as_ref(), memo,
         )
     }
 
@@ -3488,7 +3489,7 @@ impl ConsoleProgram {
         }
         let code_space = self.analysis_code_space.as_ref()
             .ok_or_else(|| KunaError::lowlevel("no pending raw code space"))?;
-        let found = self.raw_discovery(code_space, true, BTreeSet::new(), &[], &BTreeSet::new(), &[]);
+        let found = self.raw_discovery(code_space, true, BTreeSet::new(), &[], &BTreeSet::new(), &[], None);
         let listing = found.listing
             .ok_or_else(|| KunaError::lowlevel("no pending raw entries to discover"))?;
         Ok((listing, found.mode_paints))
@@ -3529,11 +3530,14 @@ impl ConsoleProgram {
         // (kuna `ptrentry`) The starts only a data word points at, and what they
         // reach, round by round until a round adds none. Discovery writes the
         // context it decodes in, and a later round must read the input's modes,
-        // so the rounds decode in discarded scopes and the last walk runs again.
+        // so the rounds decode in discarded scopes and the last walk runs again,
+        // unless it left the context as it found it. The rounds share one sweep.
         let rounds = self.data_pointer_regions();
+        let memo = kuna_analysis::listing::kuna_rawdiscover::SweepMemo::default();
+        let memo = rounds.then_some(&memo);
         let mut found = {
             let _scope = if rounds { self.arch().translate().context_scope() } else { None };
-            self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed)
+            self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed, memo)
         };
         if rounds {
             for _ in 0..kuna_analysis::listing::kuna_closure::MAX_ROUNDS {
@@ -3543,16 +3547,18 @@ impl ConsoleProgram {
                 }
                 pointed.extend(fresh);
                 let _scope = self.arch().translate().context_scope();
-                found = self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed);
+                found = self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed, memo);
             }
-            found = self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed);
+            if !found.context_clean {
+                found = self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed, memo);
+            }
         }
         if let Some(path) = fid_db {
             // Entry-only ARM32 declarations consume the partition for their
             // extents; FID then hashes the ordinary partition, as `fid query` does.
             let listing = match found.listing.take() {
                 Some(listing) => Some(listing),
-                None => self.raw_discovery(&code_space, true, BTreeSet::new(), declared, declared_thumb, &pointed).listing,
+                None => self.raw_discovery(&code_space, true, BTreeSet::new(), declared, declared_thumb, &pointed, None).listing,
             };
             if let Some(listing) = listing {
                 let mut out = {
