@@ -14,6 +14,7 @@
 //! [`interior_entries`] reads the finished partition. An unattested candidate is
 //! interior when
 //!
+//! 0. **overlap:** it lies inside the bytes of a live instruction;
 //! 1. **run-in:** a live instruction that is not a call, a user operation,
 //!    padding or zero fill ends exactly at it and continues there, by falling
 //!    through or as the skip of a predicated instruction (a `b` to the next
@@ -102,6 +103,7 @@ impl Step {
 /// Which fact made an entry interior, with the instruction that shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
+    Overlap(u64),
     RunIn(u64),
     LocalBranch(u64),
     RunInPast(u64),
@@ -157,6 +159,11 @@ pub fn interior_entries(
                 continue;
             }
             let Some(insn) = read(at) else { continue };
+            for &inside in candidates.range(at + 1..insn.end(at)) {
+                if !vouched(inside) && !interior.contains_key(&inside) {
+                    interior.insert(inside, Reason::Overlap(at));
+                }
+            }
             if let Some(next) = insn.runs_into(at) {
                 ran_into.insert(next);
                 if next != at && candidates.contains(&next) && !vouched(next) && !interior.contains_key(&next) {
@@ -356,6 +363,29 @@ pub(crate) fn scan(
     interior_entries(candidates, &pointed, attested, step)
 }
 
+/// [`scan`] over a headerless image's partition, which keeps no disassembly
+/// text and no references: only the instructions it decoded are read, no
+/// switch case or code pointer is known, and `vouched` names the attested
+/// candidates.
+pub fn scan_partition(listing: &Listing, wide: bool, candidates: &BTreeSet<u64>, vouched: impl Fn(u64) -> bool) -> Verdict {
+    let returns = super::kuna_poolextents::returning_entries_with(listing, true);
+    let step = |at: u64| -> Option<Step> {
+        let insn = listing.instruction_at(at)?;
+        Some(Step {
+            len: insn.len,
+            kind: insn.flow.kind,
+            is_call: insn.flow.is_call,
+            fall_through: insn.fall_through,
+            flows: insn.flows.clone(),
+            call_count: insn.call_count as usize,
+            continues: super::kuna_poolextents::falls_through_with(insn, &returns, true),
+            filler: !insn.mnemonic.is_empty() && filler(insn.mnemonic.as_str(), &insn.operands, wide),
+            cases: Vec::new(),
+        })
+    };
+    interior_entries(candidates, &BTreeSet::new(), vouched, step)
+}
+
 /// Every Thumb code-pointer word of an ARM image, `target -> sites`.
 fn code_pointers(file: &object::File, listing: &Listing) -> BTreeMap<u64, Vec<u64>> {
     use object::read::Object;
@@ -472,6 +502,17 @@ mod tests {
             (0x200, ret()),
         ]);
         assert_eq!(run(&prog, &[0x100, 0x104, 0x200], &[0x200]), vec![0x104]);
+    }
+
+    /// A start inside the bytes of a live instruction is that instruction's
+    /// operand (a gap-walk guess at the second half of `movw r3,#0x226`), unless
+    /// the image vouches for it.
+    #[test]
+    fn a_start_inside_a_live_instruction_is_interior() {
+        let wide = insn(4, FlowKind::Fallthrough, true, &[]);
+        let prog = program(&[(0x100, plain()), (0x102, wide), (0x106, ret()), (0x104, plain())]);
+        assert_eq!(run(&prog, &[0x100, 0x104], &[0x100]), vec![0x104]);
+        assert!(run(&prog, &[0x100, 0x104], &[0x100, 0x104]).is_empty());
     }
 
     /// The image's word keeps an entry that code runs into.
