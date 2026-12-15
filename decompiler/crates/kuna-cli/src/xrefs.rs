@@ -113,6 +113,15 @@ struct Target {
 /// Canonical names are stable throughout one read-only reference query.
 struct EntryNames {
     entries: BTreeMap<u64, String>,
+    /// What `kuna functions` lists, `start -> end`: loaded on first use
+    /// from `listing`, or the entries themselves when that is `None`.
+    listed: std::cell::OnceCell<BTreeMap<u64, u64>>,
+    listing: Option<Args>,
+    extents: BTreeMap<u64, u64>,
+    /// Prologue-pattern seeds of the walk that are no entry of this load.
+    patterns: BTreeSet<u64>,
+    /// `armframes`: a frame the walk recovered owns its own code.
+    frames: bool,
     arm: bool,
     /// The `[start, end)` of every [`UnflaggedSection`].
     unflagged: Vec<(u64, u64)>,
@@ -123,9 +132,44 @@ impl EntryNames {
         self.entries.get(&address).map(|name| (address, name.as_str()))
     }
 
+    fn listed(&self) -> &BTreeMap<u64, u64> {
+        self.listed.get_or_init(|| {
+            let prog = self.listing.as_ref().and_then(|load| load_program(load, DriverDefaults::Functions).ok());
+            match prog {
+                Some(prog) => extents(&prog.function_entries_canonical()),
+                None => self.extents.clone(),
+            }
+        })
+    }
+
+    /// The entry `site` is attributed to, given the walk's `owner`: one that
+    /// `kuna functions` does not list gives way to the listed function whose
+    /// extent holds `site`, or to none. Under `armframes` a start only the walk
+    /// found (neither an entry nor a pattern seed of this load) is kept.
+    fn attribute(&self, owner: u64, site: u64) -> Option<u64> {
+        let mask = |a: u64| if self.arm { a & !1 } else { a };
+        if self.frames && self.at(owner).is_none() && !self.patterns.contains(&mask(owner)) {
+            return Some(owner);
+        }
+        let listed = self.listed();
+        if listed.contains_key(&mask(owner)) {
+            return Some(owner);
+        }
+        let site = mask(site);
+        let (&start, &end) = listed.range(..=site).next_back()?;
+        (site == start || site < end).then_some(start)
+    }
+
     fn in_unflagged(&self, address: u64) -> bool {
         self.unflagged.iter().any(|&(lo, hi)| address >= lo && address < hi)
     }
+}
+
+fn extents(entries: &[kuna_console::engine::FunctionEntry]) -> BTreeMap<u64, u64> {
+    entries
+        .iter()
+        .map(|e| (e.addr.get_offset(), e.addr.get_offset().saturating_add(e.size)))
+        .collect()
 }
 
 /// The operand resolved to an address, before the walk that names it.
@@ -225,6 +269,29 @@ pub fn run(argv: &[String]) -> i32 {
 /// The mode a query without `--mode` loads under; [`query`] says why it is not `auto`.
 pub(crate) const DEFAULT_MODE: &str = "reliable";
 
+fn load_args(args: &XrefArgs, options: Vec<(String, String)>) -> Args {
+    Args {
+        binary: args.binary.clone(),
+        json: args.json,
+        names: None,
+        addrs: Vec::new(),
+        no_vars: true,
+        max_fn_seconds: 0,
+        options,
+        func_decls: Vec::new(),
+        assertions: Vec::new(),
+        assert_strict: false,
+        slice: args.slice.clone(),
+        target: args.target.clone(),
+        sleighpath: args.sleighpath.clone(),
+        isa: args.isa,
+        raw_image: false,
+        base: None,
+        ..Args::serial()
+    }
+    .with_memory_map(args.memory_map.as_ref())
+}
+
 /// Load, index, resolve, and render — the whole command in one pass.
 fn query(args: &XrefArgs) -> Result<String, String> {
     // A reference query is not a decompile, so `--mode` is NOT resolved through
@@ -244,26 +311,16 @@ fn query(args: &XrefArgs) -> Result<String, String> {
     // The query driver bundle: `xrefs` enumerates entries and walks them itself,
     // so it takes no Listing-tier injection at all — the discovery seeds the
     // injection existed to produce go straight into the reference walk below.
-    let load = Args {
-        binary: args.binary.clone(),
-        json: args.json,
-        names: None,
-        addrs: Vec::new(),
-        no_vars: true,
-        max_fn_seconds: 0,
-        options,
-        func_decls: Vec::new(),
-        assertions: Vec::new(),
-        assert_strict: false,
-        slice: args.slice.clone(),
-        target: args.target.clone(),
-        sleighpath: args.sleighpath.clone(),
-        isa: args.isa,
-        raw_image: false,
-        base: None,
-        ..Args::serial()
-    }
-    .with_memory_map(args.memory_map.as_ref());
+    let load = load_args(args, options);
+    // Callers are named by what `kuna functions` lists, which a map's own load
+    // already is.
+    let listing = match map {
+        Some(_) => None,
+        None => Some(load_args(
+            args,
+            mode_options_for_input(args.mode.as_deref(), &args.binary, None, args.options.clone())?,
+        )),
+    };
     // The object view first: an input without one (a UEFI TE) is refused
     // before the engine is brought up for nothing. A missing file keeps the
     // message `load_program` would have given it.
@@ -299,8 +356,13 @@ fn query(args: &XrefArgs) -> Result<String, String> {
 
     let entries = prog.function_entries_canonical();
     let unflagged = file.map(kuna_analysis::listing::kuna_unflaggedcode::unflagged_sections).unwrap_or_default();
-    let names = EntryNames {
+    let mut names = EntryNames {
         entries: entries.iter().map(|entry| (entry.addr.get_offset(), entry.name.clone())).collect(),
+        listed: std::cell::OnceCell::new(),
+        listing,
+        extents: extents(&entries),
+        patterns: BTreeSet::new(),
+        frames: prog.arch().analysis_armframes && prog.arch().analysis_armframes_full,
         arm: prog.description().starts_with("ARM"),
         unflagged: unflagged.iter().map(|s| (s.start, s.end)).collect(),
     };
@@ -326,6 +388,7 @@ fn query(args: &XrefArgs) -> Result<String, String> {
         ),
         None => inventory.clone(),
     };
+    names.patterns = seeds.iter().filter(|&&seed| names.at(seed).is_none()).map(|&seed| if names.arm { seed & !1 } else { seed }).collect();
     // The operand resolves to an address BEFORE the walk so the walk can be
     // pointed at it: a function whose only inbound edge is an indirect call
     // through a table is in no seed set, and a query about it must not answer
@@ -1146,23 +1209,27 @@ fn name_at(prog: &ConsoleProgram, index: &XrefIndex, names: &EntryNames, vma: u6
 /// engine's inventory for an address the walk never decoded.
 fn owning_function(prog: &ConsoleProgram, index: &XrefIndex, names: &EntryNames, vma: u64) -> Option<(u64, String)> {
     let entry = index.function_containing(vma).or_else(|| names.at(vma).map(|(address, _)| address))?;
+    let entry = names.attribute(entry, vma)?;
     Some((entry, function_name(prog, index, names, entry)))
 }
 
 /// A scoped edge belongs to the entry that proved it, not the nearest symbol.
 /// An incoming query has no unique owner when multiple entries prove the edge.
+/// The walk also starts at prologue patterns `functions` dropped as another
+/// function's code; such an owner gives way to the listed function whose
+/// extent holds the site, or to none.
 fn source_function(
     prog: &ConsoleProgram, index: &XrefIndex, names: &EntryNames,
     edge: &Xref, context: Option<u64>,
 ) -> Option<(u64, String)> {
-    if edge.kind == XrefKind::Call {
-        if let Some(callers) = index.scoped_callers(edge.from, edge.to) {
-            let entry = context.filter(|entry| callers.contains(entry))
-                .or_else(|| if callers.len() == 1 { callers.first().copied() } else { None })?;
-            return Some((entry, function_name(prog, index, names, entry)));
-        }
-    }
-    owning_function(prog, index, names, edge.from)
+    let scoped = (edge.kind == XrefKind::Call).then(|| index.scoped_callers(edge.from, edge.to)).flatten();
+    let owner = match scoped {
+        Some(callers) => context.filter(|entry| callers.contains(entry))
+            .or_else(|| if callers.len() == 1 { callers.first().copied() } else { None })?,
+        None => return owning_function(prog, index, names, edge.from),
+    };
+    let entry = names.attribute(owner, edge.from)?;
+    Some((entry, function_name(prog, index, names, entry)))
 }
 
 /// The display name for a function entry, falling back to the engine's own

@@ -3713,7 +3713,17 @@ Both ends of every edge are always spelled out, so a consumer never has to infer
 which one `address` meant; `address` itself is the end the query did not already
 name (the referencing site for `--to`, the referenced location for `--from`).
 `from_function` / `to_function` are `null` when nothing owns that address — a
-`.rodata` string has no containing function. Without `--json` the output is a `#`
+`.rodata` string has no containing function. A function a row names is one
+`kuna functions` lists: the walk also starts at prologue patterns and finds starts of
+its own that `kuna functions` drops as the middle of another function, and a site
+such a start reached is attributed to the listed function whose extent holds it,
+or to none (`null`, and the bare address in the text row). The exception is
+`--option armframes on`, whose recovered frames are not in that list: a frame the
+walk recovered names its own code. For an object file the list comes from a second
+load made as `kuna functions` makes it (its `--mode` policy included), the first
+time a row needs an owner, so such a query takes about one `kuna functions` run
+longer; a memory map's own load already is that list. Without `--json` the output
+is a `#`
 header line naming the query followed by one tab-separated row per reference.
 
 ```
