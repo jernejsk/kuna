@@ -116,6 +116,8 @@ struct Segment {
     /// zero-filled tail, `0` for a segment it does not load.
     served: u64,
     perms: Option<Perms>,
+    /// (kuna) The file a memory-map region loads, as the map writes it.
+    file: Option<String>,
 }
 
 /// One maximal run of the span with one source in one segment, and one set of
@@ -190,6 +192,46 @@ pub(super) fn raw(base: u64, start: u64, end: u64) -> Provenance {
     Provenance { segments: Vec::new(), ranges }
 }
 
+/// (kuna) A memory map: each region is a segment, with the file and offset
+/// the map loads it from, or zero fill.
+pub(super) fn map(
+    prog: &ConsoleProgram,
+    map: &kuna_console::kuna_mapfile::ResolvedMap,
+    start: u64,
+    end: u64,
+) -> Provenance {
+    if end <= start {
+        return Provenance { segments: Vec::new(), ranges: Vec::new() };
+    }
+    let Some(view) = prog.image_view() else {
+        return Provenance { segments: Vec::new(), ranges: Vec::new() };
+    };
+    let unit = prog.code_unit_bytes().max(1);
+    let segments: Vec<Segment> = kuna_analysis::kuna_imageview::ImageView::regions(&view)
+        .into_iter()
+        .map(|region| {
+            let source = map.region_file(region.address / unit);
+            Segment {
+                index: None,
+                name: region.name.map(str::to_owned),
+                label: match region.name {
+                    Some(name) => format!("the region {name}"),
+                    None => format!("the region at 0x{:x}", region.address),
+                },
+                vma: region.address,
+                size: region.size,
+                file_offset: source.map_or(0, |(_, offset)| offset),
+                file_size: region.bytes.len() as u64, // cast: byte count
+                served: region.size,
+                perms: Some(Perms { read: true, write: region.write, exec: region.code }),
+                file: source.map(|(path, _)| path.to_owned()),
+            }
+        })
+        .collect();
+    let ranges = cut(&segments, &[], start, end);
+    Provenance { segments, ranges }
+}
+
 /// The image's segments in the loader's order, with the extent the loader
 /// serves from each (`ObjectLoadImage::from_bytes` and its
 /// `clamp_virtual_tails`): an executable segment serves only its file bytes, any
@@ -225,6 +267,7 @@ fn segment_map(file: &object::File, bytes: &[u8], slice: u64) -> Option<Vec<Segm
             file_size,
             served: if loaded { file_size.max(memsz) } else { 0 },
             perms,
+            file: None,
         });
     }
     if let Some(region) = detect(file).ok().and_then(|fmt| fmt.header_region(file, bytes)) {
@@ -239,6 +282,7 @@ fn segment_map(file: &object::File, bytes: &[u8], slice: u64) -> Option<Vec<Segm
             file_size: len,
             served: len,
             perms: Some(Perms { read: true, write: false, exec: false }),
+            file: None,
         });
     }
     disambiguate(&mut segments, entry);
@@ -515,7 +559,7 @@ impl Provenance {
 
     fn segment_json(&self, i: usize) -> Json {
         let s = &self.segments[i];
-        Json::Object(vec![
+        let mut fields = vec![
             ("index".into(), s.index.map_or(Json::Null, |i| number(i as u64))), // cast: table index
             ("name".into(), s.name.clone().map_or(Json::Null, Json::Str)),
             ("start".into(), number(s.vma)),
@@ -524,7 +568,11 @@ impl Provenance {
             ("file_offset".into(), number(s.file_offset)),
             ("file_size".into(), number(s.file_size)),
             ("permissions".into(), s.perms.map_or(Json::Null, |p| Json::Str(p.spelled()))),
-        ])
+        ];
+        if let Some(file) = &s.file {
+            fields.push(("file".into(), Json::Str(file.clone())));
+        }
+        Json::Object(fields)
     }
 }
 
@@ -551,6 +599,7 @@ mod tests {
             file_size,
             served,
             perms: Some(Perms { read: true, write: true, exec: false }),
+            file: None,
         }
     }
 

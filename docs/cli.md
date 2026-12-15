@@ -2026,10 +2026,10 @@ payload`).
 `--memory-map` reads the positional input as a memory-map file: a headerless
 image made of several regions, such as code in flash, a data image the code
 copies to RAM, zero-filled RAM and peripheral blocks. `functions`,
-`decompile-all`, `decompile-project` and `decompile` take it; the other
-commands refuse the flag (`--memory-map is not supported by <command> yet`).
-One directive per line, `#` starts a comment at the start of a line or after a
-blank:
+`decompile-all`, `decompile-project`, `decompile`, `disassemble`, `read` and
+`raw-pcode` take it; the other commands refuse the flag (`--memory-map is not
+supported by <command> yet`). One directive per line, `#` starts a comment at
+the start of a line or after a blank:
 
 ```text
 target  <SLEIGH-language-id>                 # once; --target overrides it
@@ -2113,6 +2113,8 @@ kuna decompile-all two.map --memory-map --addr 0x0
   `decompile ADDR` prints what `decompile-all --addr ADDR` does. It runs in
   process: `--raw`, `--regions`, `--kassert` and `--decomp-dbg` are refused,
   and so is `--rva` (a map declares no image base).
+  `read --json` provenance gives each region's `file` and file offset, or
+  `zero-fill`.
 - A mistake names its line, for example `fw.map:7: region 0x20000010 overlaps
   region 0x20000000 on line 4` or `fw.map:3: flash.bin has 0x28 bytes after
   offset 0x0, not the 0x40 that size= states`. The JSON `binary` field is the

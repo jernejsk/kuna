@@ -102,9 +102,9 @@ fn two_regions(dir: &Path, extra: &str) -> String {
         format!(
             "target ARM:LE:32:v5t:default\n\
              isa thumb\n\
-             region 0x0        r-x file=flash.bin\n\
-             region 0x20000000 rw- file=ram.bin\n\
-             region 0x20000014 rw- size=0x4      # zero-filled\n\
+             region 0x0        r-x file=flash.bin name=flash\n\
+             region 0x20000000 rw- file=ram.bin name=data\n\
+             region 0x20000014 rw- size=0x4 name=bss  # zero-filled\n\
              {extra}"
         ),
     )
@@ -204,7 +204,8 @@ fn mistakes_are_named_and_other_commands_refuse_the_flag() {
         (&["decompile-graph", &good, "--memory-map"], "--memory-map is not supported by decompile-graph yet"),
         (&["decompile", &good, "--rva", "0", "--memory-map"], "a memory map declares none; pass the address with --addr"),
         (&["decompile", &good, "0x0", "--memory-map", "--raw"], "--raw is not supported with --memory-map"),
-        (&["disassemble", &good, "0x0", "--memory-map"], "--memory-map is not supported by disassemble yet"),
+        (&["read", &good, "0x0", "--memory-map", "--slice", "arm"], "--slice does not apply to --memory-map input"),
+        (&["disassemble", &good, "0x0", "--memory-map", "--raw-image"], "two ways to load a headerless image"),
         (&["xrefs", &good, "--memory-map", "--to", "0x0"], "--memory-map is not supported by xrefs yet"),
         (&["strings", &good, "--memory-map"], "--memory-map is not supported by strings yet"),
     ];
@@ -231,6 +232,27 @@ fn one_function_decompiles_as_in_the_whole_run() {
     assert_eq!(ok(&["decompile", &map, "0x0", "--memory-map"]).trim_end(), expected.trim_end());
     let doc = json(&["decompile", &map, "start", "--memory-map", "--json"]);
     assert_eq!(doc["functions"][0]["address"], 0x18, "{doc}");
+}
+
+#[test]
+fn read_names_the_region_and_file_behind_each_byte() {
+    let dir = tempfile::tempdir().unwrap();
+    let map = two_regions(dir.path(), "entry 0x0\n");
+    let listing = ok(&["disassemble", &map, "sub_0", "--memory-map"]);
+    assert!(listing.contains("ldr r3,[0x10]") && listing.contains(".word 0x20000014"), "{listing}");
+    let pcode = ok(&["raw-pcode", &map, "0x0", "--count", "1", "--memory-map"]);
+    assert!(pcode.contains("COPY (ram,0x10,4)"), "{pcode}");
+    let doc = json(&["read", &map, "0x20000010", "--bytes", "8", "--memory-map", "--json"]);
+    let cut: Vec<(&str, &str, Value, Value)> = doc["provenance"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            let segment = &p["segment"];
+            (p["source"].as_str().unwrap(), segment["name"].as_str().unwrap(), p["file_offset"].clone(), segment["file"].clone())
+        })
+        .collect();
+    assert_eq!(cut, [("file", "data", 0x10.into(), "ram.bin".into()), ("zero-fill", "bss", Value::Null, Value::Null)]);
 }
 
 #[test]

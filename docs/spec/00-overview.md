@@ -3881,6 +3881,14 @@ executable region states none, and states Thumb when a Cortex-M table alone
 implies it, so such a map takes the same discovery path as one that says
 `isa thumb`.
 `MapFile::explain` names the line of a region, entry or table `plan` refuses.
+Every command that takes a map (`docs/cli.md`, "Memory maps") resolves it with
+`decompiler/crates/kuna-cli/src/decompile_all.rs (MapFlags)` and loads it
+through the same `load_program` as `functions`, with `auto` sized by the
+loaded bytes (`mode_options_for_input`), so each sees one inventory and one
+set of decode modes. A region's name rides on
+`decompiler/crates/kuna-sleigh/src/kuna_mappedimage.rs (MappedRegion::named)`
+into the view's section names; `ResolvedMap::region_file` gives the file and
+offset behind an address for `read` provenance.
 A map's discovery also takes the `funcstart_patterns` prologue starts of its
 code regions as seeds
 (`decompiler/crates/kuna-console/src/engine.rs (ConsoleProgram::raw_discovery)`),
