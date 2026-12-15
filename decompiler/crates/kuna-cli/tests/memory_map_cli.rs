@@ -202,7 +202,8 @@ fn mistakes_are_named_and_other_commands_refuse_the_flag() {
          "--entry \"0x18:big\": unknown mode \"big\" (expected ADDR, ADDR:arm or ADDR:thumb)"),
         (&["decompile-all", &good, "--memory-map", "--jobs", "2"], "--jobs does not apply to --memory-map"),
         (&["decompile-graph", &good, "--memory-map"], "--memory-map is not supported by decompile-graph yet"),
-        (&["decompile", &good, "0x0", "--memory-map"], "--memory-map is not supported by decompile yet"),
+        (&["decompile", &good, "--rva", "0", "--memory-map"], "a memory map declares none; pass the address with --addr"),
+        (&["decompile", &good, "0x0", "--memory-map", "--raw"], "--raw is not supported with --memory-map"),
         (&["disassemble", &good, "0x0", "--memory-map"], "--memory-map is not supported by disassemble yet"),
         (&["xrefs", &good, "--memory-map", "--to", "0x0"], "--memory-map is not supported by xrefs yet"),
         (&["strings", &good, "--memory-map"], "--memory-map is not supported by strings yet"),
@@ -212,6 +213,66 @@ fn mistakes_are_named_and_other_commands_refuse_the_flag() {
         assert_ne!(status, 0, "{args:?} unexpectedly succeeded");
         assert!(stderr.contains(expected), "{args:?}: expected {expected:?}, got {stderr:?}");
     }
+}
+
+fn ok(args: &[&str]) -> String {
+    let (stdout, stderr, status) = kuna(args);
+    assert_eq!(status, 0, "{args:?}: {stderr}");
+    stdout
+}
+
+#[test]
+fn one_function_decompiles_as_in_the_whole_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let map = two_regions(dir.path(), "entry 0x0\nentry 0x19=start\n");
+    let all = json(&["decompile-all", &map, "--memory-map", "--json", "--addr", "0x0"]);
+    let expected = all["functions"][0]["code"].as_str().unwrap();
+    assert!(expected.contains("(dat_20000014 & 1) * 4 + 0x2000000c"), "{expected}");
+    assert_eq!(ok(&["decompile", &map, "0x0", "--memory-map"]).trim_end(), expected.trim_end());
+    let doc = json(&["decompile", &map, "start", "--memory-map", "--json"]);
+    assert_eq!(doc["functions"][0]["address"], 0x18, "{doc}");
+}
+
+#[test]
+fn overlays_apply_to_a_map_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let map = two_regions(dir.path(), "entry 0x0\n");
+    let header = dir.path().join("t.h");
+    std::fs::write(&header, "typedef unsigned int u32;\n").unwrap();
+    let (code, stderr, status) = kuna(&[
+        "decompile", &map, "0x0", "--memory-map", "--types", header.to_str().unwrap(),
+        "--assert", "function 0x0=pick",
+        "--assert", "prototype pick u32 pick(void)",
+        "--assert", "data 0x20000014 unsigned int selector",
+        "--assert", "comment 0x0 picks a word",
+    ]);
+    assert_eq!(status, 0, "{stderr}");
+    assert!(code.starts_with("u32 pick(void)"), "{code}");
+    assert!(code.contains("/* picks a word */") && code.contains("(selector & 1)"), "{code}");
+    let doc = json(&["functions", &map, "--memory-map", "--json", "--define-function", "0x18-0x28=start"]);
+    assert_eq!(doc["functions"][1]["name"], "start", "{doc}");
+
+    // A register an SVD file names reads by its name.
+    let flash = [0x01, 0x4b, 0x18, 0x68, 0x70, 0x47, 0xc0, 0x46, 0, 0, 0, 0x40]; // ldr r3,=0x40000000; ldr r0,[r3]; bx lr
+    std::fs::write(dir.path().join("mmio.bin"), flash).unwrap();
+    let mmio = dir.path().join("mmio.map");
+    std::fs::write(
+        &mmio,
+        "target ARM:LE:32:Cortex:default\nisa thumb\nregion 0x0 r-x file=mmio.bin\n\
+         region 0x40000000 rw- size=0x100 volatile\nentry 0x0=status\n",
+    )
+    .unwrap();
+    let svd = dir.path().join("dev.svd");
+    std::fs::write(
+        &svd,
+        "<?xml version=\"1.0\"?><device><name>DEV</name><peripherals><peripheral><name>UART0</name>\
+         <baseAddress>0x40000000</baseAddress><registers><register><name>SR</name>\
+         <addressOffset>0x0</addressOffset><size>32</size></register></registers></peripheral></peripherals></device>",
+    )
+    .unwrap();
+    let (code, stderr, status) = kuna(&["decompile", mmio.to_str().unwrap(), "status", "--memory-map", "--svd", svd.to_str().unwrap()]);
+    assert_eq!(status, 0, "{stderr}");
+    assert!(code.contains("return UART0_SR;"), "{code}");
 }
 
 /// The island image of `raw_arm_discovery` (Thumb 0x8000..0x8010, A32

@@ -3461,6 +3461,9 @@ pub(crate) fn parse_args_with_filters(
         if raw_image {
             return Err(RVA_RAW_IMAGE.into());
         }
+        if memory_map {
+            return Err(RVA_MEMORY_MAP.into());
+        }
         let base = rva_image_base(&binary, kuna_analysis::loader::macho_fat::slice_pref(slice.as_deref(), target.as_deref()))?;
         for (at, offset) in rvas {
             addrs[at] = EntrySelector::Numeric(rebase_rva(base, offset)?);
@@ -3750,6 +3753,10 @@ fn parse_count(v: &str, flag: &str) -> Result<u64, String> {
 /// Why `--rva` does not combine with `--raw-image`.
 pub(crate) const RVA_RAW_IMAGE: &str =
     "--rva adds the image base the file declares, and a raw image declares none; add --base to the offset and pass --addr";
+
+/// (kuna) The `--rva` refusal on a memory map.
+pub(crate) const RVA_MEMORY_MAP: &str =
+    "--rva adds the image base the file declares, and a memory map declares none; pass the address with --addr";
 
 /// (kuna, issue #1971) The image base an `--rva` offset is added to
 /// ([`kuna_analysis::loadimage_object::static_image_base`]), read from the

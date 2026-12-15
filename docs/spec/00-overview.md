@@ -3869,8 +3869,7 @@ and `FIQ_Handler` on the Cortex-M terms (reset always, another only when no
 other slot shares it). A map holds one kind of table; with no ISA an ARM table
 implies `ArmIsa::Arm`, and either table kind may sit in a load of the other
 mode only for the ARM table (a Cortex-M table still needs Thumb).
-The CLI's `--memory-map` (`functions`, `decompile-all`, `decompile-project`)
-reads the text form of a map through
+The CLI's `--memory-map` reads the text form of a map through
 `decompiler/crates/kuna-console/src/kuna_mapfile.rs (MapFile)`: `target`,
 `isa`, `region` (a file slice or zero fill, with permissions, `volatile`,
 `isa=` and a unique `name=`), `entry` (with an optional `arm`/`thumb` mode) and `vectors cortex-m`
