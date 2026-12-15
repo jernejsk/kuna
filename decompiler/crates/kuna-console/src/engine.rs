@@ -3321,6 +3321,7 @@ impl ConsoleProgram {
         mut assertion_roots: BTreeSet<u64>,
         declared: &[u64],
         declared_thumb: &BTreeSet<u64>,
+        pointed: &[(u64, Option<u32>)],
     ) -> RawDiscovery {
         let exec = subtract_spans(
             self.sections()
@@ -3359,6 +3360,16 @@ impl ConsoleProgram {
         // declaration at an odd address.
         let mut stated: BTreeMap<u64, u32> = declared_thumb.iter().map(|&vma| (vma, 1)).collect();
         stated.extend(self.pending_entry_isas.iter().map(|(&vma, isa)| (vma, isa.context_value())));
+        // (kuna `ptrentry`) A start only a data word points at roots the walk
+        // after the stated ones, in the mode the word states.
+        for &(vma, mode) in pointed {
+            if !seeds.contains(&vma) {
+                seeds.push(vma);
+            }
+            if let Some(mode) = mode {
+                stated.entry(vma).or_insert(mode);
+            }
+        }
         let arch = self.arch();
         let translate = arch.translate();
         // Keep speculative discovery from changing the context used to hash an
@@ -3370,6 +3381,63 @@ impl ConsoleProgram {
             arch, translate, code_space, &exec, &seeds, &stated, assertion_roots, &declared,
             self.mz_evidence.as_ref(),
         )
+    }
+
+    /// (kuna `ptrentry`) The function starts a word in a region without execute
+    /// permission points at, which `found` does not list yet, each with the mode
+    /// it states on ARM32. Only a memory map has such regions; a raw image is
+    /// one executable region, so this finds nothing there.
+    fn data_pointer_entries(&self, code_space: &Rc<AddrSpace>, found: &RawDiscovery) -> Vec<(u64, Option<u32>)> {
+        let arch = self.arch();
+        if !arch.analysis_listing || !arch.analysis_ptrentry || self.mz_evidence.is_some() {
+            return Vec::new();
+        }
+        let Some(listing) = found.listing.as_ref() else {
+            return Vec::new();
+        };
+        let data: Vec<(u64, Vec<u8>)> = self
+            .sections()
+            .into_iter()
+            .filter(|&(_, size, flags)| {
+                size != 0 && flags & section_flags::CODE == 0 && flags & section_flags::NOLOAD == 0
+            })
+            .filter_map(|(vma, size, _)| Some((vma, self.read_bytes(vma, usize::try_from(size).ok()?)?)))
+            .collect();
+        if data.is_empty() {
+            return Vec::new();
+        }
+        let arm32 = is_arm32_language(&arch.archid);
+        if !arm32 && !kuna_analysis::aif::kuna_ptrentry::data_pointers_read(&arch.archid) {
+            return Vec::new();
+        }
+        let mode_at = |vma: u64| {
+            arch.with_context_db(|db| db.get_variable_value(b"TMode", &Address::new(Rc::clone(code_space), vma)).ok())
+                .unwrap_or(0)
+        };
+        let words = kuna_analysis::aif::kuna_ptrentry::RegionWords {
+            data: &data,
+            width: u64::from(code_space.get_addr_size()),
+            big_endian: code_space.is_big_endian(),
+            align: if arm32 { 2 } else { kuna_analysis::aif::kuna_ptrentry::entry_alignment_of(&arch.archid) },
+            arm_mode: if arm32 { Some(&mode_at) } else { None },
+        };
+        let exec = listing.exec_ranges().to_vec();
+        let sites = kuna_analysis::aif::kuna_ptrentry::region_pointer_sites(&words, &exec);
+        // A Thumb word into A32 input is probed as Thumb, in a scope that drops
+        // the mode again; discovery then states it.
+        let thumb: Vec<u64> =
+            sites.iter().filter(|(&vma, (_, mode))| *mode == Some(1) && mode_at(vma) != 1).map(|(&vma, _)| vma).collect();
+        let _scope = if thumb.is_empty() { None } else { arch.translate().context_scope() };
+        if _scope.is_some() {
+            for &vma in &thumb {
+                let at = Address::new(Rc::clone(code_space), vma);
+                let _ = arch.with_context_db_mut(|db| db.set_variable(b"TMode", &at, 1));
+            }
+        }
+        kuna_analysis::aif::kuna_ptrentry::region_entry_seeds(listing, arch.translate(), Rc::clone(code_space), &exec, &sites)
+        .into_iter()
+        .filter(|(vma, _)| found.entries.binary_search(vma).is_err())
+        .collect()
     }
 
     /// Apply raw ARM32 discovery's mode paints in a context scope that drops
@@ -3409,7 +3477,7 @@ impl ConsoleProgram {
         }
         let code_space = self.analysis_code_space.as_ref()
             .ok_or_else(|| KunaError::lowlevel("no pending raw code space"))?;
-        let found = self.raw_discovery(code_space, true, BTreeSet::new(), &[], &BTreeSet::new());
+        let found = self.raw_discovery(code_space, true, BTreeSet::new(), &[], &BTreeSet::new(), &[]);
         let listing = found.listing
             .ok_or_else(|| KunaError::lowlevel("no pending raw entries to discover"))?;
         Ok((listing, found.mode_paints))
@@ -3446,13 +3514,24 @@ impl ConsoleProgram {
         } else {
             None
         };
-        let mut found = self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots, declared, declared_thumb);
+        let mut pointed: Vec<(u64, Option<u32>)> = Vec::new();
+        let mut found = self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed);
+        // (kuna `ptrentry`) The starts only a data word points at, and what they
+        // reach, round by round until a round adds none.
+        for _ in 0..kuna_analysis::listing::kuna_closure::MAX_ROUNDS {
+            let fresh = self.data_pointer_entries(&code_space, &found);
+            if fresh.is_empty() {
+                break;
+            }
+            pointed.extend(fresh);
+            found = self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed);
+        }
         if let Some(path) = fid_db {
             // Entry-only ARM32 declarations consume the partition for their
             // extents; FID then hashes the ordinary partition, as `fid query` does.
             let listing = match found.listing.take() {
                 Some(listing) => Some(listing),
-                None => self.raw_discovery(&code_space, true, BTreeSet::new(), declared, declared_thumb).listing,
+                None => self.raw_discovery(&code_space, true, BTreeSet::new(), declared, declared_thumb, &pointed).listing,
             };
             if let Some(listing) = listing {
                 let mut out = {

@@ -123,6 +123,8 @@ mod arm_frame_switch;
 mod arm_interwork_cli;
 #[path = "closure_cli.rs"]
 mod closure_cli;
+#[path = "dataptr_cli.rs"]
+mod dataptr_cli;
 #[path = "thumbdyn_cli.rs"]
 mod thumbdyn_cli;
 

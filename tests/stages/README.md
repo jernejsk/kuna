@@ -1983,3 +1983,8 @@ entry paints on a stripped armhf `-mthumb` PIE: the `r_info` word of an
 `R_ARM_GLOB_DAT` relocation names no function, and `frame_dummy`, which
 `INIT_ARRAY` names with the Thumb bit, decodes as Thumb, so `twice` after it
 stays a function that `main` calls.
+
+`kuna-dataptr.xml` checks `ptrentry` off ARM on the stripped static AArch64
+`dataptr_aarch64`: the targets of a const struct of callbacks, a const array
+and `.init_array` are functions, and so is the helper only one of them calls;
+with `ptrentry off` none of them is.

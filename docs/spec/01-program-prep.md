@@ -10550,7 +10550,7 @@ pass the strict valid-subroutine probe. It keeps the entries the Thumb scan and 
 gap walk would have reported (see the ARM reference walks later in §1.6), and when it validates
 no frame at all the Thumb scan runs exactly as with the option off.
 
-**Pointer-referenced entries** (`ptrentry`, on by default, ARM-only; kuna;
+**Pointer-referenced entries** (`ptrentry`, on by default; kuna;
 `decompiler/crates/kuna-analysis/src/analyzers/aif/kuna_ptrentry.rs`) re-admits
 what the second of those throws away. Measurement over the ARM Cortex-M corpus
 found its two shape predicates — a frame prologue, and more than two instructions —
@@ -10591,9 +10591,40 @@ the three scans above, the accepted targets are emitted as an additive entry-fac
 stream and **never** re-seed the walk: measured, re-seeding drops hundreds of
 already-recovered entries through the same tail-call absorption that constrains
 `cortexmvectors` (§1.5), so keeping the pass purely additive makes "never removes
-an entry" a property of the wiring rather than of a heuristic. Output-changing
-(more functions), hence default-off; ARM-only and Listing-tier, so it is a strict
-no-op on every other architecture, with `listing off`, and on the XML datatest path.
+an entry" a property of the wiring rather than of a heuristic (on an ARM object
+file; see the data pointers below for the other inputs). Output-changing (more
+functions); Listing-tier, so it is a strict no-op with `listing off` and on the
+XML datatest path.
+
+(kuna) **Data pointers beyond ARM** (`ptrentry`;
+`decompiler/crates/kuna-analysis/src/analyzers/aif/kuna_ptrentry.rs (data_entry_seeds, region_entry_seeds)`).
+On AArch64, RISC-V and LoongArch the pointers are data words of pointer width.
+These are the architectures whose switch tables hold offsets: an x86, MIPS or
+SPARC jump table is a run of absolute case addresses in read-only data, and the
+containment model cannot tell it from a table of callbacks (measured on
+x86-64, it made the case bodies of a non-PIC switch functions and the lazy
+`.got.plt` slots made the PLT's push stubs functions), so those are left out
+(`data_pointers_read`). Where the image's
+relocations list them all (`loader/kuna_dataptrs.rs`: a PIE, and a
+self-relocating executable such as U-Boot whose allocated `.rela.dyn` holds
+`RELATIVE` entries) the list is used alone, so a PIE target below 0x1024 is
+found too. Otherwise the pointer-width aligned words of the allocated
+non-executable sections that can hold a pointer (`may_hold_code_pointers`), or of
+the non-executable segments of an image without sections, are scanned for an
+entry-aligned address of at least 0x1024 (Ghidra's `AddressTableAnalyzer`
+floor) in the code. In a memory map of ARM32 or of those architectures the words are
+those of the regions without execute permission; on ARM32 bit 0 states the mode, an odd word naming Thumb code
+wherever it points (probed as Thumb in a scope that drops the mode again) and an
+even one A32 code only where the input is A32 already, because a 4-aligned word
+in Thumb code is far more often data than an interworking pointer. Every target
+passes the containment model above. Unlike the ARM object-file scan, the accepted
+targets are roots of the inventory closure: the function a callback
+struct names is walked and its callees listed, and in a memory map raw
+discovery runs again with the targets as roots in the mode their words state,
+round by round until a round adds none. Ghidra creates no functions from data
+pointers (`OperandReferenceAnalyzer` and `AddressTableAnalyzer` leave it to
+the disassembly); kuna goes further here on the strength of the containment
+model's measurements.
 
 **Call tables** (`calltable`, on by default; kuna;
 `decompiler/crates/kuna-analysis/src/listing/kuna_calltable.rs (scan)`). A

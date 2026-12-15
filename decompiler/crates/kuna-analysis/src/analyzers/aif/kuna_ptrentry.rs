@@ -346,6 +346,235 @@ pub fn pointer_entry_seeds(
     accepted.into_iter().collect()
 }
 
+/// Ghidra's `AddressTableAnalyzer` default minimum pointer value: a smaller
+/// word is a count or an offset far more often than a code address.
+const MIN_SCANNED_POINTER: u64 = 0x1024;
+
+/// The instruction alignment a function entry has on `arch`.
+fn entry_alignment(arch: object::Architecture) -> u64 {
+    use object::Architecture as A;
+    match arch {
+        A::Aarch64 | A::Aarch64_Ilp32 | A::Mips | A::Mips64 | A::Mips64_N32 | A::PowerPc | A::PowerPc64
+        | A::Sparc | A::Sparc32Plus | A::Sparc64 | A::LoongArch32 | A::LoongArch64 => 4,
+        A::Riscv32 | A::Riscv64 => 2,
+        _ => 1,
+    }
+}
+
+/// Every data word of a non-ARM image that holds an entry-aligned address in
+/// an executable range, as `target -> slot VMAs`: the image's relocation
+/// metadata ([`crate::loader::kuna_dataptrs::data_pointers`]) where it lists
+/// them all, else that plus a scan of the pointer-width, pointer-aligned
+/// words of its allocated non-executable sections (the non-executable
+/// `PT_LOAD` segments of an image without sections). A scanned word below
+/// [`MIN_SCANNED_POINTER`] is not taken.
+pub(crate) fn data_pointer_sites(
+    file: &object::File,
+    bytes: &[u8],
+    exec_ranges: &[(u64, u64)],
+) -> BTreeMap<u64, Vec<u64>> {
+    use object::read::{Object, ObjectSection, ObjectSegment};
+    use crate::loader::kuna_dataptrs::{data_pointers, Coverage};
+    let align = entry_alignment(file.architecture());
+    let in_exec = |vma: u64| exec_ranges.iter().any(|&(lo, hi)| vma >= lo && vma < hi);
+    let mut out: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
+
+    let listed = data_pointers(file, bytes);
+    for pointer in &listed.pointers {
+        if pointer.target % align == 0 && in_exec(pointer.target) {
+            out.entry(pointer.target).or_default().push(pointer.slot);
+        }
+    }
+    if matches!(listed.coverage, Coverage::Complete(_)) {
+        return out;
+    }
+
+    let width: u64 = if file.is_64() { 8 } else { 4 };
+    let little = file.is_little_endian();
+    let mut scan = |addr: u64, data: &[u8]| {
+        let mut off = ((width - addr % width) % width) as usize;
+        while off + width as usize <= data.len() {
+            let word = &data[off..off + width as usize];
+            let value = match (width, little) {
+                (8, true) => u64::from_le_bytes(word.try_into().unwrap()),
+                (8, false) => u64::from_be_bytes(word.try_into().unwrap()),
+                (_, true) => u64::from(u32::from_le_bytes(word.try_into().unwrap())),
+                (_, false) => u64::from(u32::from_be_bytes(word.try_into().unwrap())),
+            };
+            let slot = addr + off as u64;
+            if value >= MIN_SCANNED_POINTER && value % align == 0 && in_exec(value) && !in_exec(slot) {
+                let sites = out.entry(value).or_default();
+                if !sites.contains(&slot) {
+                    sites.push(slot);
+                }
+            }
+            off += width as usize;
+        }
+    };
+    let mut sectioned = false;
+    for sec in file.sections() {
+        if sec.address() == 0 {
+            continue;
+        }
+        sectioned = true;
+        if sec.kind() == object::SectionKind::Text || !may_hold_code_pointers(&sec) {
+            continue;
+        }
+        if let Ok(data) = sec.data() {
+            scan(sec.address(), data);
+        }
+    }
+    if !sectioned {
+        for seg in file.segments() {
+            let exec = matches!(seg.flags(), object::SegmentFlags::Elf { p_flags } if p_flags & object::elf::PF_X != 0);
+            if !exec {
+                if let Ok(data) = seg.data() {
+                    scan(seg.address(), data);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// (kuna `ptrentry`, AArch64, RISC-V and LoongArch) The function entries only
+/// a data pointer reaches: a struct of callbacks, a handler array, an
+/// `.init_array` slot. Each target passes the same containment model as an
+/// ARM code pointer ([`probe_target`]). ARM keeps [`pointer_entry_seeds`],
+/// whose Thumb-bit test is its alignment rule; see [`data_pointers_read`] for
+/// the architectures left out.
+pub fn data_entry_seeds(
+    file: &object::File,
+    bytes: &[u8],
+    listing: &Listing,
+    translate: &dyn Translate,
+    code_space: Rc<AddrSpace>,
+    exec_ranges: &[(u64, u64)],
+) -> Vec<u64> {
+    use object::read::Object;
+    use object::Architecture as A;
+    if !matches!(
+        file.architecture(),
+        A::Aarch64 | A::Aarch64_Ilp32 | A::Riscv32 | A::Riscv64 | A::LoongArch32 | A::LoongArch64
+    ) {
+        return Vec::new();
+    }
+    let sites = data_pointer_sites(file, bytes, exec_ranges);
+    let mut decoder = GapDecoder::new(translate, code_space, exec_ranges);
+    let mut accepted: BTreeSet<u64> = BTreeSet::new();
+    let mut claimed: BTreeSet<u64> = BTreeSet::new();
+    for (&target, sites) in &sites {
+        if let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, sites) {
+            accepted.insert(target);
+            claimed.extend(body);
+        }
+    }
+    accepted.into_iter().collect()
+}
+
+/// Whether the data words of `archid`'s images are read for function
+/// pointers off ARM32: only where switch tables hold offsets rather than
+/// absolute case addresses (AArch64, RISC-V, LoongArch). An x86, MIPS or SPARC
+/// jump table is a run of absolute code addresses in read-only data, which the
+/// containment model cannot tell from a table of callbacks.
+pub fn data_pointers_read(archid: &str) -> bool {
+    let processor = archid.split(':').next().unwrap_or("").to_ascii_lowercase();
+    matches!(processor.as_str(), "aarch64" | "risc-v" | "riscv" | "loongarch")
+}
+
+/// The entry alignment of the processor a SLEIGH language id names
+/// (`AARCH64:LE:64:v8A:default`), as [`entry_alignment`] gives it for an
+/// object file.
+pub fn entry_alignment_of(archid: &str) -> u64 {
+    let processor = archid.split(':').next().unwrap_or("").to_ascii_lowercase();
+    match processor.as_str() {
+        "aarch64" | "mips" | "powerpc" | "sparc" | "loongarch" => 4,
+        "risc-v" | "riscv" => 2,
+        _ => 1,
+    }
+}
+
+/// How [`region_pointer_sites`] reads the words of a raw image or memory map.
+pub struct RegionWords<'a> {
+    /// The non-executable regions with their bytes.
+    pub data: &'a [(u64, Vec<u8>)],
+    /// The pointer width in bytes.
+    pub width: u64,
+    pub big_endian: bool,
+    /// The entry alignment off ARM32 ([`entry_alignment_of`]).
+    pub align: u64,
+    /// On ARM32, the input mode (`TMode`) at an address.
+    pub arm_mode: Option<&'a dyn Fn(u64) -> u32>,
+}
+
+/// The code addresses the words in the data regions of a raw image or memory
+/// map hold, as `target -> (slot VMAs, mode)`. A word is pointer-width and
+/// pointer-aligned, in a region without execute permission, and holds an
+/// entry-aligned address of at least [`MIN_SCANNED_POINTER`] in the code. On
+/// ARM32 bit 0 states the mode: an odd word names Thumb code wherever it
+/// points, an even one A32 code only where the input is A32 already (a
+/// 4-aligned word in Thumb code is far more often data than an interworking
+/// pointer).
+pub fn region_pointer_sites(
+    words: &RegionWords<'_>,
+    exec_ranges: &[(u64, u64)],
+) -> BTreeMap<u64, (Vec<u64>, Option<u32>)> {
+    let in_exec = |vma: u64| exec_ranges.iter().any(|&(lo, hi)| vma >= lo && vma < hi);
+    let width = words.width as usize;
+    let mut sites: BTreeMap<u64, (Vec<u64>, Option<u32>)> = BTreeMap::new();
+    for (base, bytes) in words.data {
+        let mut off = ((words.width - base % words.width) % words.width) as usize;
+        while off + width <= bytes.len() {
+            let word = &bytes[off..off + width];
+            let value = word.iter().enumerate().fold(0u64, |acc, (i, &byte)| {
+                let shift = if words.big_endian { (width - 1 - i) * 8 } else { i * 8 };
+                acc | (u64::from(byte) << shift)
+            });
+            let slot = base + off as u64;
+            off += width;
+            let (target, mode) = match words.arm_mode {
+                Some(mode_at) => {
+                    let target = value & !1;
+                    let thumb = value & 1 == 1;
+                    if !thumb && (target % 4 != 0 || !in_exec(target) || mode_at(target) != 0) {
+                        continue;
+                    }
+                    (target, Some(u32::from(thumb)))
+                }
+                None => (value, None),
+            };
+            if target < MIN_SCANNED_POINTER || target % words.align != 0 || !in_exec(target) || in_exec(slot) {
+                continue;
+            }
+            sites.entry(target).or_insert_with(|| (Vec::new(), mode)).0.push(slot);
+        }
+    }
+    sites
+}
+
+/// (kuna `ptrentry`) The function entries only a word in a data region of a
+/// raw image or memory map reaches ([`region_pointer_sites`]), with the mode
+/// each states on ARM32. Each target passes [`probe_target`], decoded in the
+/// context the caller set up (on ARM32, the mode its word states).
+pub fn region_entry_seeds(
+    listing: &Listing,
+    translate: &dyn Translate,
+    code_space: Rc<AddrSpace>,
+    exec_ranges: &[(u64, u64)],
+    sites: &BTreeMap<u64, (Vec<u64>, Option<u32>)>,
+) -> Vec<(u64, Option<u32>)> {
+    let mut decoder = GapDecoder::new(translate, code_space, exec_ranges);
+    let mut accepted = Vec::new();
+    let mut claimed: BTreeSet<u64> = BTreeSet::new();
+    for (&target, (slots, mode)) in sites {
+        if let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, slots) {
+            accepted.push((target, *mode));
+            claimed.extend(body);
+        }
+    }
+    accepted
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
