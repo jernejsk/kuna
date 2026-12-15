@@ -206,6 +206,8 @@ fn mistakes_are_named_and_other_commands_refuse_the_flag() {
         (&["read", &good, "0x0", "--memory-map", "--slice", "arm"], "--slice does not apply to --memory-map input"),
         (&["disassemble", &good, "0x0", "--memory-map", "--raw-image"], "two ways to load a headerless image"),
         (&["xrefs", &good, "--to", "0x0", "--entry", "0x0"], "--entry requires --memory-map"),
+        (&["crypto", &good, "--memory-map"], "--memory-map is not supported by crypto"),
+        (&["fid", "scan", &good, "--memory-map"], "--memory-map is not supported by fid"),
     ];
     for (args, expected) in cases {
         let (_stdout, stderr, status) = kuna(args);

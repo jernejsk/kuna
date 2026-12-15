@@ -2027,10 +2027,10 @@ payload`).
 image made of several regions, such as code in flash, a data image the code
 copies to RAM, zero-filled RAM and peripheral blocks. `functions`,
 `decompile-all`, `decompile-project`, `decompile-graph`, `decompile`,
-`disassemble`, `read`, `raw-pcode`, `strings` and `xrefs` take it; the other
-commands refuse the flag (`--memory-map is not supported by <command> yet`).
-One directive per line, `#` starts a comment at the start of a line or after a
-blank:
+`disassemble`, `read`, `raw-pcode`, `strings` and `xrefs` take it; `crypto`,
+`blobs`, `unpack`, `fid`, `bsim`, `flirt` and `rust-signatures` refuse it
+(`--memory-map is not supported by <command>`). One directive per line, `#`
+starts a comment at the start of a line or after a blank:
 
 ```text
 target  <SLEIGH-language-id>                 # once; --target overrides it
