@@ -10612,7 +10612,13 @@ found too. Otherwise the pointer-width aligned words of the allocated
 non-executable sections that can hold a pointer (`may_hold_code_pointers`), or of
 the non-executable segments of an image without sections, are scanned for an
 entry-aligned address of at least 0x1024 (Ghidra's `AddressTableAnalyzer`
-floor) in the code. In a memory map of ARM32 or of those architectures the words are
+floor) in the code. A target the relocations name passes the containment model
+with one difference: its flow may leave its gap for code the walk has not
+decoded, which the strict escape policy rejects as the mark of a misread word. A
+relocation names an address, so such a branch is a tail call (U-Boot's command
+wrappers, `mov; b do_x`); measured on a stripped self-relocating U-Boot this
+adds 65 starts, all real, and drops 13 false ones the wrappers' bodies had
+started. In a memory map of ARM32 or of those architectures the words are
 those of the regions without execute permission; on ARM32 bit 0 states the mode, an odd word naming Thumb code
 wherever it points (probed as Thumb in a scope that drops the mode again) and an
 even one A32 code only where the input is A32 already, because a 4-aligned word

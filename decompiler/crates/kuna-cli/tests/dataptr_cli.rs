@@ -47,6 +47,14 @@ fn a_pointer_targets_callee_is_a_function() {
     }
 }
 
+/// A callback the relocations name may tail-call out of its gap, past a function
+/// the walk decoded; the scanned word of the static build may not.
+#[test]
+fn a_relocated_callback_tail_calls_out_of_its_gap() {
+    assert_eq!(functions("dataptrtail_aarch64_pie", &[]), vec![0x260, 0x270, 0x284, 0x2a0]);
+    assert_eq!(functions("dataptrtail_aarch64", &[]), vec![0x400160, 0x400190]);
+}
+
 #[test]
 fn x86_64_data_words_are_not_read() {
     let found = functions("dataptr_x86_64", &["--option", "listing", "on"]);

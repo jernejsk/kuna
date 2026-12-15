@@ -207,6 +207,7 @@ fn probe_target(
     claimed: &BTreeSet<u64>,
     target: u64,
     sites: &[u64],
+    escape_ok: bool,
 ) -> Result<BTreeSet<u64>, Guard> {
     if !listing.is_undefined(target) || claimed.contains(&target) {
         return Err(Guard::NotUndefined);
@@ -226,7 +227,7 @@ fn probe_target(
         }
     }
     let gap_hi = listing.next_instruction_start_after(target).unwrap_or(u64::MAX);
-    check_terminating_routine(decoder, listing, target, gap_hi).ok_or(Guard::NotTerminating)
+    check_terminating_routine(decoder, listing, target, gap_hi, escape_ok).ok_or(Guard::NotTerminating)
 }
 
 /// Whether `target` is the slot right after an unconditional A32 `add pc,pc,...`.
@@ -250,13 +251,15 @@ fn follows_pc_dispatch(listing: &Listing, target: u64) -> bool {
 /// Rejects an undecodable byte, a flow leaving the executable image, and an escape
 /// into an undecoded region outside `[entry, gap_hi)` — the strict escape policy
 /// the pointer-root validator already uses, since an uncorroborated jump into
-/// another dark region is the signature of a misread data word. Returns the body
-/// VMAs so the caller can claim them.
+/// another dark region is the signature of a misread data word. With
+/// `escape_ok` such a jump counts as a tail call instead (a target the
+/// relocations name). Returns the body VMAs so the caller can claim them.
 pub(super) fn check_terminating_routine(
     decoder: &mut GapDecoder,
     listing: &Listing,
     entry: u64,
     gap_hi: u64,
+    escape_ok: bool,
 ) -> Option<BTreeSet<u64>> {
     let mut body: BTreeSet<u64> = BTreeSet::new();
     let mut worklist: Vec<u64> = vec![entry];
@@ -273,7 +276,7 @@ pub(super) fn check_terminating_routine(
             return None;
         }
         if vma < entry || vma >= gap_hi {
-            if listing.is_instruction_start(vma) {
+            if listing.is_instruction_start(vma) || (escape_ok && decoder.in_exec(vma)) {
                 adds_info = true;
                 continue;
             }
@@ -337,7 +340,7 @@ pub fn pointer_entry_seeds(
     // Ascending target order, so the body-claim dedup sees a routine's entry before
     // any pointer into its interior (the same ordering guarantee Stages 2-3 use).
     for (&target, sites) in &sites {
-        if let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, sites) {
+        if let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, sites, false) {
             accepted.insert(target);
             claimed.extend(body);
         }
@@ -367,12 +370,13 @@ fn entry_alignment(arch: object::Architecture) -> u64 {
 /// them all, else that plus a scan of the pointer-width, pointer-aligned
 /// words of its allocated non-executable sections (the non-executable
 /// `PT_LOAD` segments of an image without sections). A scanned word below
-/// [`MIN_SCANNED_POINTER`] is not taken.
+/// [`MIN_SCANNED_POINTER`] is not taken. The flag is true when the relocations
+/// list every pointer.
 pub(crate) fn data_pointer_sites(
     file: &object::File,
     bytes: &[u8],
     exec_ranges: &[(u64, u64)],
-) -> BTreeMap<u64, Vec<u64>> {
+) -> (BTreeMap<u64, Vec<u64>>, bool) {
     use object::read::{Object, ObjectSection, ObjectSegment};
     use crate::loader::kuna_dataptrs::{data_pointers, Coverage};
     let align = entry_alignment(file.architecture());
@@ -386,7 +390,7 @@ pub(crate) fn data_pointer_sites(
         }
     }
     if matches!(listed.coverage, Coverage::Complete(_)) {
-        return out;
+        return (out, true);
     }
 
     let width: u64 = if file.is_64() { 8 } else { 4 };
@@ -434,13 +438,15 @@ pub(crate) fn data_pointer_sites(
             }
         }
     }
-    out
+    (out, false)
 }
 
 /// (kuna `ptrentry`, AArch64, RISC-V and LoongArch) The function entries only
 /// a data pointer reaches: a struct of callbacks, a handler array, an
 /// `.init_array` slot. Each target passes the same containment model as an
-/// ARM code pointer ([`probe_target`]). ARM keeps [`pointer_entry_seeds`],
+/// ARM code pointer ([`probe_target`]), except that a target the relocations
+/// name may leave its gap: a relocation names an address, not a misread word,
+/// so a branch out of the gap is a tail call rather than the sign of data. ARM keeps [`pointer_entry_seeds`],
 /// whose Thumb-bit test is its alignment rule; see [`data_pointers_read`] for
 /// the architectures left out.
 pub fn data_entry_seeds(
@@ -459,12 +465,12 @@ pub fn data_entry_seeds(
     ) {
         return Vec::new();
     }
-    let sites = data_pointer_sites(file, bytes, exec_ranges);
+    let (sites, relocated) = data_pointer_sites(file, bytes, exec_ranges);
     let mut decoder = GapDecoder::new(translate, code_space, exec_ranges);
     let mut accepted: BTreeSet<u64> = BTreeSet::new();
     let mut claimed: BTreeSet<u64> = BTreeSet::new();
     for (&target, sites) in &sites {
-        if let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, sites) {
+        if let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, sites, relocated) {
             accepted.insert(target);
             claimed.extend(body);
         }
@@ -567,7 +573,7 @@ pub fn region_entry_seeds(
     let mut accepted = Vec::new();
     let mut claimed: BTreeSet<u64> = BTreeSet::new();
     for (&target, (slots, mode)) in sites {
-        if let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, slots) {
+        if let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, slots, false) {
             accepted.push((target, *mode));
             claimed.extend(body);
         }
