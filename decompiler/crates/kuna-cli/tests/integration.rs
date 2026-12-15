@@ -121,6 +121,8 @@ mod arm_frame_switch;
 
 #[path = "arm_interwork_cli.rs"]
 mod arm_interwork_cli;
+#[path = "closure_cli.rs"]
+mod closure_cli;
 
 #[path = "arm_isa_cli.rs"]
 mod arm_isa_cli;

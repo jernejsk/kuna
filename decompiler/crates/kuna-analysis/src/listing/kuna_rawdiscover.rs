@@ -136,15 +136,26 @@ pub fn discover(
     roots.dedup();
 
     // Preserve the ordinary seed/sweep descent. The partition listing retains
-    // length and flow records without disassembly text or cross-references.
-    let listing = Listing::build_raw(
-        arch,
-        translate,
-        code_space,
-        exec_ranges,
-        &roots,
-        ListingDetail::PARTITION_ONLY,
-    );
+    // length and flow records without disassembly text or cross-references,
+    // unless the inventory closure needs them to find tail-call targets.
+    let closure = arch.analysis_listing && arch.analysis_tailcallentry;
+    let detail = if closure { ListingDetail::FULL } else { ListingDetail::PARTITION_ONLY };
+    let mut listing = Listing::build_raw(arch, translate, code_space, exec_ranges, &roots, detail);
+    // (kuna `closure`) The tail-call targets of everything walked are walked
+    // too, round by round, as on an object file (`passes::close_inventory`).
+    if closure {
+        for _ in 0..super::kuna_closure::MAX_ROUNDS {
+            let targets = super::kuna_tailcallentry::tail_call_targets(&listing);
+            let fresh = super::kuna_closure::unwalked(&listing, &roots, targets);
+            if fresh.is_empty() {
+                break;
+            }
+            roots.extend(fresh);
+            roots.sort_unstable();
+            roots.dedup();
+            listing = Listing::build_raw(arch, translate, code_space, exec_ranges, &roots, detail);
+        }
+    }
 
     let mut out: Vec<u64> = seeds.to_vec();
     out.extend(listing.functions().map(|(&vma, _)| vma));

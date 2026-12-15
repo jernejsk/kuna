@@ -3309,12 +3309,19 @@ impl ConsoleProgram {
                 .collect(),
             &self.raw_excluded_spans,
         );
-        let seeds: Vec<u64> =
+        let mut seeds: Vec<u64> =
             self.pending_synthetic_entries.iter().map(|addr| addr.get_offset()).collect();
         assertion_roots.retain(|&vma| exec.iter().any(|&(lo, hi)| (lo..hi).contains(&vma)));
         let declared: Vec<u64> = declared.iter().copied()
             .filter(|&vma| exec.iter().any(|&(lo, hi)| (lo..hi).contains(&vma)))
             .collect();
+        // (kuna `closure`) A declared start roots the walk like an entry, after
+        // the entries, so the first entry still gives a raw ARM32 image its mode.
+        for &vma in &declared {
+            if !seeds.contains(&vma) {
+                seeds.push(vma);
+            }
+        }
         let arch = self.arch();
         let translate = arch.translate();
         // Keep speculative discovery from changing the context used to hash an
@@ -3386,7 +3393,8 @@ impl ConsoleProgram {
     /// mark once the entries are installed.
     fn discover_raw_entries(
         &mut self,
-        flags: &mut dyn Iterator<Item = (u64, Option<u64>)>,
+        assertion_roots: BTreeSet<u64>,
+        declared: &[u64],
         mode_paints: &mut Vec<kuna_analysis::pass::ContextPaint>,
     ) -> Vec<kuna_analysis::pass::NoReturnFact> {
         let Some(code_space) = self.analysis_code_space.clone() else {
@@ -3400,18 +3408,13 @@ impl ConsoleProgram {
         } else {
             None
         };
-        let (assertion_roots, declared) = if is_arm32_language(&self.arch().archid) {
-            crate::assertions::raw_extent_roots(self, flags)
-        } else {
-            (BTreeSet::new(), Vec::new())
-        };
-        let mut found = self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots, &declared);
+        let mut found = self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots, declared);
         if let Some(path) = fid_db {
             // Entry-only ARM32 declarations consume the partition for their
             // extents; FID then hashes the ordinary partition, as `fid query` does.
             let listing = match found.listing.take() {
                 Some(listing) => Some(listing),
-                None => self.raw_discovery(&code_space, true, BTreeSet::new(), &declared).listing,
+                None => self.raw_discovery(&code_space, true, BTreeSet::new(), declared).listing,
             };
             if let Some(listing) = listing {
                 let mut out = {
@@ -3480,6 +3483,14 @@ impl ConsoleProgram {
         if apply_rust_names && (self.rust_profile_image_modified || self.analysis_image.is_none()) {
             return Err(KunaError::lowlevel("Rust signature application requires an unmodified object image before its analysis commit"));
         }
+        // (kuna `closure`) Every function start the caller declared is a root
+        // of discovery, on any input: what it calls is a function too. Only
+        // ARM32 measures entry-only declarations' extents from the partition.
+        let (mut assertion_roots, declared) = crate::assertions::raw_extent_roots(self, flags);
+        if !is_arm32_language(&self.arch().archid) {
+            assertion_roots.clear();
+        }
+        self.arch_mut().kuna_user_function_seeds.clone_from(&declared);
         let mut raw_mode_paints = Vec::new();
         if !self.pending_synthetic_entries.is_empty() {
             // (kuna `rawdiscover`) A headerless image reaches this point holding
@@ -3488,7 +3499,7 @@ impl ConsoleProgram {
             // `object::File`. Discover the rest first, so the entries it finds
             // are named and installed by the same loop.
             let dos_noreturn = if self.container == ProgramContainer::Raw {
-                self.discover_raw_entries(flags, &mut raw_mode_paints)
+                self.discover_raw_entries(assertion_roots, &declared, &mut raw_mode_paints)
             } else {
                 Vec::new()
             };
