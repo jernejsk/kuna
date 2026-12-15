@@ -28,6 +28,7 @@
 //! that a later inference pass refused, is withdrawn for that caller and the
 //! caller decompiled again without it.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -470,15 +471,26 @@ pub fn stated_return_type(data: &Funcdata, op: OpId, fc: &FuncCallSpecs) -> Opti
     if out.get_size() != stated.size || out.get_addr() != &stated.addr || stated.ct.get_size() != stated.size {
         return None;
     }
-    if crate::kuna_protoorder::output_refuses(data, outvn, &stated.ct)
+    // The audits read local types, and a value the call result is stored
+    // through or into (`*p = p`) asks for this statement again: inside its own
+    // audit the call states nothing.
+    let at = (data as *const Funcdata as usize, op);
+    if AUDITING.with(|a| a.borrow().contains(&at)) {
+        return None;
+    }
+    AUDITING.with(|a| a.borrow_mut().push(at));
+    let refused = crate::kuna_protoorder::output_refuses(data, outvn, &stated.ct)
         || (stated.made
             && crate::kuna_ptrptr::received_record(data, &crate::kuna_protoorder::value_family(data, outvn), &stated.ct))
         || declared_contradicts(data, op, outvn, &stated.ct)
-        || accesses_disagree(data, outvn, &stated.ct)
-    {
-        return None;
-    }
-    Some(Rc::clone(&stated.ct))
+        || accesses_disagree(data, outvn, &stated.ct);
+    AUDITING.with(|a| a.borrow_mut().pop());
+    (!refused).then(|| Rc::clone(&stated.ct))
+}
+
+thread_local! {
+    /// Calls whose statement [`stated_return_type`] is auditing.
+    static AUDITING: RefCell<Vec<(usize, OpId)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The type the call `op` hands `ActionSetCasts` when the caller keeps the
