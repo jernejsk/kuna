@@ -1590,8 +1590,9 @@ pub fn run_listing_consumers_replaying_observed(
 }
 
 /// (kuna `closure`) Resume the walk from `roots` and then from the tail-call
-/// targets ([`crate::listing::kuna_tailcallentry`]) of everything walked, round
-/// by round, until a round adds no root. Every root becomes a walk seed, so the
+/// targets ([`crate::listing::kuna_tailcallentry`]) and the code-taken entries
+/// ([`crate::aif::kuna_ptrentry::code_taken_entries`]) of everything walked,
+/// round by round, until a round adds no root. Every root becomes a walk seed, so the
 /// direct callees of each are functions of the returned Listing. Bounded by
 /// [`crate::listing::kuna_closure::MAX_ROUNDS`].
 #[allow(clippy::too_many_arguments)]
@@ -1608,11 +1609,22 @@ fn close_inventory(
     plan: &crate::listing::WalkPlan,
 ) -> crate::listing::Listing {
     let tail_calls = |listing: &crate::listing::Listing| {
-        if arch.analysis_tailcallentry {
+        let mut out = if arch.analysis_tailcallentry {
             crate::listing::kuna_tailcallentry::tail_call_entries(file, listing)
         } else {
             Vec::new()
+        };
+        if arch.analysis_ptrentry {
+            if let Some(code_space) = arch.manage().get_default_code_space() {
+                out.extend(crate::aif::kuna_ptrentry::code_taken_entries(
+                    file,
+                    listing,
+                    translate,
+                    std::rc::Rc::clone(code_space),
+                ));
+            }
         }
+        out
     };
     let mut pending = roots;
     pending.extend(tail_calls(&listing));
