@@ -2064,8 +2064,10 @@ kuna decompile-all two.map --memory-map --addr 0x0
   `size` (default: the rest of the file); one file may back several regions. A
   region without `file=` is zero-filled and needs `size`; only it may be
   `volatile`. Regions may not overlap, and at least one must be executable.
-  `name=` names a region; two regions may not share a name. A command that
-  reports sections names a region by it, or `region at 0x...` when unnamed.
+  `name=` names a region; two regions may not share a name. Commands report
+  a region under its name: the `strings` section column, `read --json`
+  provenance `segment.name` and `xrefs` coverage `section`. An unnamed
+  region is `-`, `null` and `the region at 0x...` there.
 - The permissions are load facts. A byte-backed region without `w` is
   read-only, so loads from it fold into constants (the literal pool above); a
   writable or zero-filled one never folds, and a `volatile` one keeps every
