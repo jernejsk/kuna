@@ -117,10 +117,8 @@ fn take(argv: &[String], i: &mut usize, flag: &str) -> Result<String, String> {
 }
 
 fn count(value: &str, flag: &str) -> Result<u64, String> {
-    value
-        .trim()
-        .parse::<u64>()
-        .map_err(|_| format!("invalid {flag} value {value:?} (expected a non-negative integer)"))
+    crate::args::parse_count(value)
+        .ok_or_else(|| format!("invalid {flag} value {value:?} (expected a non-negative integer)"))
 }
 
 /// `sub`'s command line `argv` on `input`, or the usage error that refuses it (exit 2).

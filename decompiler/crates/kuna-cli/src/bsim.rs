@@ -89,7 +89,7 @@ fn usage() {
 pub(crate) fn parse_usize(args: &[String], i: &mut usize, flag: &str) -> Result<usize, String> {
     *i += 1;
     let raw = args.get(*i).ok_or_else(|| format!("{flag} needs a value"))?;
-    raw.parse().map_err(|_| format!("{flag} needs a number, got {raw:?}"))
+    crate::args::parse_count(raw).map(|n| n as usize).ok_or_else(|| format!("{flag} needs a number, got {raw:?}"))
 }
 
 /// Read a `--flag value` float, with a named error.

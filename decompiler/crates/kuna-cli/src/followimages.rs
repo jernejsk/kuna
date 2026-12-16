@@ -34,7 +34,9 @@ pub(crate) fn take_limit(argv: &mut Vec<String>) -> Result<usize, String> {
             i += 1;
             continue;
         };
-        limit = value.parse().map_err(|_| format!("--follow-images takes a count, got {value:?}"))?;
+        limit = crate::args::parse_count(&value)
+            .and_then(|n| n.try_into().ok())
+            .ok_or_else(|| format!("--follow-images takes a count, got {value:?}"))?;
     }
     Ok(limit)
 }

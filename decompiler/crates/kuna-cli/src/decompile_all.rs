@@ -1507,10 +1507,7 @@ pub(crate) fn arm_fn_budgets(prog: &mut ConsoleProgram, args: &Args) {
 /// Parse a `--max-fn-memory` value: MiB, `0` to disable. Refused where the
 /// process's resident set cannot be read, since the limit could never fire.
 pub(crate) fn parse_max_fn_memory(v: &str) -> Result<u64, String> {
-    let mib = v
-        .trim()
-        .parse::<u64>()
-        .map_err(|_| format!("invalid --max-fn-memory value {v:?} (MiB)"))?;
+    let mib = crate::args::parse_count(v).ok_or_else(|| format!("invalid --max-fn-memory value {v:?} (MiB)"))?;
     if mib > 0 && !kuna_decomp::kuna_fnmemory::supported() {
         return Err(
             "--max-fn-memory needs the resident set, which this platform does not report".into()
@@ -3298,9 +3295,8 @@ pub(crate) fn parse_args_with_filters(
             "--jobs-chunk" if batch => {
                 let v = take(argv, &mut i, "--jobs-chunk")?;
                 jobs_chunk = Some(
-                    v.trim()
-                        .parse::<usize>()
-                        .ok()
+                    crate::args::parse_count(&v)
+                        .map(|n| n as usize)
                         .filter(|&n| n >= 1)
                         .ok_or_else(|| format!("invalid --jobs-chunk value {v:?}"))?,
                 );
@@ -3324,9 +3320,7 @@ pub(crate) fn parse_args_with_filters(
             {
                 let v = take(argv, &mut i, "--max-fn-seconds")?;
                 max_fn_seconds = Some(
-                    v.trim()
-                        .parse::<u64>()
-                        .map_err(|_| format!("invalid --max-fn-seconds value {v:?}"))?,
+                    crate::args::parse_count(&v).ok_or_else(|| format!("invalid --max-fn-seconds value {v:?}"))?,
                 );
             }
             "--max-fn-memory"
@@ -3653,9 +3647,8 @@ pub(crate) fn parse_args_with_filters(
 }
 
 fn parse_count(v: &str, flag: &str) -> Result<u64, String> {
-    v.trim()
-        .parse::<u64>()
-        .map_err(|_| format!("invalid {flag} value {v:?} (expected a non-negative integer)"))
+    crate::args::parse_count(v)
+        .ok_or_else(|| format!("invalid {flag} value {v:?} (expected a non-negative integer)"))
 }
 
 
