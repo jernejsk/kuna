@@ -1,0 +1,35 @@
+<decompilertest>
+<binaryimage arch="8051:BE:16:default">
+<!--
+    8051 LCALL/ACALL push the return address onto the upward-growing stack
+    (SP+1 = low byte, SP+2 = high byte). The stores land in the caller's
+    stack frame and nothing reads them back, so they are dead.
+
+      0x0000 LCALL 0x000c     pushes 0x0003
+      0x0003 MOV   P1,A
+      0x0005 ACALL 0x000c     pushes 0x0007
+      0x0007 MOV   P2,A
+      0x0009 RET
+      0x000c MOV   A,#0x5
+      0x000e RET
+
+    The prototype model must take its stack direction from the stack space
+    (growth="positive"): parameters sit below the stack pointer, locals above,
+    so the pushed bytes are unaliased locals and their stores die.
+-->
+<bytechunk space="CODE" offset="0x0">
+12000CF590110CF5A0220000740522
+</bytechunk>
+<symbol space="CODE" offset="0x0" name="func0"/>
+<symbol space="CODE" offset="0xc" name="func1"/>
+</binaryimage>
+<script>
+  <com>lo fu func0</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>quit</com>
+</script>
+<stringmatch name="8051 return address #1: the LCALL result reaches P1" min="1" max="1">P1 = func1\(\);</stringmatch>
+<stringmatch name="8051 return address #2: the ACALL result reaches P2" min="1" max="1">P2 = func1\(\);</stringmatch>
+<stringmatch name="8051 return address #3: no store of a return-address byte" min="0" max="0">= [037];</stringmatch>
+</decompilertest>

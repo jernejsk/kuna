@@ -1,11 +1,14 @@
 {
   "data_footer": [
-    7418,
-    7418
+    7421,
+    7421
   ],
   "passing": [
     "data:64-bit logical shift retains unsigned destination",
     "data:64-bit unsigned merge retains signed conversion",
+    "data:8051 return address #1: the LCALL result reaches P1",
+    "data:8051 return address #2: the ACALL result reaches P2",
+    "data:8051 return address #3: no store of a return-address byte",
     "data:A C name keeps its Mach-O spelling",
     "data:A Thumb callee is called by its demangled name",
     "data:A bitfield in the byte after a char reads by name",

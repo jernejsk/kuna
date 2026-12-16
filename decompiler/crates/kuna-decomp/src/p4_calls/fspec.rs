@@ -4269,7 +4269,8 @@ impl ProtoModel {
             inject_upon_return: -1,
             localrange: RangeList::new(),
             paramrange: RangeList::new(),
-            stackgrowsnegative: true, // Normal stack parameter ordering
+            // C++ ProtoModel::decode: the growth direction comes from the stack space.
+            stackgrowsnegative: manager.get_stack_space().is_none_or(|s| s.stack_grows_negative()),
             has_this: false,
             is_construct: false,
             is_printed: true,

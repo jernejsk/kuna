@@ -1967,3 +1967,9 @@ prints on the binary's side of that loop or call. Main merged the register
 into `buf[1]` in `f` and `h`, so the C assigned `buf[1]` above the loop or call
 that overwrites it; testing the merge's STOREs alone then printed `g`'s store
 after its loop.
+
+`kuna-8051-retaddr-push.xml` checks that an 8051 `LCALL` and `ACALL` print as
+plain calls. Both push the return address onto a stack that grows upward; the
+prototype model takes that direction from the stack space, so the pushed bytes
+are unaliased locals above the stack pointer and their stores are dead, as in
+Ghidra. Strict fix with one pass.
