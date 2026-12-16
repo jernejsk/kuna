@@ -254,6 +254,14 @@ pub trait FlowEnvironment {
         true
     }
 
+    /// (kuna) Can flow decode at `addr`: the mapped image when there is one, else the loader.
+    fn flow_target_mapped(&self, addr: &Address) -> bool {
+        self.mapped_flow_image().map_or_else(
+            || self.code_bytes_mapped(addr),
+            |image| crate::kuna_mappedflowboundary::mapped_start(image, addr),
+        )
+    }
+
     /// Is the CALLOTHER `op` a user-op marked as \e injected (C++
     /// `glb->userops.getOp(in0)->getType() == UserPcodeOp::injected`).
     ///
@@ -1300,11 +1308,7 @@ impl<'a, E: FlowEnvironment> FlowInfo<'a, E> {
         // and `load_fill` raises out of the whole flow follow, losing a function
         // whose own bytes disassemble cleanly.  End the path instead, exactly as a
         // target outside a declared extent ends it.
-        let mapped = self.env.mapped_flow_image().map_or_else(
-            || self.env.code_bytes_mapped(to),
-            |image| crate::kuna_mappedflowboundary::mapped_start(image, to),
-        );
-        if !mapped {
+        if !self.env.flow_target_mapped(to) {
             let fromaddr =
                 self.data.obank().get(from).expect("new_address: stale from").get_addr().clone();
             self.handle_unmapped_target(&fromaddr, to);

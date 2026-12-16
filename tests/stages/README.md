@@ -1967,3 +1967,7 @@ prints on the binary's side of that loop or call. Main merged the register
 into `buf[1]` in `f` and `h`, so the C assigned `buf[1]` above the loop or call
 that overwrites it; testing the merge's STOREs alone then printed `g`'s store
 after its loop.
+
+`kuna-unmapped-tailcall.xml` checks that an 8051 `LJMP` into a ROM the image
+does not hold is a tail call to that address, as the `LCALL` before it is a
+call, rather than a `halt_missing()` path with an unmapped-flow warning.
