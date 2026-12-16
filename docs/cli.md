@@ -1898,7 +1898,9 @@ name its decoder with `--target <SLEIGH-language-id>`, map file offset zero with
 `--base <address>`. Decompilation and inventory also need a numeric entry:
 `decompile` uses its positional address, and the inventory commands accept
 repeatable `--entry` or `--addr` values. `disassemble`, `read`, and `raw-pcode`
-take a numeric address or range instead and do not discover functions.
+take a numeric address or range instead and do not discover functions; an
+`--entry` there declares a function start, as `--define-function ADDR` does,
+and `decompile` passes its `--entry` values to the load as well.
 
 ```bash
 kuna decompile payload.bin 0x4001 --raw-image \

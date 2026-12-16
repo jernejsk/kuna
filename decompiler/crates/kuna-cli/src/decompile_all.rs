@@ -3859,20 +3859,33 @@ impl MapFlags {
         Ok(true)
     }
 
-    /// The map to load, or `None` without `--memory-map`.
+    /// The map to load, or `None` without `--memory-map`. A raw image takes
+    /// `--entry` as well ([`Self::raw_entries`]).
     pub(crate) fn resolve(
         &self,
         binary: &str,
         target: Option<&str>,
         isa: Option<ArmIsa>,
+        raw_image: bool,
     ) -> Result<Option<std::sync::Arc<ResolvedMap>>, String> {
         if !self.memory_map {
-            if !self.entries.is_empty() {
-                return Err("--entry requires --memory-map here".into());
+            if !self.entries.is_empty() && !raw_image {
+                return Err("--entry requires --memory-map here, or --raw-image where the command takes one".into());
             }
             return Ok(None);
         }
         read_memory_map(binary, target, isa, &self.entries).map(Some)
+    }
+
+    /// `--entry` on a raw image: each entry is a declared function start.
+    pub(crate) fn raw_entries(&self) -> Vec<crate::funcdecl::FuncDecl> {
+        if self.memory_map {
+            return Vec::new();
+        }
+        self.entries
+            .iter()
+            .map(|entry| crate::funcdecl::FuncDecl { start: entry.address, end: None, name: entry.name.clone() })
+            .collect()
     }
 }
 

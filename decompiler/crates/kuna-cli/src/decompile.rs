@@ -1211,8 +1211,8 @@ pub fn main(argv: &[String]) -> Result<i32, String> {
     } else if base.is_some() {
         return Err("--base requires --raw-image".into());
     }
-    if forwarded.iter().any(|flag| flag == "--entry") && !memory_map {
-        return Err("--entry requires --memory-map".into());
+    if forwarded.iter().any(|flag| flag == "--entry") && !memory_map && !raw_image {
+        return Err("--entry requires --raw-image or --memory-map".into());
     }
 
     // (kuna `calleereginputs custom`, `usercall`) The decision reads the call
