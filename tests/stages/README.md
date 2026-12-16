@@ -1967,3 +1967,7 @@ prints on the binary's side of that loop or call. Main merged the register
 into `buf[1]` in `f` and `h`, so the C assigned `buf[1]` above the loop or call
 that overwrites it; testing the merge's STOREs alone then printed `g`'s store
 after its loop.
+
+`kuna-8051-fallthru-entry.xml` checks that an 8051 multi-entry helper, which
+loads `B` and runs into the next helper's entry without a call, tail-calls
+that entry with `B` as an argument instead of truncating to an empty body.
