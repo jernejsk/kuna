@@ -1967,3 +1967,8 @@ prints on the binary's side of that loop or call. Main merged the register
 into `buf[1]` in `f` and `h`, so the C assigned `buf[1]` above the loop or call
 that overwrites it; testing the merge's STOREs alone then printed `g`'s store
 after its loop.
+
+`kuna-8051-keil-regs.xml` checks the `keil` compiler model added to the plain
+8051 language: an R7 argument and R7 result, an R6:R7 result and a second
+argument in R5, an R7 result beside a scratch R5, and an ACC result from a
+compiler common-code helper. The default 8051 model returns in ACC.
