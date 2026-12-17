@@ -4081,12 +4081,18 @@ pub struct ActionBlockStructure {
     region_failed: [bool; 3],
     /// The structure in place dropped a test from the complex set (`condfold`).
     relaxed: bool,
+    /// `CollapseStructure` stopped with an error on the structure in place.
+    collapse_failed: bool,
 }
+
+/// The header warning of a function whose structuring stopped part way.
+pub const STRUCTURE_STOPPED: &str =
+    "blockstructure: structuring stopped part way; branches and loops below may be missing";
 
 impl ActionBlockStructure {
     /// Construct in group `g`.
     pub fn boxed(g: impl Into<String>) -> Box<dyn Action> {
-        Box::new(ActionBlockStructure { base: ActionBase::new(0, "blockstructure", g), region_failed: [false; 3], relaxed: false })
+        Box::new(ActionBlockStructure { base: ActionBase::new(0, "blockstructure", g), region_failed: [false; 3], relaxed: false, collapse_failed: false })
     }
 }
 
@@ -4182,7 +4188,7 @@ impl Action for ActionBlockStructure {
         if !grouplist.contains(self.get_group()) {
             return None;
         }
-        Some(Box::new(ActionBlockStructure { base: self.base.clone(), region_failed: [false; 3], relaxed: false }))
+        Some(Box::new(ActionBlockStructure { base: self.base.clone(), region_failed: [false; 3], relaxed: false, collapse_failed: false }))
     }
     fn apply(&mut self, data: &mut Funcdata, ctx: &mut ActionContext) -> ApplyResult {
         // (kuna `loopcontinue auto`) when keeping the recorded jump statements'
@@ -4193,6 +4199,7 @@ impl Action for ActionBlockStructure {
         crate::kuna_body::begin_structure(data);
         let saved = data.kuna_o0jumps.is_some().then(|| o0j::orientation(data));
         self.region_failed = [false; 3];
+        self.collapse_failed = false;
         let top = if data.get_arch().loop_continue_heads { o0j::HEADS } else { o0j::LATCHES };
         o0j::set_gate(top);
         let res = self.structure_granted(data, ctx);
@@ -4218,6 +4225,9 @@ impl Action for ActionBlockStructure {
             }
         }
         o0j::set_gate(o0j::HEADS);
+        if self.collapse_failed {
+            data.warning_header(STRUCTURE_STOPPED);
+        }
         res
     }
 }
@@ -4237,6 +4247,7 @@ impl ActionBlockStructure {
         let start = o0f::Start::save(data);
         let count = self.base.count;
         let res = self.structure_held(data, ctx);
+        let collapse_failed = self.collapse_failed;
         let unrelaxed = !self.relaxed;
         let (written, unwritten) = o0f::gotos(data);
         if unwritten == 0 || (written > 0 && unrelaxed && start.fresh(&drops)) || ctx.deadline_expired() {
@@ -4253,6 +4264,7 @@ impl ActionBlockStructure {
             }
         }
         self.region_failed = region_failed;
+        self.collapse_failed = collapse_failed;
         self.base.count += plain.restore(data);
         res
     }
@@ -4305,6 +4317,7 @@ impl ActionBlockStructure {
             return 0; // Already structured
         }
         self.relaxed = false;
+        self.collapse_failed = false;
         data.install_switch_defaults();
         // Cross-arena copy: mirror every bblocks BlockBasic into sblocks as a
         // BlockCopy leaf (the copy's `copy` field points back at the bblocks block
@@ -4571,11 +4584,10 @@ impl ActionBlockStructure {
             data.block_basic_negate_lastop(bb);
         }
         crate::kuna_body::record_structure_flips(data, &flips);
-        if let Err(e) = collapse_res {
-            // A still-un-ported collapse sub-stub (switch/node-creation) aborts;
-            // surface it as "no change made" rather than taking down the run, the
-            // documented honest-partial-parity degradation.  See losses.
-            let _ = e;
+        if collapse_res.is_err() {
+            // A collapse that aborts leaves the partial structure in place and
+            // the run going; `apply` warns about the structure it keeps.
+            self.collapse_failed = true;
             return 0;
         }
         self.base_mut().count += cc;

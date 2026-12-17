@@ -825,7 +825,13 @@ marking as gotos the cross-over edges out of a region reachable only from an
 the engine errors ("Could not finish collapsing block structure"), which
 `ActionBlockStructure` degrades to "no change made" rather than aborting the
 decompilation — the printer then falls back to flat block output for the
-function.
+function. The same holds for any other error `CollapseStructure` returns, such
+as a block marked as a switch whose table is gone. The partly collapsed graph
+prints with conditions that lost their branches, so `blockaction.rs
+(ActionBlockStructure::apply)` adds the header warning `blockstructure:
+structuring stopped part way; branches and loops below may be missing` (JSON
+kind `blockstructure`) whenever the structure it keeps came from a collapse
+that stopped with an error.
 
 **When this path still runs.** Since DIV-12 the region structurer (§8.2) is
 the default S8 engine, and on the entire reducible corpus the two produce

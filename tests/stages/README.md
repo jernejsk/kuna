@@ -1065,6 +1065,12 @@ places a `.cold` block: that row is real, so the table keeps it and ends at row
 block becomes straight-line code with the "all go to same destination" warning
 instead of a `switch` with only a `default` arm.
 
+`kuna-xtensa-switchsingle.xml` and `kuna-x86-switchsingle.xml` check that a
+computed jump with one constant destination (Xtensa `movi a8,L; jx a8`,
+x86-64 `lea rdx,[rip+L]; jmp rdx`), forward or as a loop's back edge, prints
+like the same code with a direct jump: the `if` after it and the loop stay,
+and no branch condition prints as a bare statement. One pass, no option.
+
 `ghangr-call-argument-extensions.xml` checks explicit and missing parameter
 contracts. The CLI companion executes complete emitted C, Go and Rust callers
 and callees, covering zero extension, sign extension, signedness and store canaries.

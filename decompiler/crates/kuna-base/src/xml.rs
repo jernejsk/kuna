@@ -2532,7 +2532,8 @@ mod tests {
         // and kuna-arrayparam / a parameter declared as an array of unknown size is a pointer
         // and kuna-armelfentry / an odd ARM ELF e_entry decodes as Thumb along the flow it reaches
         // and kuna-arm-saved-lr-return / an ARM jump to the saved lr is a return
-        assert_eq!(count, 1164, "corpus file count drifted");
+        // and kuna-xtensa-switchsingle / kuna-x86-switchsingle / a jump through a register to one constant target keeps its ifs and loops
+        assert_eq!(count, 1166, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors
