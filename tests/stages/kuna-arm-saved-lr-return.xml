@@ -1,0 +1,64 @@
+<decompilertest>
+<binaryimage arch="ARM:LE:32:v7:default">
+<!--
+  Computed jumps to the saved return address, assembled with GNU as for
+  armv7-a and loaded at 0x10000 (Thumb up to 0x10058, A32 after it):
+    cmp_lt:    str.w lr,[sp,#-8]!; bl flags; ite cc; movcc r0,#1;
+               movcs r0,#0; ldr.w pc,[sp],#8      (libgcc __aeabi_dcmplt)
+    flags:     cmp r0,r1; bx lr
+    fill:      ldr r0,[r0]; bx lr
+    vlog:      push {r0-r3}; push {r4,lr}; sub sp,#16; mov r4,r0;
+               cbz r4,1f; add r1,sp,#24; mov r0,sp; bl fill; cbz r0,1f;
+               mov r0,sp; bl fill; adds r4,r4,r0;
+           1:  mov r0,r4; add sp,#16; pop {r4}; ldr.w pc,[sp],#20
+    pop_pc_r0: push {r0,lr}; movs r0,#5; ldr.w pc,[sp],#8
+    v4t_ret:   push {r4,lr}; bl fill; adds r0,#2; pop {r4}; pop {r3}; bx r3
+    a32_ret:   str lr,[sp,#-8]!; bl a32_fill; add r0,r0,#3; ldr pc,[sp],#8
+    a32_fill:  mov r0,#1; bx lr
+  P2 jump-table recovery (fail_return), correctness repair without an option.
+  ARM's cspecs state no return address, so a load of pc that is not the
+  single-register pop alias lifted as an indirect call and dropped the
+  returned value. A jump whose target is the entry lr, through the stack
+  and across vlog's join, returns (#1-#4); pop_pc_r0 jumps to the pushed r0
+  and stays the only indirect call (#5, #6).
+-->
+<bytechunk space="ram" offset="0x10000" readonly="true">
+4df808ed00f005f834bf012000205df808fb88427047006870470fb410b584b0
+044644b106a96846fff7f5ff18b16846fff7f1ff2418204604b010bc5df814fb
+01b505205df808fb10b5fff7e4ff023010bc08bc184700bf08e02de5010000eb
+030080e208f09de40100a0e31eff2fe1
+</bytechunk>
+<symbol space="ram" offset="0x10000" name="cmp_lt"/>
+<symbol space="ram" offset="0x10012" name="flags"/>
+<symbol space="ram" offset="0x10016" name="fill"/>
+<symbol space="ram" offset="0x1001a" name="vlog"/>
+<symbol space="ram" offset="0x10040" name="pop_pc_r0"/>
+<symbol space="ram" offset="0x10048" name="v4t_ret"/>
+<symbol space="ram" offset="0x10058" name="a32_ret"/>
+<symbol space="ram" offset="0x10068" name="a32_fill"/>
+</binaryimage>
+<script>
+  <com>set context TMode 1 [ram,0x10000] [ram,0x10058]</com>
+  <com>lo fu cmp_lt</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>lo fu vlog</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>lo fu v4t_ret</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>lo fu a32_ret</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>lo fu pop_pc_r0</com>
+  <com>decompile</com>
+  <com>print C</com>
+</script>
+<stringmatch name="ARM saved LR return #1: cmp_lt returns its test" min="1" max="1">bool cmp_lt\(</stringmatch>
+<stringmatch name="ARM saved LR return #2: vlog returns across its join" min="1" max="1">return a0;</stringmatch>
+<stringmatch name="ARM saved LR return #3: pop {r3}; bx r3 returns" min="1" max="1">return fill\(a0\) \+ 2;</stringmatch>
+<stringmatch name="ARM saved LR return #4: A32 ldr pc,[sp],#8 returns" min="1" max="1">return a32_fill\(\) \+ 3;</stringmatch>
+<stringmatch name="ARM saved LR return #5: a pushed r0 is still jumped to" min="1" max="1">\(\*a0\)\(5\);</stringmatch>
+<stringmatch name="ARM saved LR return #6: only pop_pc_r0 keeps a jump-as-call" min="1" max="1">jump-as-call</stringmatch>
+</decompilertest>

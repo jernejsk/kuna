@@ -795,6 +795,10 @@ pub struct ArchContext {
     /// Falls back to a register the language names `ra` when the cspec names
     /// none, which only ever withholds entry facts from the proof.
     pub indirect_return_addr: Option<kuna_num::pcoderaw::VarnodeData>,
+    /// (kuna) ARM's link register, which its cspecs do not state as the return
+    /// address. `Funcdata::test_for_return_address` falls back to it, as
+    /// Ghidra's `ArmAnalyzer` marks a computed jump to the entry `lr` a return.
+    pub arm_link_return_addr: Option<kuna_num::pcoderaw::VarnodeData>,
     /// Maximum recursion depth for `Funcdata::ancestorOpUse` (C++
     /// `Architecture::trim_recurse_max`).  Drives `ActionReturnRecovery`'s
     /// ancestor-realism walk.
@@ -1878,6 +1882,7 @@ impl ArchContext {
             evalfp_current: None,
             default_return_addr: None,
             indirect_return_addr: None,
+            arm_link_return_addr: None,
             // C++ Architecture default: trim_recurse_max = 5 (resetDefaults).
             trim_recurse_max: 5,
             // C++ Architecture default: max_implied_ref = 2 (resetDefaults).

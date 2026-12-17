@@ -5,6 +5,12 @@ that literal loads, `MOVW`/`MOVT`, `ADR.W`, and forward and backward narrow
 branches reach the same addresses as in the GNU-linked image. The assembly
 and linker recipe are in `decompiler/crates/kuna-analysis/tests/fixtures/`.
 
+`kuna-arm-saved-lr-return.xml` checks that an ARM computed jump to the entry
+`lr` returns: a Thumb-2 `ldr.w pc,[sp],#8` (libgcc's `__aeabi_dcmplt`), a
+variadic `ldr.w pc,[sp],#20` reached through a join of paths with calls, a
+Thumb-1 `pop {r3}; bx r3` and an A32 `ldr pc,[sp],#8`. A jump to a pushed
+`r0` stays an indirect call. Strict fix with one pass.
+
 `kuna-mips-weak-data.xml` checks nullable data pointers in O32, N32 and N64
 objects, including a read-only pointer with a relocation addend, a guarded
 load, a store, a callable import and a colliding data symbol.
