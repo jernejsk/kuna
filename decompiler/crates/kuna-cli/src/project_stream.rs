@@ -1202,12 +1202,18 @@ fn load_with_heartbeat(args: &Args, run: &StreamRun) -> Result<ConsoleProgram, S
 /// without a call graph, each taken only when it is one of THIS run's targets.
 ///
 /// A headerless image has no entry in its metadata, so there the caller's own
-/// `--entry`/`--addr` are the entry points it named.
+/// `--entry`/`--addr`, and a memory map's entries, are the entry points it named.
 fn seed_indices(prog: &ConsoleProgram, args: &Args, scheduler: &Scheduler) -> Vec<usize> {
     let entry = prog.image_metadata().and_then(|m| m.entry);
-    let mut addrs: Vec<u64> = match entry {
-        Some(vma) => vec![vma],
-        None => args
+    let mut addrs: Vec<u64> = match (entry, &args.memory_map) {
+        (Some(vma), _) => vec![vma],
+        (None, Some(map)) => map
+            .map
+            .entries
+            .iter()
+            .filter_map(|entry| prog.input_code_offset(entry.address).ok())
+            .collect(),
+        (None, None) => args
             .entry_seeds
             .iter()
             .chain(args.addrs.iter())

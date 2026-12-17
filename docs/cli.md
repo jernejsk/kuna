@@ -1953,7 +1953,8 @@ still does both, so it remains the way to narrow a raw run to named addresses.
 A function no direct call reaches and no seed names is still undiscovered;
 `--define-function` or `--assert function` declares it. Named `--functions`, section-relative selectors,
 `--slice`, `--summary`, and `--reachable-from` are rejected. `decompile-graph`,
-`xrefs`, and `strings` still require object metadata. A headerless file used
+`xrefs`, and `strings` still require object metadata. An image made of several
+pieces loads from a memory map instead (`--memory-map`, below). A headerless file used
 without `--raw-image` reports the required raw-image command shape, including when its first byte is
 `<`; only a parsed document containing `<binaryimage>` is treated as XML. Quoted
 console filenames preserve paths containing whitespace; the interactive spelling
@@ -2011,6 +2012,74 @@ still evaluate); the CLI is what turns it into a non-zero exit.
 failed function stays a per-function `error` record and never aborts the batch
 (its text now carries the real panic message instead of `panic with non-string
 payload`).
+
+### Memory maps
+
+`--memory-map` reads the positional input as a memory-map file: a headerless
+image made of several regions, such as code in flash, a data image the code
+copies to RAM, zero-filled RAM and peripheral blocks. `functions`,
+`decompile-all` and `decompile-project` take it; the other commands refuse the
+flag (`--memory-map is not supported by <command> yet`). One directive per
+line, `#` starts a comment at the start of a line or after a blank:
+
+```text
+target  <SLEIGH-language-id>                 # once; --target overrides it
+isa     arm|thumb                            # once, 32-bit ARM only; --isa overrides it
+region  <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile]
+entry   <addr>[=<name>]
+vectors cortex-m <addr> [slots=<n>]
+```
+
+```bash
+printf '\3\113\4\112\31\150\1\43\13\100\233\0\230\130\160\107\24\0\0\40\14\0\0\40\0\265\203\260\377\367\360\377\1\220\1\233\376\347\300\106' > flash.bin
+printf '\157\153\0\0\146\141\151\154\0\0\0\0\0\0\0\40\4\0\0\40' > ram.bin
+cat > two.map <<'EOF'
+target ARM:LE:32:v5t:default
+isa thumb
+region 0x0        r-x file=flash.bin
+region 0x20000000 rw- file=ram.bin
+region 0x20000014 rw- size=0x4
+entry 0x0
+EOF
+kuna decompile-all two.map --memory-map --addr 0x0
+#   return *(unsigned int *)((dat_20000014 & 1) * 4 + 0x2000000c);
+```
+
+- Every number is hexadecimal with `0x` (`size=1000` is refused, not read as
+  0x1000). Addresses are in the target's address units, `offset` and `size` in
+  bytes. `file=` paths are relative to the map file's directory; `"..."` quotes
+  a path or language id that holds blanks.
+- A region with `file=` holds that file's bytes from `offset` (default 0) for
+  `size` (default: the rest of the file); one file may back several regions. A
+  region without `file=` is zero-filled and needs `size`; only it may be
+  `volatile`. Regions may not overlap, and at least one must be executable.
+- The permissions are load facts. A byte-backed region without `w` is
+  read-only, so loads from it fold into constants (the literal pool above); a
+  writable or zero-filled one never folds, and a `volatile` one keeps every
+  access. A one-file map is `--raw-image` with stated permissions: with `r-x`
+  its literal pools fold, which `--raw-image` needs `--assert readonly` for.
+- Discovery starts from the entries, every direct call target in the
+  executable regions, and the prologue-pattern starts an object file's code
+  sections get (`funcstart_patterns`). String literals in byte-backed regions
+  get the `char[N]` data an object file's sections get (`strings`), so a
+  pointer to one prints as the literal. Both options turn them off.
+- `entry` seeds discovery and may name the function. On 32-bit ARM the map
+  decodes in one mode, `isa arm` or `isa thumb`; an odd entry is a Thumb entry
+  and is refused in an `arm` map. `vectors cortex-m` declares a Cortex-M vector
+  table: its handlers seed discovery under their CMSIS names (`Reset_Handler`,
+  ...), its words are never swept as code, and it implies `isa thumb`. `slots`
+  counts the stack pointer word (0x2 to 0x200).
+- `--target` and `--isa` override the file; `--entry` and `--addr` add numeric
+  entries (`--addr` also selects, as for `--raw-image`); `--functions` selects
+  by entry or CMSIS name. `--base`, `--raw-image`, `--slice`, `--summary`,
+  `--reachable-from`, and `--jobs N` on `decompile-all` and
+  `decompile-project`, are refused; `--define-function`, `--assert` and
+  `--svd` apply as on any input. Omitted `--mode` sizes `auto` by the bytes the
+  map loads, not by the map file.
+- A mistake names its line, for example `fw.map:7: region 0x20000010 overlaps
+  region 0x20000000 on line 4` or `fw.map:3: flash.bin has 0x28 bytes after
+  offset 0x0, not the 0x40 that size= states`. The JSON `binary` field is the
+  map path.
 
 ## `kuna decompile-all` / `kuna functions` — whole binary, machine-readable
 
@@ -2227,7 +2296,7 @@ surfaces may disagree about a call's argument types. A run narrowed by
 decompiles in address order and builds no call graph, unless the option is given by
 name; then it orders the selection and says on stderr that a callee outside it states
 nothing. A whole `--raw-image` run is ordered like an object file: its call graph is
-walked over the bytes loaded at `--base`. An explicit `--option protoorder` is refused alongside
+walked over the bytes loaded at `--base`, and a `--memory-map` run's over its regions. An explicit `--option protoorder` is refused alongside
 `--jobs N` (a statement is per-load state that does not cross a worker process);
 a `--jobs` run that does not ask for it states nothing and says so on stderr, so
 its output can differ from the serial run's (see the `--jobs` contract below).
@@ -3338,7 +3407,8 @@ apply to `kuna functions` — which never spawns a pool — exactly as they do t
   discards nothing. After the lanes start, `lane fault`, `unmapped fetch`,
   `merge collision`, `round limit` and `context moved` each discard the parallel
   result and re-walk serially. `kuna functions --raw-image` reports
-  `a raw image's discovery walk has no lanes`: `rawdiscover` is a serial sweep
+  `a raw image's discovery walk has no lanes` (`--memory-map`: `a memory map's
+  discovery walk has no lanes`): `rawdiscover` is a serial sweep
   and descent, so the flag has nothing to size. Nothing is printed when `--jobs` is
   absent and `KUNA_DECODE_JOBS` is unset.
 - **The two caps are different numbers.** `--jobs auto` gives the pool this

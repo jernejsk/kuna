@@ -265,6 +265,9 @@ mod raw_arm_discovery;
 #[path = "raw_thumb_extent.rs"]
 mod raw_thumb_extent;
 
+#[path = "memory_map_cli.rs"]
+mod memory_map_cli;
+
 #[path = "decompile_cli.rs"]
 mod decompile_cli;
 
