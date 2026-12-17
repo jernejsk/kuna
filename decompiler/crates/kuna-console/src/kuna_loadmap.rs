@@ -32,12 +32,22 @@ pub struct LoadMap {
     /// Hardware vector tables whose handlers seed discovery alongside
     /// `entries`.
     pub vector_tables: Vec<VectorTable>,
+    /// Code this load does not hold (a ROM an overlay calls into), as
+    /// `(address, size)` in address units: no bytes, no discovery.
+    pub absent: Vec<(u64, u64)>,
+    /// Named entry points inside `absent`: functions known by address only.
+    pub externals: Vec<LoadEntry>,
 }
 
 impl LoadMap {
     /// An empty memory map.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Is `address` (address units) inside an absent range?
+    pub fn is_absent(&self, address: u64) -> bool {
+        self.absent.iter().any(|&(at, size)| address >= at && address - at < size)
     }
 
     /// Append a region to the map.

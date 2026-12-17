@@ -2036,6 +2036,7 @@ starts a comment at the start of a line or after a blank:
 target  <SLEIGH-language-id>                 # once; --target overrides it
 isa     arm|thumb                            # once, 32-bit ARM only; --isa overrides it
 region  <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile] [isa=arm|thumb] [name=<name>]
+region  <addr> r-x|rwx size=<len> absent [name=<name>]
 entry   <addr>[=<name>] [arm|thumb]
 vectors cortex-m <addr> [slots=<n>]
 vectors arm <addr>
@@ -2068,6 +2069,13 @@ kuna decompile-all two.map --memory-map --addr 0x0
   a region under its name: the `strings` section column, `read --json`
   provenance `segment.name` and `xrefs` coverage `section`. An unnamed
   region is `-`, `null` and `the region at 0x...` there.
+- An `absent` region is code that exists but that the map does not hold,
+  such as the mask ROM a firmware overlay calls into: it loads no bytes and
+  is never decoded, and its `size` counts address units. A call into it is a
+  call, and a direct jump into it a tail call. An `entry` inside it (or an
+  `--entry`) names a function known by address only, so the calls print its
+  name; `--assert 'prototype <name> <C declaration>'` gives it a signature.
+  It may not overlap another region.
 - The permissions are load facts. A byte-backed region without `w` is
   read-only, so loads from it fold into constants (the literal pool above); a
   writable or zero-filled one never folds, and a `volatile` one keeps every
