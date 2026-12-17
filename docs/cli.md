@@ -2075,7 +2075,8 @@ kuna decompile-all two.map --memory-map --addr 0x0
   call, and a direct jump into it a tail call. An `entry` inside it (or an
   `--entry`) names a function known by address only, so the calls print its
   name; `--assert 'prototype <name> <C declaration>'` gives it a signature.
-  It may not overlap another region.
+  `decompile-all` lists it with the error `external: the entry is in an
+  absent memory-map region`. It may not overlap another region.
 - The permissions are load facts. A byte-backed region without `w` is
   read-only, so loads from it fold into constants (the literal pool above); a
   writable or zero-filled one never folds, and a `volatile` one keeps every

@@ -780,7 +780,11 @@ pub fn decompile_pulled(
                 byte_address,
                 size: size as i64,
                 code: None,
-                error: Some("entry address is not mapped in this input".into()),
+                error: Some(if prog.is_absent_code(address) {
+                    "external: the entry is in an absent memory-map region".into()
+                } else {
+                    "entry address is not mapped in this input".into()
+                }),
                 proto: None,
                 emitted_c_name: None,
                 call_declarations: Vec::new(),
