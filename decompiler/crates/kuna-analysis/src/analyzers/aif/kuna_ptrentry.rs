@@ -505,6 +505,46 @@ fn label_tables(listing: &Listing, sites: &BTreeMap<u64, Vec<u64>>) -> BTreeSet<
     sites.iter().filter(|(&target, at)| label(target, at)).map(|(&target, _)| target).collect()
 }
 
+/// (kuna `ptrentry`, AArch64 and RISC-V) The function entries only walked code
+/// names, by taking their address (`adr`, `adrp`+`add`, `auipc`+`addi`) to
+/// store or pass it. A label of the taker ([`in_taker_region`]) is none; the
+/// rest pass the containment model of [`data_entry_seeds`].
+/// Each round of the inventory closure reads the code it walked anew.
+pub fn code_taken_entries(
+    file: &object::File,
+    listing: &Listing,
+    translate: &dyn Translate,
+    code_space: Rc<AddrSpace>,
+) -> Vec<u64> {
+    use object::read::Object;
+    use object::Architecture as A;
+    if !matches!(file.architecture(), A::Aarch64 | A::Aarch64_Ilp32 | A::Riscv32 | A::Riscv64) {
+        return Vec::new();
+    }
+    let align = entry_alignment(file.architecture());
+    let mut decoder = GapDecoder::new(translate, code_space, listing.exec_ranges());
+    let mut accepted = Vec::new();
+    let mut claimed: BTreeSet<u64> = BTreeSet::new();
+    for (target, takers) in code_taken_sites(listing) {
+        if target % align != 0 || !decoder.in_exec(target) || takers.iter().any(|&at| in_taker_region(listing, at, target)) {
+            continue;
+        }
+        let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, &[], false) else {
+            continue;
+        };
+        // A data object in an executable section reads as code up to its first
+        // zero word, the permanently undefined `udf #0` / `c.unimp`.
+        if body.iter().any(|&vma| decoder.probe(vma).is_some_and(|insn| {
+            matches!(insn.mnemonic.to_ascii_lowercase().as_str(), "udf" | "unimp" | "c.unimp")
+        })) {
+            continue;
+        }
+        accepted.push(target);
+        claimed.extend(body);
+    }
+    accepted
+}
+
 /// The addresses walked code takes: an AArch64 `adr` or `adrp`+`add` pair, a
 /// RISC-V `auipc`+`addi` pair, as `target -> taking instruction VMAs`.
 pub(crate) fn code_taken_sites(listing: &Listing) -> BTreeMap<u64, Vec<u64>> {
@@ -556,6 +596,20 @@ fn number(text: &str) -> Option<i64> {
     Some(if negative { -value } else { value })
 }
 
+/// Whether `target` is a label of the function that takes it at `at`: inside
+/// the taker's region, up to the next function, before more of its code or in
+/// a region that holds a computed jump (a switch's case base).
+fn in_taker_region(listing: &Listing, at: u64, target: u64) -> bool {
+    let Some(taker) = listing.function_containing(at).map(|f| f.entry) else {
+        return false;
+    };
+    let end = listing.next_function_after(taker).map_or(u64::MAX, |f| f.entry);
+    if !(taker < target && target < end) {
+        return false;
+    }
+    listing.next_instruction_start_after(target).is_some_and(|next| next < end)
+        || listing.instructions_in_range(taker, Some(end)).any(|(_, insn)| insn.flow.kind == FlowKind::ComputedJump)
+}
 
 /// Whether the data words of `archid`'s images are read for function
 /// pointers off ARM32: only where switch tables hold offsets rather than
