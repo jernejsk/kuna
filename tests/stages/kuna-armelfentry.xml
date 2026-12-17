@@ -1,0 +1,52 @@
+<decompilertest>
+<binaryimage arch="x86:LE:64:default:gcc">
+<!--
+    The Thumb bit of an ARM ELF `e_entry` states the entry's mode on an image
+    whose metadata states none (no mapping symbol, no function symbol, no
+    Cortex-M vector table): the entry-reachable Thumb walk (`entrythumbflow`)
+    runs on it as it does on a PE or TE whose entry carries the bit.
+
+    The XML wrapper only provides the harness architecture. The pass clears it
+    and loads `arm_interwork_thumb_entry_le32` (generator
+    `arm_interwork_le32.py`), a stripped ARM32 ELF with `e_entry` 0x20000c1.
+    The Thumb entry at 0x20000c0 calls the A32 helper at 0x2000040 with `blx`
+    and the Thumb helper at 0x2000080 with `bl`; the A32 helper calls the
+    Thumb helper at 0x2000000 with `blx`.
+
+    Before, the entry decoded as A32 and printed `halt_baddata()`. Now the
+    entry passes the A32 helper's result to the Thumb helper above it, which
+    keeps the entry's Thumb although the `blx` below it switches to A32, and
+    both helpers the `blx` instructions reach decode in the mode their `blx`
+    selects.
+-->
+<bytechunk space="ram" offset="0x100000" readonly="true">
+c3
+</bytechunk>
+<symbol space="ram" offset="0x100000" name="harness_stub"/>
+</binaryimage>
+<script>
+  <com>clear architecture</com>
+  <com>load file decompiler/crates/kuna-analysis/tests/fixtures/arm_interwork_thumb_entry_le32</com>
+  <com>option listing on</com>
+  <com>read symbols</com>
+  <com>load addr 0x20000c0</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>load addr 0x2000080</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>load addr 0x2000040</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>load addr 0x2000000</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>quit</com>
+</script>
+<stringmatch name="ARMELFENTRY #1: the Thumb entry decodes" min="0" max="0">halt_</stringmatch>
+<stringmatch name="ARMELFENTRY #2: the entry passes the A32 helper's result to the Thumb helper" min="1" max="1">v1 = sub_2000040\(\);
+return sub_2000080\(v1\);</stringmatch>
+<stringmatch name="ARMELFENTRY #3: the bl target above the blx target keeps Thumb" min="1" max="1">return a0 \+ 2;</stringmatch>
+<stringmatch name="ARMELFENTRY #4: the blx target decodes as A32" min="1" max="1">return sub_2000000\(\) \+ 1;</stringmatch>
+<stringmatch name="ARMELFENTRY #5: the A32 helper's blx target decodes as Thumb" min="1" max="1">return 5;</stringmatch>
+</decompilertest>
