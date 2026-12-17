@@ -708,6 +708,11 @@ zero fill. The four-byte MIPS grid checks both direct and padding-adjusted
 entry candidates with delay slots. The fixture languages reuse the stock
 decoders and calling conventions through the stage corpus's `specs/` directory.
 
+`kuna-gapwalk-callee.xml` checks that a function called directly only from
+functions the gap walk (`aif`) finds is in the inventory too, on a stripped
+static AArch64 image without `.eh_frame` whose two callers are reached only
+through a function-pointer table.
+
 `kuna-sparc-call-continuation.xml` checks that raw-image discovery follows
 the continuation of a SPARC delayed call inside its caller, without adding
 it as a third function beside the caller and callee.
@@ -1985,6 +1990,11 @@ prints on the binary's side of that loop or call. Main merged the register
 into `buf[1]` in `f` and `h`, so the C assigned `buf[1]` above the loop or call
 that overwrites it; testing the merge's STOREs alone then printed `g`'s store
 after its loop.
+
+`kuna-closure-roots.xml` checks the inventory closure on the stripped AArch64
+`gapwalkcallee_aarch64` with `aif off`: the two functions only a `.rodata`
+pointer table reaches are `fast_funcdisc` roots, and the helper only they call
+is listed; with `fast_funcdisc off` as well nothing lists them or the helper.
 
 `kuna-thumbdyn.xml` checks the ARM pointer scans and the Thumb `.dynamic`
 entry paints on a stripped armhf `-mthumb` PIE: the `r_info` word of an

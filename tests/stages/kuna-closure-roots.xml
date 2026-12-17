@@ -1,0 +1,41 @@
+<decompilertest>
+<binaryimage arch="AARCH64:LE:64:v8A:default">
+<!--
+    kuna analysis (inventory closure): a function that only a pointer-table
+    root calls is listed, whichever pass found the root.
+
+    Image: decompiler/crates/kuna-analysis/tests/fixtures/gapwalkcallee_aarch64
+    h1 (0x4001d0) and h2 (0x400200) are reached only through a .rodata
+    function-pointer table; helper (0x4001b0) is called only by them. With aif
+    off, fast_funcdisc's pointer-table scan lists h1 and h2; before the change
+    helper was missing (24 functions). The second arm turns fast_funcdisc off
+    as well: nothing finds h1/h2, so helper stays out.
+-->
+<bytechunk space="ram" offset="0x1000" readonly="true">c0035fd6</bytechunk>
+<symbol space="ram" offset="0x1000" name="stub"/>
+</binaryimage>
+<script>
+  <com>clear architecture</com>
+  <com>load file decompiler/crates/kuna-analysis/tests/fixtures/gapwalkcallee_aarch64</com>
+  <com>option listing on</com>
+  <com>option aif off</com>
+  <com>option fast_funcdisc on</com>
+  <com>option funcstart_patterns on</com>
+  <com>read symbols</com>
+  <com>functions</com>
+  <com>clear architecture</com>
+  <com>load file decompiler/crates/kuna-analysis/tests/fixtures/gapwalkcallee_aarch64</com>
+  <com>option listing on</com>
+  <com>option aif off</com>
+  <com>option fast_funcdisc off</com>
+  <com>option ptrentry off</com>
+  <com>option funcstart_patterns on</com>
+  <com>read symbols</com>
+  <com>functions</com>
+  <com>quit</com>
+</script>
+<stringmatch name="Closure roots #1: the callee of the pointer-table roots is a function, only when a pass lists the roots" min="1" max="1">0x4001b0 sub_4001b0</stringmatch>
+<stringmatch name="Closure roots #2: the first table-only root" min="1" max="1">0x4001d0 sub_4001d0</stringmatch>
+<stringmatch name="Closure roots #3: the second table-only root" min="1" max="1">0x400200 sub_400200</stringmatch>
+<stringmatch name="Closure roots #4: no start inside the callee" min="0" max="0">0x4001(b[1-9a-f]|c[0-9a-f]) sub_</stringmatch>
+</decompilertest>

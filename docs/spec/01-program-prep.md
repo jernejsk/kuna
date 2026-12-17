@@ -10172,6 +10172,32 @@ aligned cursor described below, and `precise` adds upstream's second fingerprint
 test to `strict`. The `aggressive` preset sets `strict`; the whole-binary drivers
 inject `on` on a non-x86-64 image when the selected mode names no value.
 
+(kuna) **The inventory closure** (`kuna_closure`;
+`decompiler/crates/kuna-analysis/src/passes.rs (close_inventory)`). Where the
+walk's functions are committed (`funcstart_patterns`, `fast_funcdisc`), every
+function the inventory lists is a walk root, whichever source listed it: the
+entries the gap walk accepts, the pointer-table roots of `fast_funcdisc`, the
+entries the load-time oracles committed, and the starts the caller declared
+(`--define-function`, `--assert function`, `--boundaries`). The Listing resumes
+from them, so a function only they call directly is committed by
+`funcdisc_recursive`, and the consumers after the gap walk read their code. Then,
+round by round, the tail-call targets `tailcallentry` accepts in the grown walk
+are roots too, until a round adds nothing (at most
+`decompiler/crates/kuna-analysis/src/listing/kuna_closure.rs (MAX_ROUNDS)`
+rounds), so a routine reached only by a tail jump from a listed function is
+walked and its callees listed. This replaces the single resume the gap walk's
+entries had: before, an entry from any other source was committed alone, and a
+callee reached only from it was missing from the inventory although `kuna xrefs`
+named its call sites. The frame-recovery path seeds its own rebuild with the gap
+walk's entries instead. An entry a Go pclntab names is not a root: the pclntab
+commits it and every function it calls. The `ptrentry` targets are not roots
+either: measured on Cortex-M, re-seeding them drops 734 recovered entries through
+the walk's tail-call absorption. The gap walk itself runs once; it does not probe
+the gaps the resumed walk leaves. A headerless image (`--raw-image`) of an
+architecture other than ARM32 runs the same tail rounds over its raw walk, which
+then keeps the disassembly text and references they need; there the `--entry`
+addresses and the declared starts are the roots.
+
 The gap cursor caches its current undefined span instead of repeating Listing
 lookups at every candidate. The next known instruction still bounds subroutine
 validation; an executable-range boundary only bounds cursor advancement. Once
@@ -10645,7 +10671,7 @@ start, and over 320 generated multi-file non-PIE gcc, clang and i386 programs
 1,944 and none. A table reached only through an unchecked jump is no longer
 found by running into it from the table before.
 
-**Tail-call entries** (`tailcallentry`, on by default, ARM-only; kuna;
+**Tail-call entries** (`tailcallentry`, on by default; kuna;
 `decompiler/crates/kuna-analysis/src/listing/kuna_tailcallentry.rs (tail_call_entries)`)
 closes the walk's other structural blind spot. The recursive-descent walk
 (`decompiler/crates/kuna-analysis/src/listing/walk.rs`) makes a new function entry
@@ -10672,7 +10698,12 @@ between the branch and its target; the target's flow region must reach a `RETURN
 or a computed jump, the same terminating-routine validity `ptrentry` uses and with
 the same absence of a length floor; and the target must not open with a stack
 restore, because a function does not begin by tearing down a frame it never built
-— that shape is the caller's shared epilogue. The region crossing is the
+— that shape is the caller's shared epilogue. Two further guards keep the rule
+off obfuscated flow, where an x86 protector's call fragments made it list false
+starts: the target must not lie inside the bytes of another decoded instruction,
+and it must not lie a few bytes past a call to the function the branch leaves,
+because that callee returns to its caller past an adjusted return address. The
+region crossing is the
 load-bearing one: dropping it costs 43 points of precision and splits over five
 hundred real bodies, while a stack-discipline model (reject a branch taken with an
 unmatched `PUSH`/`SUB SP` still open) was implemented, measured, and dominated by
@@ -10687,9 +10718,11 @@ the full model rejects. So the pass checks for both models up front and yields
 nothing without them. In production the gate that enables the pass is the same
 one that enables the models, so the check is invisible there; it is what keeps a
 later change to either gate from quietly reducing the four guards to the rule
-they replaced. Output-changing (more functions), hence default-off; ARM-only and Listing-tier, so
-it is a strict no-op on every other architecture, with `listing off`, and on the
-XML datatest path.
+they replaced. Output-changing (more functions); Listing-tier, so it is a strict no-op with
+`listing off` and on the XML datatest path. It runs on every architecture: the
+epilogue test knows the frame-restoring openers of AArch64 (`ldp` from the
+stack, `autiasp`), x86 (`pop`, `leave`, `add rsp`), RISC-V, MIPS and PowerPC
+(a positive stack-pointer add, a return-address reload) besides ARM's.
 
 **Literal-pool inference** (`poolentry`, on by default, ARM-only; kuna;
 `decompiler/crates/kuna-analysis/src/analyzers/aif/kuna_poolentry.rs`) is aimed at
