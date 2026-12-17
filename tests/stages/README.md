@@ -1985,3 +1985,9 @@ prints on the binary's side of that loop or call. Main merged the register
 into `buf[1]` in `f` and `h`, so the C assigned `buf[1]` above the loop or call
 that overwrites it; testing the merge's STOREs alone then printed `g`'s store
 after its loop.
+
+`kuna-thumbdyn.xml` checks the ARM pointer scans and the Thumb `.dynamic`
+entry paints on a stripped armhf `-mthumb` PIE: the `r_info` word of an
+`R_ARM_GLOB_DAT` relocation names no function, and `frame_dummy`, which
+`INIT_ARRAY` names with the Thumb bit, decodes as Thumb, so `twice` after it
+stays a function that `main` calls.
