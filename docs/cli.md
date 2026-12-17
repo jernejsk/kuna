@@ -2038,14 +2038,16 @@ payload`).
 `--memory-map` reads the positional input as a memory-map file: a headerless
 image made of several regions, such as code in flash, a data image the code
 copies to RAM, zero-filled RAM and peripheral blocks. `functions`,
-`decompile-all` and `decompile-project` take it; the other commands refuse the
-flag (`--memory-map is not supported by <command> yet`). One directive per
-line, `#` starts a comment at the start of a line or after a blank:
+`decompile-all`, `decompile-project`, `decompile-graph`, `decompile`,
+`disassemble`, `read`, `raw-pcode`, `strings` and `xrefs` take it; `crypto`,
+`blobs`, `unpack`, `fid`, `bsim`, `flirt` and `rust-signatures` refuse it
+(`--memory-map is not supported by <command>`). One directive per line, `#`
+starts a comment at the start of a line or after a blank:
 
 ```text
 target  <SLEIGH-language-id>                 # once; --target overrides it
 isa     arm|thumb                            # once, 32-bit ARM only; --isa overrides it
-region  <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile] [isa=arm|thumb]
+region  <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile] [isa=arm|thumb] [name=<name>]
 entry   <addr>[=<name>] [arm|thumb]
 vectors cortex-m <addr> [slots=<n>]
 vectors arm <addr>
@@ -2074,6 +2076,10 @@ kuna decompile-all two.map --memory-map --addr 0x0
   `size` (default: the rest of the file); one file may back several regions. A
   region without `file=` is zero-filled and needs `size`; only it may be
   `volatile`. Regions may not overlap, and at least one must be executable.
+  `name=` names a region; two regions may not share a name. Commands report
+  a region under its name: the `strings` section column, `read --json`
+  provenance `segment.name` and `xrefs` coverage `section`. An unnamed
+  region is `-`, `null` and `the region at 0x...` there.
 - The permissions are load facts. A byte-backed region without `w` is
   read-only, so loads from it fold into constants (the literal pool above); a
   writable or zero-filled one never folds, and a `volatile` one keeps every
@@ -2117,6 +2123,17 @@ kuna decompile-all two.map --memory-map --addr 0x0
   `decompile-project`, are refused; `--define-function`, `--boundaries`,
   `--assert` and `--svd` apply as on any input. Omitted `--mode` sizes `auto` by the bytes the
   map loads, not by the map file.
+- Every command that takes a map loads it the way `functions` does, so it sees
+  the same functions, names and decode modes.
+  `decompile ADDR` prints what `decompile-all --addr ADDR` does. It runs in
+  process: `--raw`, `--regions`, `--kassert` and `--decomp-dbg` are refused,
+  and so is `--rva` (a map declares no image base).
+  `read --json` provenance gives each region's `file` and file offset, or
+  `zero-fill`.
+  `strings` lists each region as a section.
+  `xrefs` walks from the inventory; a map keeps no relocations, so
+  `data_refs_coverage` is `none`.
+  `decompile-graph` sets `analysisImageBase` to the lowest region address.
 - A mistake names its line, for example `fw.map:7: region 0x20000010 overlaps
   region 0x20000000 on line 4` or `fw.map:3: flash.bin has 0x28 bytes after
   offset 0x0, not the 0x40 that size= states`. The JSON `binary` field is the

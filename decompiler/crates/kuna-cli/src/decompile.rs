@@ -1017,6 +1017,7 @@ pub fn main(argv: &[String]) -> Result<i32, String> {
     let mut slice: Option<String> = None;
     let mut isa: Option<ArmIsa> = None;
     let mut raw_image = false;
+    let mut memory_map = false;
     let mut base: Option<u64> = None;
     let mut max_fn_memory: Option<u64> = None;
     let mut max_fn_seconds = kuna_console::project::DEFAULT_FN_BUDGET_SECONDS;
@@ -1057,7 +1058,11 @@ pub fn main(argv: &[String]) -> Result<i32, String> {
             }
             "--raw" => raw = true,
             "--raw-image" => raw_image = true,
-            "--memory-map" => return Err("--memory-map is not supported by decompile yet".into()),
+            "--memory-map" => memory_map = true,
+            "--entry" => {
+                forwarded.push("--entry".into());
+                forwarded.push(take_value(argv, &mut i, "--entry")?);
+            }
             "--base" => base = Some(parse_cli_address(&take_value(argv, &mut i, "--base")?)?),
             "--regions" => regions = true,
             "--slice" => slice = Some(take_value(argv, &mut i, "--slice")?),
@@ -1159,6 +1164,9 @@ pub fn main(argv: &[String]) -> Result<i32, String> {
         // (kuna, issue #1971) `--rva OFFSET` is `--addr` at the image base plus
         // OFFSET, so a caller holding RVAs from the headers needs no arithmetic.
         (Some(b), None, Some(offset)) => {
+            if memory_map {
+                return Err(decompile_all::RVA_MEMORY_MAP.into());
+            }
             if raw_image {
                 return Err(decompile_all::RVA_RAW_IMAGE.into());
             }
@@ -1203,6 +1211,9 @@ pub fn main(argv: &[String]) -> Result<i32, String> {
     } else if base.is_some() {
         return Err("--base requires --raw-image".into());
     }
+    if forwarded.iter().any(|flag| flag == "--entry") && !memory_map {
+        return Err("--entry requires --memory-map".into());
+    }
 
     // (kuna `calleereginputs custom`, `usercall`) The decision reads the call
     // graph the in-process driver holds, so the text surface takes it too, on
@@ -1213,7 +1224,9 @@ pub fn main(argv: &[String]) -> Result<i32, String> {
         .find(|(name, _)| name == "calleereginputs")
         .and_then(|(_, value)| decompile_all::custom_value(value))
         .filter(|_| decompile_all::custom_may_apply(&binary, slice.as_deref(), bfd_target.as_deref()));
-    if json || apply_rust_signatures.is_some() || custom.is_some() {
+    // (kuna) A memory map loads in process only, through the load `functions`
+    // and `decompile-all` take, so all three see one inventory.
+    if json || apply_rust_signatures.is_some() || custom.is_some() || memory_map {
         if let Some(flag) = record_flag.filter(|_| !json) {
             return Err(format!("{flag} selects --json record keys; add --json"));
         }
@@ -1229,6 +1242,7 @@ pub fn main(argv: &[String]) -> Result<i32, String> {
             if requested {
                 let request = match custom {
                     _ if apply_rust_signatures.is_some() => "--apply-rust-signatures".to_string(),
+                    _ if memory_map => "--memory-map".to_string(),
                     _ if json => "--json".to_string(),
                     Some(value) => format!("--option calleereginputs {value}"),
                     None => "--json".to_string(),
@@ -1248,6 +1262,7 @@ pub fn main(argv: &[String]) -> Result<i32, String> {
             slice: slice.as_deref(),
             sleighpath: sleighpath.as_deref(),
             raw_image,
+            memory_map,
             base,
         }));
     }
@@ -1312,6 +1327,7 @@ fn usage() {
          \x20                     [--isa auto|arm|thumb] [--slice ARCH] [--target T] \\\n\
          \x20                     [--sleighpath D] [--decomp-dbg P] [--max-fn-memory MiB]\n\
          \x20                     [--max-fn-seconds N] [--raw-image --target T --base VMA]\n\
+         \x20                     [--memory-map [--entry VMA[:arm|thumb]].. [--isa arm|thumb] [--target T]]\n\
          \n\
          Decompile ONE function.  The target is a name, or an address with --addr\n\
          (a `0x`-prefixed target implies it); an address inside another function is\n\
@@ -1391,6 +1407,11 @@ fn usage() {
          SLEIGH tree and which engine binary it drives; without them both are found\n\
          beside this executable (see `kuna docs cli`, and KUNA_SPECS/KUNA_DECOMP_DBG).\n\
          \n\
+         --memory-map reads <binary> as a memory-map file (see `kuna functions -h`);\n\
+         the function is decompiled from the load `decompile-all` takes, so it prints\n\
+         what `decompile-all` prints for it. --raw, --regions, --kassert and\n\
+         --decomp-dbg do not apply there.\n\
+         \n\
          Whole-binary runs are `kuna decompile-all` / `kuna functions`."
     );
 }
@@ -1412,6 +1433,7 @@ struct SingleRequest<'a> {
     slice: Option<&'a str>,
     sleighpath: Option<&'a str>,
     raw_image: bool,
+    memory_map: bool,
     base: Option<u64>,
 }
 
@@ -1451,6 +1473,9 @@ fn run_in_process(req: &SingleRequest) -> i32 {
         argv.push("--raw-image".into());
         argv.push("--base".into());
         argv.push(format!("0x{:x}", req.base.expect("raw parser requires --base")));
+    }
+    if req.memory_map {
+        argv.push("--memory-map".into());
     }
     argv.extend(req.forwarded.iter().cloned());
     for (flag, value) in [

@@ -55,7 +55,7 @@ use kuna_analysis::loader::kuna_kernelcache::FilesetMap;
 use kuna_console::engine::{ConsoleProgram, EntryLookupError, EntrySelector};
 
 use crate::args::take_value as take;
-use crate::decompile_all::{load_program, mode_options_for_binary, Args, DriverDefaults};
+use crate::decompile_all::{load_program, mode_options_for_input, Args, DriverDefaults};
 use crate::function_info::{default_function_name, function_json};
 use crate::jsonfmt::{dumps_indent2, Json};
 
@@ -97,6 +97,8 @@ struct XrefArgs {
     target: Option<String>,
     sleighpath: Option<String>,
     isa: Option<kuna_console::engine::ArmIsa>,
+    /// (kuna) `--memory-map`: the map, resolved against the command line.
+    memory_map: Option<std::sync::Arc<kuna_console::kuna_mapfile::ResolvedMap>>,
 }
 
 /// A resolved query target: an address, the best name the program has for it,
@@ -234,8 +236,11 @@ fn query(args: &XrefArgs) -> Result<String, String> {
     // already has). On a 466 KB obfuscated i386 image they were 1.08 s and 0.58 s
     // of a 3.2 s answer that is byte-identical without them. `--mode aggressive`
     // still asks for the full bundle explicitly.
-    let mode = Some(args.mode.as_deref().unwrap_or(DEFAULT_MODE));
-    let options = mode_options_for_binary(mode, &args.binary, args.options.clone())?;
+    // (kuna) A memory map loads as `kuna functions` loads it, mode included, so
+    // the query sees that command's inventory and decode modes.
+    let map = args.memory_map.as_deref();
+    let mode = if map.is_some() { args.mode.as_deref() } else { Some(args.mode.as_deref().unwrap_or(DEFAULT_MODE)) };
+    let options = mode_options_for_input(mode, &args.binary, map, args.options.clone())?;
     // The query driver bundle: `xrefs` enumerates entries and walks them itself,
     // so it takes no Listing-tier injection at all — the discovery seeds the
     // injection existed to produce go straight into the reference walk below.
@@ -257,22 +262,43 @@ fn query(args: &XrefArgs) -> Result<String, String> {
         raw_image: false,
         base: None,
         ..Args::serial()
-    };
+    }
+    .with_memory_map(args.memory_map.as_ref());
     // The object view first: an input without one (a UEFI TE) is refused
     // before the engine is brought up for nothing. A missing file keeps the
     // message `load_program` would have given it.
     std::fs::canonicalize(&args.binary)
         .map_err(|_| format!("binary not found: {}", args.binary))?;
-    let (bytes, fileset) = crate::image::image_bytes_and_fileset(
-        &args.binary,
-        kuna_analysis::loader::macho_fat::slice_pref(args.slice.as_deref(), args.target.as_deref()),
-    )?;
-    let file = kuna_analysis::loadimage_object::parse_object(&bytes)
-        .map_err(|e| format!("could not parse {}: {e}", args.binary))?;
-    let mut prog = load_program(&load, DriverDefaults::Query)?;
+    let (bytes, fileset) = match map {
+        Some(_) => (Vec::new(), None),
+        None => crate::image::image_bytes_and_fileset(
+            &args.binary,
+            kuna_analysis::loader::macho_fat::slice_pref(args.slice.as_deref(), args.target.as_deref()),
+        )?,
+    };
+    let file = match map {
+        Some(_) => None,
+        None => Some(
+            kuna_analysis::loadimage_object::parse_object(&bytes)
+                .map_err(|e| format!("could not parse {}: {e}", args.binary))?,
+        ),
+    };
+    let file = file.as_ref();
+    // A map takes the inventory `kuna functions` lists, so it loads with that
+    // command's driver defaults.
+    let defaults = if map.is_some() { DriverDefaults::Inventory } else { DriverDefaults::Query };
+    let mut prog = load_program(&load, defaults)?;
+    let map_bytes = prog.memory_map_bytes();
+    let mapped = map_bytes.as_deref().map(|bytes| prog.view_of(bytes));
+    let object_view = file.map(kuna_analysis::kuna_imageview::ObjectView::new);
+    let view: &dyn kuna_analysis::kuna_imageview::ImageView = match (&object_view, &mapped) {
+        (Some(view), _) => view,
+        (None, Some(view)) => view,
+        (None, None) => return Err(format!("{} has no image view", args.binary)),
+    };
 
     let entries = prog.function_entries_canonical();
-    let unflagged = kuna_analysis::listing::kuna_unflaggedcode::unflagged_sections(&file);
+    let unflagged = file.map(kuna_analysis::listing::kuna_unflaggedcode::unflagged_sections).unwrap_or_default();
     let names = EntryNames {
         entries: entries.iter().map(|entry| (entry.addr.get_offset(), entry.name.clone())).collect(),
         arm: prog.description().starts_with("ARM"),
@@ -291,11 +317,15 @@ fn query(args: &XrefArgs) -> Result<String, String> {
         return Ok(java::report(args, prog.arch(), &names, target, &calls));
     }
     let inventory: Vec<u64> = entries.iter().map(|e| e.addr.get_offset()).collect();
-    let seeds = kuna_analysis::listing::xrefs::discovery_seeds(
-        &file,
-        &inventory,
-        prog.arch().analysis_funcstart_patterns,
-    );
+    // A map's inventory already holds its prologue-pattern starts.
+    let seeds = match file {
+        Some(file) => kuna_analysis::listing::xrefs::discovery_seeds(
+            file,
+            &inventory,
+            prog.arch().analysis_funcstart_patterns,
+        ),
+        None => inventory.clone(),
+    };
     // The operand resolves to an address BEFORE the walk so the walk can be
     // pointed at it: a function whose only inbound edge is an indirect call
     // through a table is in no seed set, and a query about it must not answer
@@ -303,24 +333,35 @@ fn query(args: &XrefArgs) -> Result<String, String> {
     // entries carry points the walk at all of them and is settled afterwards,
     // because whether they are one callable is the walk's own finding.
     let resolution = target_address(&prog, &args.spec)?;
-    let source = unflagged_source(&file, &unflagged, args.direction, &resolution);
-    let declared: Vec<u64> = match &resolution {
-        Resolution::Settled(spec) if !source.is_empty() && declared_function(&file, spec.addr).is_some() => {
-            vec![spec.addr]
+    let mut index = match file {
+        Some(file) => {
+            let source = unflagged_source(file, &unflagged, args.direction, &resolution);
+            let declared: Vec<u64> = match &resolution {
+                Resolution::Settled(spec) if !source.is_empty() && declared_function(file, spec.addr).is_some() => {
+                    vec![spec.addr]
+                }
+                _ => Vec::new(),
+            };
+            kuna_analysis::listing::xrefs::build_with_unflagged_focus(
+                file,
+                prog.arch(),
+                prog.arch().translate(),
+                &seeds,
+                &resolution.focus(),
+                &source,
+                &declared,
+            )
         }
-        _ => Vec::new(),
+        None => kuna_analysis::listing::xrefs::build_with_focus_in(
+            view,
+            prog.arch(),
+            prog.arch().translate(),
+            &seeds,
+            &resolution.focus(),
+        ),
     };
-    let mut index = kuna_analysis::listing::xrefs::build_with_unflagged_focus(
-        &file,
-        prog.arch(),
-        prog.arch().translate(),
-        &seeds,
-        &resolution.focus(),
-        &source,
-        &declared,
-    );
 
-    let target = resolve_target(&prog, &file, &index, &names, resolution.settle(&index)?);
+    let target = resolve_target(&prog, file, &index, &names, resolution.settle(&index)?);
     let android_calls = std::rc::Rc::clone(&prog.arch().android_calls);
     let java_calls = if args.java && args.direction == Direction::From {
         java::from(&android_calls, target.addr, index.is_function_entry(target.addr) || names.at(target.addr).is_some())
@@ -331,9 +372,9 @@ fn query(args: &XrefArgs) -> Result<String, String> {
     }
     let proof_note = add_scoped_calls(args, &mut prog, &mut index, &entries, &target);
     warn_other_entries(&index, &names, &target);
-    let unwalked = unwalked_code(&file, &index, &unflagged);
+    let unwalked = file.map(|file| unwalked_code(file, &index, &unflagged)).unwrap_or_default();
     let mut coverage =
-        coverage_of(&prog, &file, &index, &names, &target, args.direction, unwalked, fileset.as_ref());
+        coverage_of(&prog, file, view, &index, &names, &target, args.direction, unwalked, fileset.as_ref());
     coverage.notes.extend(proof_note);
     let function = index.is_function_entry(target.addr) || names.at(target.addr).is_some();
     let rows = match args.direction {
@@ -350,16 +391,23 @@ fn query(args: &XrefArgs) -> Result<String, String> {
         .filter(|r| args.instructions && (args.kinds.is_empty() || args.kinds.contains(&r.kind)))
         .collect();
     if args.instructions {
-        coverage.unread = unread_tables(&prog, &file, &index, &target, (args.direction, function, rows.is_empty()));
+        coverage.unread = unread_tables(&prog, view, &index, &target, (args.direction, function, rows.is_empty()));
         let scope = (args.direction, function);
         coverage.notes.extend(unread_tables_note(&prog, &index, &names, &target, scope, &coverage.unread));
     }
     for note in &coverage.notes {
         eprintln!("note: {note}");
     }
-    let data = kuna_analysis::loader::kuna_dataptrs::data_pointers(&file, &bytes);
+    let data = match file {
+        Some(file) => kuna_analysis::loader::kuna_dataptrs::data_pointers(file, &bytes),
+        None => kuna_analysis::loader::kuna_dataptrs::DataPointers {
+            coverage: PointerCoverage::None,
+            reason: Some("a memory map keeps no pointer-relocation metadata".into()),
+            pointers: Vec::new(),
+        },
+    };
     let operands = matches!(
-        object::Object::architecture(&file),
+        view.architecture(),
         object::Architecture::I386 | object::Architecture::X86_64 | object::Architecture::X86_64_X32
     );
     let pointers = if args.pointers {
@@ -501,7 +549,8 @@ fn unflagged_source(
 #[allow(clippy::too_many_arguments)]
 fn coverage_of(
     prog: &ConsoleProgram,
-    file: &object::File,
+    file: Option<&object::File>,
+    view: &dyn kuna_analysis::kuna_imageview::ImageView,
     index: &XrefIndex,
     names: &EntryNames,
     target: &Target,
@@ -511,7 +560,10 @@ fn coverage_of(
 ) -> Coverage {
     let addr = target.addr;
     let decoded = index.is_decoded(if names.arm { addr & !1 } else { addr });
-    let placement = placement(file, addr);
+    let placement = match file {
+        Some(file) => placement(file, addr),
+        None => mapped_placement(view, addr),
+    };
     let elsewhere = fileset.and_then(|map| fileset_note(map, addr, direction));
     let mut notes = Vec::new();
     match direction {
@@ -527,9 +579,22 @@ fn coverage_of(
         direction == Direction::To
             && names.at(addr).is_none()
             && unwalked.iter().any(|(address, _)| *address == addr)
-            && declared_data(file, addr).is_none()
+            && file.and_then(|file| declared_data(file, addr)).is_none()
     });
     Coverage { decoded, placement, unwalked, unread: Vec::new(), call_destination_site, notes }
+}
+
+/// (kuna) Where `addr` is in a memory map: its region, named or not.
+fn mapped_placement(view: &dyn kuna_analysis::kuna_imageview::ImageView, addr: u64) -> Placement {
+    let Some(region) = view.regions().into_iter().find(|r| addr >= r.address && addr - r.address < r.size) else {
+        return Placement::NoSection;
+    };
+    let section = region.name.map_or_else(|| format!("the region at 0x{:x}", region.address), str::to_owned);
+    if region.code {
+        Placement::Code { section: Some(section) }
+    } else {
+        Placement::Data { section, executable: false }
+    }
 }
 
 /// The note for an address of a kernel collection the loaded entry does not
@@ -579,14 +644,17 @@ fn unwalked_code(file: &object::File, index: &XrefIndex, unflagged: &[UnflaggedS
 /// section marked as code, otherwise where the address is and whether anything
 /// was decoded there.
 fn source_note(
-    file: &object::File,
+    file: Option<&object::File>,
     index: &XrefIndex,
     addr: u64,
     decoded: bool,
     placement: &Placement,
 ) -> Option<String> {
     let at = format!("0x{addr:x}");
-    let evidence = || match (declared_function(file, addr), named_at(file, addr)) {
+    let declared_function = |addr| file.and_then(|file| declared_function(file, addr));
+    let declared_data = |addr| file.and_then(|file| declared_data(file, addr));
+    let named_at = |addr| file.and_then(|file| named_at(file, addr));
+    let evidence = || match (declared_function(addr), named_at(addr)) {
         (Some(name), _) => format!("the symbol table declares the function {name} there"),
         (None, Some(name)) => format!("a decoded direct call or branch targets the symbol {name} there"),
         (None, None) => "a decoded direct call or branch targets it".to_string(),
@@ -599,14 +667,14 @@ fn source_note(
             s.name,
             evidence()
         ),
-        (Placement::Unflagged(s), false) => match declared_data(file, addr) {
+        (Placement::Unflagged(s), false) => match declared_data(addr) {
             Some(name) => format!(
                 "{at} is the data object {name} (the symbol table types it as data) in {}, which \
                  is not marked as code: it was not decoded, so no instruction references are listed",
                 s.name
             ),
-            None if declared_function(file, addr).is_some()
-                || (index.is_stopped_flow_target(addr) && named_at(file, addr).is_some()) =>
+            None if declared_function(addr).is_some()
+                || (index.is_stopped_flow_target(addr) && named_at(addr).is_some()) =>
             {
                 format!(
                     "{at} is in {}, which the image maps executable but does not mark as code, \
@@ -695,18 +763,18 @@ fn unwalked_note(
 /// them reaches.
 fn unread_tables(
     prog: &ConsoleProgram,
-    file: &object::File,
+    view: &dyn kuna_analysis::kuna_imageview::ImageView,
     index: &XrefIndex,
     target: &Target,
     (direction, function, empty): (Direction, bool, bool),
 ) -> Vec<u64> {
     let arch = prog.arch();
     match direction {
-        Direction::From if function => index.unread_tables(file, arch, Some(target.addr)),
+        Direction::From if function => index.unread_tables_in(view, arch, Some(target.addr)),
         Direction::From => index.function_containing(target.addr).map_or_else(Vec::new, |owner| {
-            index.unread_tables(file, arch, Some(owner)).into_iter().filter(|&at| at == target.addr).collect()
+            index.unread_tables_in(view, arch, Some(owner)).into_iter().filter(|&at| at == target.addr).collect()
         }),
-        Direction::To if empty => index.unread_tables(file, arch, None),
+        Direction::To if empty => index.unread_tables_in(view, arch, None),
         Direction::To => Vec::new(),
     }
 }
@@ -999,19 +1067,22 @@ fn target_address(prog: &ConsoleProgram, spec: &str) -> Result<Resolution, Strin
 /// address's [`XrefIndex::alias_class`] alone.
 fn resolve_target(
     prog: &ConsoleProgram,
-    file: &object::File,
+    file: Option<&object::File>,
     index: &XrefIndex,
     names: &EntryNames,
     spec: TargetSpec,
 ) -> Target {
     let TargetSpec { addr, name, fallback } = spec;
     let by_name = name.is_some() || fallback.is_some();
-    let mut class =
-        if by_name { index.export_alias_class(file, addr) } else { index.alias_class(addr) };
+    let mut class = match file {
+        Some(file) if by_name => index.export_alias_class(file, addr),
+        _ => index.alias_class(addr),
+    };
     let name = name.or_else(|| name_at(prog, index, names, addr)).or(fallback);
     if by_name && prog.arch().analysis_ppc32picimports.scoped() {
         let slots = &prog.arch().ppc32_pic_imports;
-        if !slots.is_empty() && declared_function(file, addr).is_some() {
+        let declared = file.filter(|&file| declared_function(file, addr).is_some());
+        if let (false, Some(file)) = (slots.is_empty(), declared) {
             class.extend(kuna_analysis::loader::kuna_ppc32_imports::defined_slots(file, addr)
                 .filter(|slot| slots.contains_key(slot)));
         } else {
@@ -1387,10 +1458,15 @@ fn parse_args(argv: &[String]) -> Result<XrefArgs, String> {
     let mut target: Option<String> = None;
     let mut sleighpath: Option<String> = None;
     let mut isa = None;
+    let mut map = crate::decompile_all::MapFlags::default();
 
     let mut i = 0;
     while i < argv.len() {
         let a = argv[i].as_str();
+        if map.take(argv, &mut i)? {
+            i += 1;
+            continue;
+        }
         match a {
             "--json" => json = true,
             "--to" | "--from" => {
@@ -1423,7 +1499,6 @@ fn parse_args(argv: &[String]) -> Result<XrefArgs, String> {
                 usage();
                 std::process::exit(0);
             }
-            "--memory-map" => return Err("--memory-map is not supported by xrefs yet".into()),
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
             _ => {
                 if binary.is_none() {
@@ -1438,6 +1513,10 @@ fn parse_args(argv: &[String]) -> Result<XrefArgs, String> {
 
     let binary = binary.ok_or("xrefs requires <binary>")?;
     let (direction, spec) = spec.ok_or("xrefs requires --to <target> or --from <target>")?;
+    if map.memory_map && slice.is_some() {
+        return Err("--slice does not apply to --memory-map input".into());
+    }
+    let memory_map = map.resolve(&binary, target.as_deref(), isa)?;
     let all = !pointer_kind && !java_kind && kinds.is_empty();
     let pointers = pointer_kind || all;
     let instructions = !kinds.is_empty() || all;
@@ -1457,6 +1536,7 @@ fn parse_args(argv: &[String]) -> Result<XrefArgs, String> {
         target,
         sleighpath,
         isa,
+        memory_map,
     })
 }
 
@@ -1475,7 +1555,8 @@ fn usage() {
     eprintln!(
         "usage: kuna xrefs <binary> (--to <name|0xaddr> | --from <name|0xaddr>) [--json] \\\n\
          \x20                  [--kind call,jump,data,read,write,pointer,java-call] [--mode auto|reliable|aggressive|fast] \\\n\
-         \x20                  [--option N V].. [--isa auto|arm|thumb] [--slice ARCH] [--target T] [--sleighpath D]\n\
+         \x20                  [--option N V].. [--isa auto|arm|thumb] [--slice ARCH] [--target T] [--sleighpath D] \\\n\
+         \x20                  [--memory-map [--entry VMA[:arm|thumb]].. [--isa arm|thumb] [--target T]]\n\
          \n\
          --to    everything that references the target (call sites, branches, data references).\n\
          \x20       An import is one callable under two addresses -- a forwarding veneer and the\n\
@@ -1494,6 +1575,10 @@ fn usage() {
          MIPS image's or a relocatable object's) or `none` (the image keeps none, as a\n\
          non-PIE ELF), and data_refs_reason says why. Only a complete list that is\n\
          empty means no stored pointer holds the address.\n\
+         \n\
+         --memory-map reads <binary> as a memory-map file (see `kuna functions -h`);\n\
+         the walk starts from the functions `kuna functions` lists for it, in their\n\
+         decode modes. A map keeps no relocations, so data_refs_coverage is `none`.\n\
          \n\
          An explicit --from source in memory the image maps executable is decoded even\n\
          when its section is not marked as code (a function in __TEXT,__const), if\n\

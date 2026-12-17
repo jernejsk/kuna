@@ -57,7 +57,7 @@ use std::collections::BTreeMap;
 use kuna_analysis::strings::kuna_stringinv::{self, FoundString, Termination};
 
 use crate::args::take_value as take;
-use crate::decompile_all::{load_program, mode_options_for_binary, Args, DriverDefaults};
+use crate::decompile_all::{load_program, mode_options_for_binary, mode_options_for_input, Args, DriverDefaults};
 use crate::function_info::{function_json, function_name, owning_function};
 use crate::jsonfmt::{dumps_indent2, Json};
 
@@ -81,6 +81,8 @@ pub(crate) struct StringsArgs {
     target: Option<String>,
     sleighpath: Option<String>,
     isa: Option<kuna_console::engine::ArmIsa>,
+    /// (kuna) `--memory-map`: the map, resolved against the command line.
+    memory_map: Option<std::sync::Arc<kuna_console::kuna_mapfile::ResolvedMap>>,
 }
 
 /// A row, ready to render: the recovered literal plus who reaches it.
@@ -112,6 +114,9 @@ pub fn run(argv: &[String]) -> i32 {
 
 /// Scan, attribute, filter, render — the whole command in one pass.
 pub(crate) fn query(args: &StringsArgs) -> Result<String, String> {
+    if let Some(map) = &args.memory_map {
+        return query_map(args, map);
+    }
     let bytes = crate::image::image_bytes(
         &args.binary,
         kuna_analysis::loader::macho_fat::slice_pref(args.slice.as_deref(), args.target.as_deref()),
@@ -125,18 +130,44 @@ pub(crate) fn query(args: &StringsArgs) -> Result<String, String> {
     let view = kuna_analysis::loader::kuna_relocrebase::rebased_view(&raw, &bytes);
     let (file, scanned) = kuna_analysis::loader::kuna_relocrebase::select(raw, &bytes, &view);
 
-    let query = kuna_stringinv::Query {
-        min_len: args.min_length,
-        ascii: args.ascii,
-        utf8: args.utf8,
-        utf16: args.utf16,
-        section: args.section.clone(),
-        termination: args.termination,
-    };
+    let query = query_of(args);
     let inv = match view.as_ref().filter(|v| v.bytes.as_ptr() == scanned.as_ptr()) {
         Some(view) => kuna_stringinv::inventory_in_image(&file, &query, &view.ranges),
         None => kuna_stringinv::inventory(&file, &query),
     };
+    let (found, flags) = select(args, inv)?;
+
+    // The reference edges are the expensive half, so they are skipped when the
+    // caller opted out and when nothing survived the filter.
+    let rows = if args.no_xrefs || found.is_empty() {
+        unattributed(found)
+    } else {
+        attribute(args, options, &file, found)?
+    };
+    Ok(render(args, flags, &rows))
+}
+
+/// (kuna) `strings` over a memory map: its regions are the sections, and the
+/// references come from a walk over the inventory `kuna functions` lists.
+fn query_map(args: &StringsArgs, map: &std::sync::Arc<kuna_console::kuna_mapfile::ResolvedMap>) -> Result<String, String> {
+    let options = mode_options_for_input(args.mode.as_deref(), &args.binary, Some(map), args.options.clone())?;
+    let prog = load_program(&load_args(args, options).with_memory_map(Some(map)), DriverDefaults::Inventory)?;
+    let view = prog.image_view().ok_or("the memory map has no image view")?;
+    let inv = kuna_stringinv::inventory_in(&view, &query_of(args));
+    let (found, flags) = select(args, inv)?;
+    let rows = if args.no_xrefs || found.is_empty() {
+        unattributed(found)
+    } else {
+        let seeds: Vec<u64> = prog.function_entries_canonical().iter().map(|e| e.addr.get_offset()).collect();
+        let index = kuna_analysis::listing::xrefs::build_in(&view, prog.arch(), prog.arch().translate(), &seeds);
+        attribute_with(&prog, &index, found)
+    };
+    Ok(render(args, flags, &rows))
+}
+
+/// The inventory's rows the `--section` and `--filter` flags keep, and whether
+/// the filter gave up on any.
+fn select(args: &StringsArgs, inv: kuna_stringinv::Inventory) -> Result<(Vec<FoundString>, (bool, bool)), String> {
     if let Some(want) = &args.section {
         if !inv.regions.iter().any(|n| n == want || n.strip_prefix('.') == Some(want.as_str())) {
             let mut have: Vec<&str> = inv.regions.iter().map(String::as_str).collect();
@@ -163,41 +194,42 @@ pub(crate) fn query(args: &StringsArgs) -> Result<String, String> {
             None => true,
         })
         .collect();
+    Ok((found, (inv.from_segments, truncated_filter)))
+}
 
-    // The reference edges are the expensive half, so they are skipped when the
-    // caller opted out and when nothing survived the filter.
-    let rows = if args.no_xrefs || found.is_empty() {
-        found
-            .into_iter()
-            .map(|found| Row { found, xrefs_count: 0, functions: Vec::new() })
-            .collect()
-    } else {
-        attribute(args, options, &file, found)?
-    };
+fn unattributed(found: Vec<FoundString>) -> Vec<Row> {
+    found.into_iter().map(|found| Row { found, xrefs_count: 0, functions: Vec::new() }).collect()
+}
 
+/// Warn about a filter that gave up, and render the rows.
+fn render(args: &StringsArgs, (from_segments, truncated_filter): (bool, bool), rows: &[Row]) -> String {
     if truncated_filter {
         eprintln!(
             "warning: --filter hit its backtracking budget on at least one candidate; \
              those rows are reported as non-matching"
         );
     }
-    Ok(if args.json {
-        format!("{}\n", dumps_indent2(&result_json(args, inv.from_segments, &rows)))
+    if args.json {
+        format!("{}\n", dumps_indent2(&result_json(args, from_segments, rows)))
     } else {
-        render_text(args, inv.from_segments, &rows)
-    })
+        render_text(args, from_segments, rows)
+    }
 }
 
-/// Attach the reference edges: load the program once (the same in-process seam
-/// `xrefs` and `decompile-all` use), index every reference, and answer "who
-/// reaches this literal" per row.
-fn attribute(
-    args: &StringsArgs,
-    options: Vec<(String, String)>,
-    file: &object::File,
-    found: Vec<FoundString>,
-) -> Result<Vec<Row>, String> {
-    let load = Args {
+fn query_of(args: &StringsArgs) -> kuna_stringinv::Query {
+    kuna_stringinv::Query {
+        min_len: args.min_length,
+        ascii: args.ascii,
+        utf8: args.utf8,
+        utf16: args.utf16,
+        section: args.section.clone(),
+        termination: args.termination,
+    }
+}
+
+/// The load the reference walk runs on.
+fn load_args(args: &StringsArgs, options: Vec<(String, String)>) -> Args {
+    Args {
         binary: args.binary.clone(),
         json: args.json,
         names: None,
@@ -215,8 +247,30 @@ fn attribute(
         raw_image: false,
         base: None,
         ..Args::serial()
-    };
-    let prog = load_program(&load, DriverDefaults::Inventory)?;
+    }
+}
+
+/// Attach the reference edges: load the program once (the same in-process seam
+/// `xrefs` and `decompile-all` use), index every reference, and answer "who
+/// reaches this literal" per row.
+fn attribute(
+    args: &StringsArgs,
+    options: Vec<(String, String)>,
+    file: &object::File,
+    found: Vec<FoundString>,
+) -> Result<Vec<Row>, String> {
+    let prog = load_program(&load_args(args, options), DriverDefaults::Inventory)?;
+    let seeds: Vec<u64> = prog.function_entries_canonical().iter().map(|e| e.addr.get_offset()).collect();
+    let index = kuna_analysis::listing::xrefs::build(file, prog.arch(), prog.arch().translate(), &seeds);
+    Ok(attribute_with(&prog, &index, found))
+}
+
+/// Answer "who reaches this literal" per row from a built reference `index`.
+fn attribute_with(
+    prog: &kuna_console::engine::ConsoleProgram,
+    index: &kuna_analysis::listing::xrefs::XrefIndex,
+    found: Vec<FoundString>,
+) -> Vec<Row> {
     // The inventory, read ONCE. `ConsoleProgram::find_entry_at` rebuilds and
     // linearly scans this whole vector per call, which is a rounding error while
     // no string has an owner and 0.85 s of a 2.5 s answer on an ARM image where
@@ -226,18 +280,11 @@ fn attribute(
         .into_iter()
         .map(|e| (e.addr.get_offset(), e.name))
         .collect();
-    let seeds: Vec<u64> = inventory.keys().copied().collect();
-    let index = kuna_analysis::listing::xrefs::build(
-        file,
-        prog.arch(),
-        prog.arch().translate(),
-        &seeds,
-    );
 
     // A name is looked up once per referencing function, not once per row: a
     // prompt string referenced from twenty sites resolves one entry.
     let mut names: BTreeMap<u64, String> = BTreeMap::new();
-    Ok(found
+    found
         .into_iter()
         .map(|found| {
             let mut xrefs_count = 0usize;
@@ -247,7 +294,7 @@ fn attribute(
             for vma in found.addr..found.addr.saturating_add(u64::from(found.byte_len)) {
                 for r in index.refs_to(vma) {
                     xrefs_count += 1;
-                    let Some(entry) = owning_function(&prog, &index, r.from) else {
+                    let Some(entry) = owning_function(prog, index, r.from) else {
                         continue;
                     };
                     if functions.iter().any(|(e, _)| *e == entry) {
@@ -255,7 +302,7 @@ fn attribute(
                     }
                     let name = names
                         .entry(entry)
-                        .or_insert_with(|| function_name(&prog, &inventory, entry))
+                        .or_insert_with(|| function_name(prog, &inventory, entry))
                         .clone();
                     functions.push((entry, name));
                 }
@@ -263,7 +310,7 @@ fn attribute(
             functions.sort();
             Row { found, xrefs_count, functions }
         })
-        .collect())
+        .collect()
 }
 
 // --- rendering ---------------------------------------------------------------
@@ -402,10 +449,15 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<StringsArgs, String> {
     let mut target: Option<String> = None;
     let mut sleighpath: Option<String> = None;
     let mut isa = None;
+    let mut map = crate::decompile_all::MapFlags::default();
 
     let mut i = 0;
     while i < argv.len() {
         let a = argv[i].as_str();
+        if map.take(argv, &mut i)? {
+            i += 1;
+            continue;
+        }
         match a {
             "--json" => json = true,
             "--min-length" => {
@@ -445,7 +497,6 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<StringsArgs, String> {
                 usage();
                 std::process::exit(0);
             }
-            "--memory-map" => return Err("--memory-map is not supported by strings yet".into()),
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
             _ => {
                 if binary.is_none() {
@@ -459,9 +510,13 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<StringsArgs, String> {
     }
 
     let binary = binary.ok_or("strings requires <binary>")?;
+    if map.memory_map && slice.is_some() {
+        return Err("--slice does not apply to --memory-map input".into());
+    }
+    let memory_map = map.resolve(&binary, target.as_deref(), isa)?;
     // `--isa` only reaches the reference walk, which `--no-xrefs` skips: refuse
     // the pair rather than accept a decode-mode selection that cannot apply.
-    if no_xrefs && isa.is_some() {
+    if no_xrefs && isa.is_some() && memory_map.is_none() {
         return Err("--isa has no effect with --no-xrefs (no code is decoded)".into());
     }
     // `utf8` implies the 1-byte width, because the UTF-8 reading IS that width
@@ -495,6 +550,7 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<StringsArgs, String> {
         target,
         sleighpath,
         isa,
+        memory_map,
     })
 }
 
@@ -504,7 +560,8 @@ fn usage() {
          \x20                    [--encoding ascii|utf8|utf16|all] [--termination nul|any] \\\n\
          \x20                    [--section NAME] [--no-xrefs] \\\n\
          \x20                    [--mode auto|reliable|aggressive|fast] [--option N V].. \\\n\
-         \x20                    [--isa auto|arm|thumb] [--slice ARCH] [--target T] [--sleighpath D]\n\
+         \x20                    [--isa auto|arm|thumb] [--slice ARCH] [--target T] [--sleighpath D] \\\n\
+         \x20                    [--memory-map [--entry VMA[:arm|thumb]].. [--isa arm|thumb] [--target T]]\n\
          \n\
          Lists the text the analyzer tier's own matcher finds, each with the\n\
          functions that reference it.  Defaults: ascii, minimum length 5,\n\
@@ -525,6 +582,9 @@ fn usage() {
          ^ $ \\\\d \\\\w \\\\s and their negations, plus a leading (?i)), matched anywhere\n\
          in the text.\n\
          --no-xrefs skips the reference walk (xrefs_count 0, no functions).\n\
+         --memory-map reads <binary> as a memory-map file (see `kuna functions -h`):\n\
+         its byte-backed regions are scanned, a region's name= is its section, and\n\
+         references come from the functions `kuna functions` lists for the map.\n\
          \n\
          --json emits {{binary,encoding,min_length,termination,count,strings:[{{address,\n\
          address_hex,text,length,byte_length,nul_terminated,encoding,section,xrefs_count,\n\

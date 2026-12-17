@@ -133,9 +133,18 @@ fn export(args: &Args, label: &str) -> Result<String, String> {
     // The object view first: an input without one (a UEFI TE) is refused
     // before anything is loaded or decompiled for nothing.
     crate::decompile_all::warn_protoorder_inert(&args.options, "decompile-graph");
-    let bytes = crate::image::image_bytes(&args.binary, args.slice_pref())?;
-    let file = kuna_analysis::loadimage_object::parse_object(&bytes)
-        .map_err(|error| format!("could not parse {}: {error}", args.binary))?;
+    // (kuna) A memory map has no object file; its regions are the image.
+    let bytes = match args.memory_map {
+        Some(_) => Vec::new(),
+        None => crate::image::image_bytes(&args.binary, args.slice_pref())?,
+    };
+    let file = match args.memory_map {
+        Some(_) => None,
+        None => Some(
+            kuna_analysis::loadimage_object::parse_object(&bytes)
+                .map_err(|error| format!("could not parse {}: {error}", args.binary))?,
+        ),
+    };
     let load_started = std::time::Instant::now();
     let mut prog = load_program(args, DriverDefaults::Decompile)?;
     let load_seconds = load_started.elapsed().as_secs_f64();
@@ -214,7 +223,10 @@ fn export(args: &Args, label: &str) -> Result<String, String> {
     let by_address: BTreeMap<u64, &FuncResult> =
         results.iter().map(|result| (result.byte_address, result)).collect();
 
-    let graph = CallGraph::build_from(&prog, &file);
+    let graph = match &file {
+        Some(file) => CallGraph::build_from(&prog, file),
+        None => CallGraph::load(&prog, &args.binary, args.slice_pref(), false)?,
+    };
     // PE already inventories both halves of an import. ELF names its PLT veneer
     // but not the GOT slot, so materialize the missing half from the very same
     // decoded relation that supplies `forwardsTo` and the jump edge.
@@ -244,7 +256,7 @@ fn export(args: &Args, label: &str) -> Result<String, String> {
     }
     entries.sort_by_key(|entry| entry.addr.get_offset());
     let classifier =
-        Classifier::from_object(&prog, Some(&file), entries.iter().map(|e| e.addr.get_offset()));
+        Classifier::from_object(&prog, file.as_ref(), entries.iter().map(|e| e.addr.get_offset()));
     let known: BTreeSet<u64> = entries.iter().map(|e| e.addr.get_offset()).collect();
 
     // Metadata resolves ELFv1 descriptors and Mach-O entry offsets; the inventory
@@ -287,7 +299,7 @@ fn export(args: &Args, label: &str) -> Result<String, String> {
                 ),
                 ("label".into(), Json::Str(label.to_string())),
                 ("sourcePath".into(), Json::Str(binary_path.to_string_lossy().into_owned())),
-                ("analysisImageBase".into(), analysis_image_base(&file).map_or(Json::Null, number)),
+                ("analysisImageBase".into(), image_base(&prog, file.as_ref()).map_or(Json::Null, number)),
                 ("functionCount".into(), number(entries.len() as u64)),
                 ("edgeCount".into(), number(edge_count as u64)),
             ]),
@@ -474,6 +486,14 @@ fn number(value: u64) -> Json {
 /// VMAs. PE has an explicit optional-header ImageBase; other linked formats use
 /// the lowest loadable segment VMA. Relocatable inputs have no static image
 /// base, so their synthetic loader addresses deliberately yield `null`.
+/// The image base: the object file's, or a memory map's lowest region.
+fn image_base(prog: &ConsoleProgram, file: Option<&object::File>) -> Option<u64> {
+    match file {
+        Some(file) => analysis_image_base(file),
+        None => prog.sections().iter().map(|&(start, _, _)| start).min(),
+    }
+}
+
 fn analysis_image_base(file: &object::File) -> Option<u64> {
     let pe_base = file.relative_address_base();
     if pe_base != 0 {
@@ -493,7 +513,8 @@ fn usage() {
          \x20                   [--define-function S[-E][=N]|@FILE].. \\\n\
          \x20                   [--boundaries S-E[=N]|@FILE].. [--strict-boundaries] \\\n\
          \x20                   [--svd FILE] \\\n\
-         \x20                   [--option N V].. [--isa auto|arm|thumb] [--slice ARCH] [--target T] [--sleighpath D]\n\
+         \x20                   [--option N V].. [--isa auto|arm|thumb] [--slice ARCH] [--target T] [--sleighpath D] \\\n\
+         \x20                   [--memory-map [--entry VMA[:arm|thumb]|--addr VMA].. [--isa arm|thumb] [--target T]]\n\
          \n\
          The whole program as one JSON document (schema 4): every discovered\n\
          function with its recovered signature, parameters, C and assembly, plus\n\

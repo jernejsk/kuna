@@ -389,7 +389,8 @@ fn usage() {
          \x20                [--mode auto|reliable|aggressive|fast] \\\n\
          \x20                [--define-function S[-E][=N]|@FILE].. \\\n\
          \x20                [--option N V].. [--isa auto|arm|thumb] [--slice ARCH] [--target T] [--sleighpath D] \\\n\
-         \x20                [--raw-image --target T --base ADDRESS]\n\
+         \x20                [--raw-image --target T --base ADDRESS] \\\n\
+         \x20                [--memory-map [--entry VMA[:arm|thumb]].. [--isa arm|thumb] [--target T]]\n\
          \n\
          Each instruction's SLEIGH p-code with its bytes, before any decompiler pass.\n\
          The target and its extent are `kuna disassemble`'s. The walk stops at the\n\

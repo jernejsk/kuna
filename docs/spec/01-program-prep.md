@@ -13515,7 +13515,10 @@ whole-image walks read any mapped image without an `object::File`:
 operate over `&dyn ImageView`, while the `object::File` entry points wrap them
 with identical results. Object-only refinements (symbols, GOT, PIC base, mapping
 markers) stay off when `ImageView::object` returns `None`, and the decode-mode
-context stays whatever the loader painted.
+context stays whatever the loader painted. A `MappedView` reports each region under its
+map `name=`, or none (the CLI then says `region at 0x...`), so `strings
+--section`, `xrefs` coverage and `read` provenance name regions the way the
+map does.
 
 The real-binary path of §1.2 is the fourth binding, console-side: `bootstrap_from_object`
 plays the leaf role itself — it resolves the language from the object header

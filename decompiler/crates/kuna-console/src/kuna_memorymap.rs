@@ -126,6 +126,10 @@ pub(crate) fn plan(
                 .writable(region.write)
                 .executable(region.execute),
         };
+        let mapped = match &region.name {
+            Some(name) => mapped.named(name.as_str()),
+            None => mapped,
+        };
         if region.volatile {
             volatile.push((address, last - address + 1));
         }

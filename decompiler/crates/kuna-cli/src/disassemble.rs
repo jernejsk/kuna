@@ -103,7 +103,7 @@ use kuna_sleigh::loadimage::section_flags;
 
 use crate::args::take_value as take;
 use crate::decompile::looks_like_addr;
-use crate::decompile_all::{load_program, mode_options_for_binary, Args, DriverDefaults};
+use crate::decompile_all::{load_program, mode_options_for_input, Args, DriverDefaults};
 use crate::jsonfmt::{dumps_indent2, Json};
 
 /// How much to list from an address that lies inside no known function extent:
@@ -177,6 +177,8 @@ pub(crate) struct DisArgs {
     pub(crate) isa: Option<kuna_console::engine::ArmIsa>,
     /// Raw file offset zero, in the target's CODE units.
     pub(crate) raw_base: Option<u64>,
+    /// (kuna) `--memory-map`: the map, resolved against the command line.
+    pub(crate) memory_map: Option<std::sync::Arc<kuna_console::kuna_mapfile::ResolvedMap>>,
 }
 
 /// Where the walk starts, where it stops, and what the program calls the start.
@@ -319,14 +321,16 @@ fn load_target(
     want: ViewRequest,
     bounded: bool,
 ) -> Result<(ConsoleProgram, Region), String> {
-    let options = mode_options_for_binary(args.mode.as_deref(), &args.binary, args.options.clone())?;
+    let options =
+        mode_options_for_input(args.mode.as_deref(), &args.binary, args.memory_map.as_deref(), args.options.clone())?;
     if args.raw_base.is_some() {
         let load = load_args(args, options);
         let prog = load_program(&load, DriverDefaults::RawView)?;
         let region = resolve_region(&prog, args)?;
         return Ok((prog, region));
     }
-    if bounded {
+    // A memory map's decode modes come out of discovery, so it always loads whole.
+    if bounded && args.memory_map.is_none() {
         let load = load_args(args, windowed_options(&options, &args.options));
         let prog = load_program(&load, DriverDefaults::Inventory)?;
         if let Ok(region) = resolve_region(&prog, args) {
@@ -366,6 +370,7 @@ fn load_args(args: &DisArgs, options: Vec<(String, String)>) -> Args {
         base: args.raw_base,
         ..Args::serial()
     }
+    .with_memory_map(args.memory_map.as_ref())
 }
 
 /// Render the listing for an already-resolved target.
@@ -414,7 +419,9 @@ fn listing_for(args: &DisArgs, prog: &ConsoleProgram, region: Region) -> Result<
             if cut_short_by_image(&region, args.count, rows.len(), end) {
                 notes.push(image_bound_note(prog, &region));
             }
-            let (fixups, provenance) = if let Some(base) = args.raw_base {
+            let (fixups, provenance) = if let Some(map) = &args.memory_map {
+                (fixups::overlapping(None, prog, region.start, end), provenance::map(prog, map, region.start, end))
+            } else if let Some(base) = args.raw_base {
                 let base = prog.input_address_offset(base).map_err(|e| e.explain().to_string())?;
                 (
                     fixups::overlapping(None, prog, region.start, end),
@@ -457,6 +464,12 @@ fn require_mapped(args: &DisArgs, prog: &ConsoleProgram, region: &Region) -> Res
     if args.raw_base.is_some() {
         return Err(format!(
             "no bytes mapped at 0x{:x} in raw image {}",
+            region.address(region.start), args.binary
+        ));
+    }
+    if args.memory_map.is_some() {
+        return Err(format!(
+            "no bytes mapped at 0x{:x} in memory map {}: no region covers it",
             region.address(region.start), args.binary
         ));
     }
@@ -1226,10 +1239,15 @@ pub(crate) fn parse_args_for(argv: &[String], command: &str) -> Result<DisArgs, 
     let mut isa = None;
     let mut raw_image = false;
     let mut raw_base = None;
+    let mut map = crate::decompile_all::MapFlags::default();
 
     let mut i = 0;
     while i < argv.len() {
         let a = argv[i].as_str();
+        if map.take(argv, &mut i)? {
+            i += 1;
+            continue;
+        }
         match a {
             "--addr" => by_address = true,
             "--as" => view = Some(parse_view(&take(argv, &mut i, "--as")?)?),
@@ -1247,7 +1265,6 @@ pub(crate) fn parse_args_for(argv: &[String], command: &str) -> Result<DisArgs, 
             "--slice" => slice = Some(take(argv, &mut i, "--slice")?),
             "--target" => target = Some(take(argv, &mut i, "--target")?),
             "--raw-image" => raw_image = true,
-            "--memory-map" => return Err(format!("--memory-map is not supported by {command} yet")),
             "--base" => {
                 raw_base = Some(parse_addr(&take(argv, &mut i, "--base")?)
                     .map_err(|e| format!("--base: {e}"))?);
@@ -1270,6 +1287,9 @@ pub(crate) fn parse_args_for(argv: &[String], command: &str) -> Result<DisArgs, 
     let binary = it.next().ok_or_else(|| format!("{command} requires <binary>"))?;
     let spec =
         it.next().ok_or_else(|| format!("{command} requires <name|0xaddr|0xstart-0xend>"))?;
+    if raw_image && map.memory_map {
+        return Err("--raw-image and --memory-map are two ways to load a headerless image; use one".into());
+    }
     if raw_image {
         if target.as_deref().is_none_or(|value| value.trim().is_empty()) {
             return Err("--raw-image requires --target <SLEIGH-language-id>".into());
@@ -1284,8 +1304,16 @@ pub(crate) fn parse_args_for(argv: &[String], command: &str) -> Result<DisArgs, 
             parse_addr(&spec).map_err(|e| format!("--raw-image requires a numeric address or range: {e}"))?;
         }
     } else if raw_base.is_some() {
-        return Err("--base requires --raw-image".into());
+        return Err(if map.memory_map {
+            "--base does not apply to --memory-map input; each region line states its address".into()
+        } else {
+            "--base requires --raw-image".into()
+        });
     }
+    if map.memory_map && slice.is_some() {
+        return Err("--slice does not apply to --memory-map input".into());
+    }
+    let memory_map = map.resolve(&binary, target.as_deref(), isa)?;
     Ok(DisArgs {
         binary,
         spec,
@@ -1303,6 +1331,7 @@ pub(crate) fn parse_args_for(argv: &[String], command: &str) -> Result<DisArgs, 
         sleighpath,
         isa,
         raw_base,
+        memory_map,
     })
 }
 
@@ -1329,7 +1358,8 @@ fn usage() {
          \x20                    [--mode auto|reliable|aggressive|fast] \\\n\
          \x20                    [--define-function S[-E][=N]|@FILE].. \\\n\
          \x20                    [--option N V].. [--isa auto|arm|thumb] [--slice ARCH] [--target T] [--sleighpath D] \\\n\
-         \x20                    [--raw-image --target T --base ADDRESS]\n\
+         \x20                    [--raw-image --target T --base ADDRESS] \\\n\
+         \x20                    [--memory-map [--entry VMA[:arm|thumb]].. [--isa arm|thumb] [--target T]]\n\
          \n\
          The target is a function name, an address (--addr for a bare hex one), or an\n\
          explicit range (0x1000-0x1040 / 0x1000..0x1040) for bytes no function owns.\n\
@@ -1337,6 +1367,10 @@ fn usage() {
          --count / --bytes / a range says otherwise.\n\
          --raw-image takes a numeric address or range in the target's CODE units;\n\
          --bytes and instruction sizes are still bytes. --slice is for objects only.\n\
+         --memory-map reads <binary> as a memory-map file (see `kuna functions -h`)\n\
+         and discovers its functions as `kuna functions` does, so names and decode\n\
+         modes match; `read --json` says which file and offset, or zero fill, each\n\
+         region's bytes come from.\n\
          \n\
          --as picks the view. `code` decodes instructions, `data` prints a hexdump,\n\
          and `auto` (the default for `disassemble`) reads bytes when the address is\n\
@@ -1625,6 +1659,7 @@ mod tests {
             sleighpath: None,
             isa: None,
             raw_base: None,
+            memory_map: None,
         }
     }
 
