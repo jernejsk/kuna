@@ -806,6 +806,8 @@ pub struct ConsoleProgram {
     /// (kuna) A memory map's bytes; `None` unless the program was loaded from
     /// a memory map.
     memory_map: Option<Arc<MappedBytes>>,
+    /// (kuna) A memory map's `absent` ranges, `(address, size)` in address units.
+    absent_code: Vec<(u64, u64)>,
     /// (kuna) The loader's **import pointer slots** as half-open `[lo, hi)` VMA
     /// ranges — the PE Import Address Table words, read off
     /// `ObjectLoadImage::import_slot_ranges` at bootstrap.
@@ -938,6 +940,11 @@ impl ConsoleProgram {
     /// [`kuna_analysis::kuna_imageview::ObjectView`]).
     pub fn image_view(&self) -> Option<MappedView<'_>> {
         self.memory_map.as_ref().map(|bytes| self.view_of(bytes))
+    }
+
+    /// (kuna) Is `address` (address units) in a memory map's `absent` range?
+    pub fn is_absent_code(&self, address: u64) -> bool {
+        self.absent_code.iter().any(|&(at, size)| address >= at && address - at < size)
     }
 
     /// (kuna) The bytes a memory map loaded, for a view ([`Self::view_of`])
@@ -5272,6 +5279,7 @@ fn empty_program(
         pending_prototype_entries: BTreeMap::new(),
         raw_address_units: None,
         memory_map: None,
+        absent_code: Vec::new(),
         import_slots: Default::default(),
         function_address_aliases: BTreeMap::new(),
         symbol_underscore_prefix: false,
@@ -5626,6 +5634,7 @@ pub(crate) fn bootstrap_memory_map(
     prog.analysis_code_space = Some(code_space);
     prog.raw_address_units = Some((word_size, arm32));
     prog.memory_map = Some(mapped);
+    prog.absent_code = map.absent.clone();
     // (`strings`) The map's regions are scanned as an object's sections are, so
     // a pointer to a literal prints as the literal.
     if word_size == 1 {

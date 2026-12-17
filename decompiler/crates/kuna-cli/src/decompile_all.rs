@@ -3566,6 +3566,11 @@ pub(crate) fn parse_args_with_filters(
         let resolved = read_memory_map(&binary, target.as_deref(), isa, &entries)?;
         target = Some(resolved.target.clone());
         isa = resolved.isa;
+        func_decls.extend(resolved.map.externals.iter().map(|entry| crate::funcdecl::FuncDecl {
+            start: entry.address,
+            end: None,
+            name: entry.name.clone(),
+        }));
         Some(resolved)
     } else {
         None
@@ -3905,6 +3910,12 @@ impl Args {
             self.target = Some(map.target.clone());
             self.isa = map.isa;
             self.memory_map = Some(std::sync::Arc::clone(map));
+            // An entry in an absent region is a function known by address only.
+            self.func_decls.extend(map.map.externals.iter().map(|entry| crate::funcdecl::FuncDecl {
+                start: entry.address,
+                end: None,
+                name: entry.name.clone(),
+            }));
         }
         self
     }

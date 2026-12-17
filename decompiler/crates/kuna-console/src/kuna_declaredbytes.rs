@@ -130,6 +130,9 @@ fn first_unserved(prog: &ConsoleProgram, lo: u64, hi: u64) -> Option<u64> {
 /// address units, or `None` for one that is.
 pub(crate) fn note(prog: &ConsoleProgram, start: u64, decl: &Declaration) -> Option<String> {
     let at = prog.output_code_offset(start);
+    if matches!(decl.bytes, DeclaredBytes::Unmapped) && prog.is_absent_code(at) {
+        return None;
+    }
     let extent = match decl.size {
         0 => format!("{at:#x}"),
         size => format!("{at:#x}-{:#x}", prog.output_code_offset(start.saturating_add(size))),
