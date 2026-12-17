@@ -800,7 +800,7 @@ One directive per `--assert`, keyed by intent rather than by phase:
 
 | directive | what it states |
 |---|---|
-| `prototype <func> <C declaration>` | the signature of `<func>` — a name or an entry address (parameter names and calling convention included) |
+| `prototype <func> <C declaration>` | the signature of `<func>` — a name or an entry address (parameter names and calling convention included); at an address with no bytes, such as a ROM routine an overlay calls, it also declares the function there under the declared name |
 | `param [<func>::]<i> <storage> <C typedecl>` | the storage and type of one input |
 | `return [<func>::]<storage> <C typedecl>` | the storage and type of the return value |
 | `name [<func>::]<symbol> <newname>` | rename a local |

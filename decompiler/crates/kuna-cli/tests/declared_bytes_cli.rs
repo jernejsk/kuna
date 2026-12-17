@@ -198,3 +198,22 @@ fn an_unmapped_declaration_still_names_its_call_sites() {
         "{stderr}"
     );
 }
+
+/// `--assert 'prototype 0x<addr> ...'` at an address with no bytes declares
+/// the function the prototype names there, so calls to it print that name and
+/// signature (a firmware overlay calling a ROM it does not contain).
+#[test]
+fn a_prototype_at_an_unmapped_address_names_the_callee() {
+    let dir = tempfile::tempdir().unwrap();
+    // 8051 at 0x1000: MOV R7,#5; LCALL 0x0040; MOV P1,A; RET.
+    let raw = dir.path().join("overlay.bin");
+    std::fs::write(&raw, [0x7f, 0x05, 0x12, 0x00, 0x40, 0xf5, 0x90, 0x22]).unwrap();
+    let (stdout, stderr, code) = common::run_kuna(&[
+        "decompile", raw.to_str().unwrap(), "0x1000",
+        "--raw-image", "--target", "8051:BE:16:default", "--base", "0x1000",
+        "--assert", "prototype 0x40 char rom_get(char n)",
+    ]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("rom_get("), "{stdout}");
+    assert!(!stderr.contains("no function starts at"), "{stderr}");
+}

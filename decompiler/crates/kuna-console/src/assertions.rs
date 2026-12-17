@@ -830,7 +830,23 @@ fn apply_prototype(prog: &mut ConsoleProgram, func: &str, decl: &str, slot: usiz
     let (mut pieces, model) = captured
         .into_inner()
         .ok_or_else(|| "not a function declaration".to_string())?;
-    let target = resolve_proto_target(prog, func)?;
+    let target = match resolve_proto_target(prog, func) {
+        // (kuna) An address with no bytes (a ROM a firmware overlay calls) is
+        // declared as the function the prototype names, as `function` would.
+        Err(e) if e.starts_with("no function starts at") => {
+            let digits = &func[2..];
+            let addr = u64::from_str_radix(digits, 16).ok().map(|vma| code_addr(prog, vma)).transpose()?;
+            match addr {
+                Some(addr) if !prog.entry_bytes_mapped(&addr) => {
+                    prog.declare_function(addr, Some(pieces.name.as_str()).filter(|n| !n.is_empty()), 0)
+                        .map_err(|e| e.explain().to_string())?;
+                    resolve_proto_target(prog, func)?
+                }
+                _ => return Err(e),
+            }
+        }
+        other => other?,
+    };
     let model = declared_model(prog, &model);
     park_prototype(prog, &target, &mut pieces, model.as_ref());
     crate::kuna_callwide::target_declaration(prog, &target, &pieces, model,
