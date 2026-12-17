@@ -572,3 +572,34 @@ fn an_absent_region_holds_named_externals() {
     let caller = functions.iter().find(|f| f["address"] == 0x1000).expect("overlay entry");
     assert!(caller["code"].as_str().unwrap().contains("rom_get("), "{caller}");
 }
+
+/// A `prototype` at an address in an `absent` region declares the routine
+/// there under the declared name, without a map `entry` or `function` line.
+#[test]
+fn a_prototype_names_an_absent_routine() {
+    let dir = tempfile::tempdir().unwrap();
+    // MOV R7,#5; LCALL 0x0040; MOV P1,A; RET
+    std::fs::write(dir.path().join("ovl.bin"), [0x7f, 0x05, 0x12, 0x00, 0x40, 0xf5, 0x90, 0x22]).unwrap();
+    let map = dir.path().join("ovl.map");
+    std::fs::write(
+        &map,
+        "target 8051:BE:16:default:keil\nregion 0x0 r-x size=0x1000 absent name=rom\n\
+         region 0x1000 r-x file=ovl.bin\nentry 0x1000\n",
+    )
+    .unwrap();
+    let doc = json(&[
+        "decompile-all",
+        map.to_str().unwrap(),
+        "--memory-map",
+        "--json",
+        "--assert",
+        "prototype 0x40 char rom_get(char n)",
+    ]);
+    let caller = doc["functions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["address"] == 0x1000)
+        .expect("overlay entry");
+    assert!(caller["code"].as_str().unwrap().contains("rom_get("), "{caller}");
+}

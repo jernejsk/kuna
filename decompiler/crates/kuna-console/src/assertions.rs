@@ -838,6 +838,7 @@ fn apply_prototype(prog: &mut ConsoleProgram, func: &str, decl: &str, slot: usiz
     let (mut pieces, model) = captured
         .into_inner()
         .ok_or_else(|| "not a function declaration".to_string())?;
+    declare_absent_target(prog, func, &pieces.name)?;
     let target = resolve_proto_target(prog, func)?;
     let model = declared_model(prog, &model);
     park_prototype(prog, &target, &mut pieces, model.as_ref());
@@ -847,6 +848,24 @@ fn apply_prototype(prog: &mut ConsoleProgram, func: &str, decl: &str, slot: usiz
     prog.arch_mut().kuna_locked_call_audit = true;
     prog.remember_prototype(&target, pieces);
     Ok(())
+}
+
+/// (kuna) A `0x` address inside a memory map's `absent` region is code the load
+/// does not hold, such as a ROM routine an overlay calls. A prototype there
+/// declares the function under the declared name, as `function ADDR=name`
+/// would; any other address with no function is still rejected.
+fn declare_absent_target(prog: &mut ConsoleProgram, func: &str, name: &str) -> Result<(), String> {
+    let Some(hex) = func.strip_prefix("0x").or_else(|| func.strip_prefix("0X")) else { return Ok(()) };
+    let Ok(vma) = u64::from_str_radix(hex, 16) else { return Ok(()) };
+    if !prog.is_absent_code(vma) {
+        return Ok(());
+    }
+    let addr = code_addr(prog, vma)?;
+    if prog.arch().symboltab.function_display_name_across_scopes(&addr).is_some() {
+        return Ok(());
+    }
+    let name = Some(name).filter(|n| !n.is_empty());
+    prog.declare_function(addr, name, 0).map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// The prototype-model names the loaded program's architecture has registered,
