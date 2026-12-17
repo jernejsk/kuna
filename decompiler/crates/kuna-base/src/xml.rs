@@ -2536,7 +2536,11 @@ mod tests {
         // and kuna-thumbdyn / no relocation word is a code pointer and Thumb .dynamic entries decode as Thumb
         // and kuna-gapwalk-callee / a function only gap-walk functions call is in the inventory
         // and kuna-closure-roots / the callee of pointer-table roots is a function (inventory closure)
-        assert_eq!(count, 1169, "corpus file count drifted");
+        // and kuna-gapwalk-callee / a function only gap-walk functions call is in the inventory
+        // and kuna-closure-roots / the callee of pointer-table roots is a function (inventory closure)
+        // and kuna-thumbdyn / no relocation word is a code pointer and Thumb .dynamic entries decode as Thumb
+        // and kuna-dataptr / a function only a data pointer names is listed off ARM (ptrentry)
+        assert_eq!(count, 1170, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors

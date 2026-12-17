@@ -65,6 +65,32 @@ pub struct RawDiscovery {
     /// and no entry-only ARM32 declaration resumed (consumed) it. A raw ARM32
     /// input's partition is decoded in the modes `mode_paints` gives.
     pub listing: Option<Listing>,
+    /// (kuna) The descent decoded only in scopes it discarded, so the context
+    /// database is as it found it and a repeat returns the same result.
+    pub context_clean: bool,
+}
+
+/// (kuna `ptrentry`) The raw ARM32 call-target sweep, kept across discovery
+/// rounds that decode the same input context over the same ranges.
+#[derive(Default)]
+pub struct SweepMemo(std::cell::RefCell<Option<ArmSweep>>);
+
+#[derive(Clone)]
+pub(super) struct ArmSweep {
+    pub(super) ranges: Vec<(u64, u64)>,
+    pub(super) targets: Vec<u64>,
+    pub(super) modes: Vec<(u64, u32)>,
+    pub(super) changed_context: bool,
+}
+
+impl SweepMemo {
+    pub(super) fn get(&self, ranges: &[(u64, u64)]) -> Option<ArmSweep> {
+        self.0.borrow().as_ref().filter(|sweep| sweep.ranges == ranges).cloned()
+    }
+
+    pub(super) fn keep(&self, sweep: ArmSweep) {
+        *self.0.borrow_mut() = Some(sweep);
+    }
 }
 
 /// Every function entry a raw image yields: the seeds, the targets of every
@@ -86,7 +112,8 @@ pub struct RawDiscovery {
 /// Every `declared` function start (sorted) bounds the raw ARM32 mode spans
 /// as an entry does, without being published. `stated` holds the ARM32
 /// `TMode` a seed or declared start states for itself, which beats every
-/// other source of a mode there.
+/// other source of a mode there. `memo` keeps the ARM32 sweep for the next
+/// call over the same input.
 #[allow(clippy::too_many_arguments)]
 pub fn discover(
     arch: &Architecture,
@@ -98,6 +125,7 @@ pub fn discover(
     mut assertion_roots: BTreeSet<u64>,
     declared: &[u64],
     mz: Option<&MzEvidence>,
+    memo: Option<&SweepMemo>,
 ) -> RawDiscovery {
     if seeds.is_empty() || exec_ranges.is_empty() {
         return RawDiscovery {
@@ -107,11 +135,12 @@ pub fn discover(
             call_returns: Default::default(),
             mode_paints: Vec::new(),
             listing: None,
+            context_clean: true,
         };
     }
     if mz.is_none() {
         let arm = super::kuna_rawarmdiscover::discover(
-            arch, translate, code_space, exec_ranges, seeds, stated, &mut assertion_roots, declared,
+            arch, translate, code_space, exec_ranges, seeds, stated, &mut assertion_roots, declared, memo,
         );
         if let Some(arm) = arm {
             return arm;
@@ -178,7 +207,15 @@ pub fn discover(
             &mut flow_ends,
         );
     }
-    RawDiscovery { entries: out, dos_exits, flow_ends, call_returns, mode_paints: Vec::new(), listing: partition }
+    RawDiscovery {
+        entries: out,
+        dos_exits,
+        flow_ends,
+        call_returns,
+        mode_paints: Vec::new(),
+        listing: partition,
+        context_clean: false,
+    }
 }
 
 /// Measure the extents of mapped ARM32 `assertion_roots` that the partition
