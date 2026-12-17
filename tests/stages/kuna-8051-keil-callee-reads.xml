@@ -1,0 +1,48 @@
+<decompilertest>
+<binaryimage arch="8051:BE:16:default:keil">
+<!--
+    Keil's model clobbers R0-R7 at a call, but a callee that leaves R7 alone
+    keeps the loop's R7 live past it, up to the last call. func2 reads only
+    DPTR, so it takes no R7 or ACC argument; func1 reads R7.
+
+      0x0000 CLR   A
+      0x0001 MOV   0x30,A
+      0x0003 MOV   A,0x30
+      0x0005 MOV   R7,A
+      0x0006 CLR   C
+      0x0007 SUBB  A,#0x9
+      0x0009 JNC   0x0012
+      0x000b LCALL 0x0040
+      0x000e INC   0x30
+      0x0010 SJMP  0x0003
+      0x0012 LCALL 0x0048
+      0x0015 RET
+      0x0040 MOV   A,R7         func1: P1 = a0
+      0x0041 MOV   P1,A
+      0x0043 RET
+      0x0048 MOVX  A,@DPTR      func2: P2 = *DPTR
+      0x0049 MOV   P2,A
+      0x004b RET
+-->
+<bytechunk space="CODE" offset="0x0">
+E4F530E530FFC394095007120040053080F112004822
+</bytechunk>
+<bytechunk space="CODE" offset="0x40">
+EFF59022
+</bytechunk>
+<bytechunk space="CODE" offset="0x48">
+E0F5A022
+</bytechunk>
+<symbol space="CODE" offset="0x0" name="func0"/>
+<symbol space="CODE" offset="0x40" name="func1"/>
+<symbol space="CODE" offset="0x48" name="func2"/>
+</binaryimage>
+<script>
+  <com>lo fu func0</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>quit</com>
+</script>
+<stringmatch name="Keil 8051 callee reads #1: func1 takes the loop's R7" min="1" max="1">func1\(dat_30\);</stringmatch>
+<stringmatch name="Keil 8051 callee reads #2: func2 takes no stale R7 or ACC" min="1" max="1">func2\(\);</stringmatch>
+</decompilertest>

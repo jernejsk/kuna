@@ -734,6 +734,17 @@ value fails the decode (`kuna_stackparamalign.rs (decode)`).
 stack at the start of its eight-byte slot in both byte orders, and an `int`
 after it at SP+12 on big-endian.
 
+The kuna `<pentry calleereads="true">` attribute on an input entry lets the
+callee's body decide a register trial in that entry
+(`kuna_calleereads.rs (settles)`): the trial is an argument when the callee
+reads the register on entry, and not one when the callee, which calls nothing
+and decodes fully, never reads it. Otherwise the trial is scored as upstream.
+`false` is the default; any other value fails the decode.
+`keil-8051.cspec` sets it on every input entry: Keil's model says a call
+clobbers R0-R7, but a callee that leaves a register alone keeps it live across
+the call, so the value a caller set for one call also reaches the next call's
+trial.
+
 Generic R6 O32 and O64 pass structure and union results through a pointer
 in `a0`, including results smaller than one register. The pointer consumes
 the leading integer slot. Following floats use the integer sequence, with
