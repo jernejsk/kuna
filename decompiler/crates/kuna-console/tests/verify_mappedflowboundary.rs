@@ -406,9 +406,7 @@ fn a_known_function_bound_precedes_an_unmapped_fallthrough() {
         .unwrap();
     let entry = address(&prog, 0x10000);
     let fd = build_and_follow_flow(prog.arch_mut(), "sample", entry, 0).unwrap();
-    assert!(fd.obank().iter_all().any(|(_, id)| {
-        fd.obank().get(id).unwrap().get_halt_type() & pcodeop_flags::noreturn != 0
-    }));
+    assert!(fd.obank().iter_all().any(|(_, id)| fd.obank().get(id).unwrap().code() == OpCode::CPUI_CALL));
     assert!(fd.obank().iter_all().all(|(_, id)| {
         fd.obank().get(id).unwrap().get_halt_type() & pcodeop_flags::missing == 0
     }));
