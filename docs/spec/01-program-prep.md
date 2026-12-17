@@ -10895,8 +10895,9 @@ Thumb code pointer stored in data, in a literal pool the Listing proves, or nami
 candidate. An entry is **attested** when a symbol, an entry oracle, a load-time
 oracle other than the pattern scan, a code-pointer scan, a call table or a direct call
 (from any candidate's decoded code) names it, and an attested entry is never dropped:
-a hand-written routine can fall into a second, separately called one. Three facts make
-an unattested candidate interior. (1) A live instruction that is not a call, a user
+a hand-written routine can fall into a second, separately called one. Four facts make
+an unattested candidate interior. (0) It lies inside the bytes of a live
+instruction (the gap walk accepting the second half of a `movw`). (1) A live instruction that is not a call, a user
 operation, padding or zero fill ends exactly at it and continues there, by falling
 through or as the skip of a predicated instruction (`it eq; bxeq lr`); an
 unconditional branch to the next address is a tail call and does not count. (2) The
@@ -10913,7 +10914,11 @@ undefined gap, and the planted entry splits it), that pointer target is emitted 
 entry in its place, unless live code runs into it too. Measured on the 63 stripped
 ARM decbench binaries against their unstripped twins (34,019 symbol starts), entries
 at no symbol fall from 1,616 to 708, no symbol start is dropped and the ten entries
-added are symbol starts. On the fixture `cortexm_falseentry_le32` the push after a
+added are symbol starts. A memory map runs the same test on its raw partition
+(`scan_partition`) with the prologue-pattern starts as the only unattested
+candidates; it knows no switch case, no code pointer and no disassembly text, and
+discovery runs again without the interior starts, in the rounds the data-pointer
+entries already take. On the fixture `cortexm_falseentry_le32` the push after a
 predicated return, the push after a `cbz` past the return and the push inside a
 pointer-only handler stop being functions, the handler's real start becomes one, and
 a pattern-only function after padding and a call that never returns stays one. A

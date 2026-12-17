@@ -3328,6 +3328,7 @@ impl ConsoleProgram {
         declared: &[u64],
         declared_thumb: &BTreeSet<u64>,
         pointed: &[(u64, Option<u32>)],
+        patterns: &[u64],
         memo: Option<&kuna_analysis::listing::kuna_rawdiscover::SweepMemo>,
     ) -> RawDiscovery {
         let exec = subtract_spans(
@@ -3342,16 +3343,7 @@ impl ConsoleProgram {
         );
         let mut seeds: Vec<u64> =
             self.pending_synthetic_entries.iter().map(|addr| addr.get_offset()).collect();
-        // A memory map's code regions get the prologue-pattern starts an object
-        // image's sections get (`funcstart_patterns`); a raw image keeps its seeds.
-        if self.arch().analysis_funcstart_patterns {
-            if let Some(view) = self.image_view() {
-                let patterns = kuna_analysis::listing::xrefs::discovery_seeds_in(&view, &[], true);
-                seeds.extend(patterns.into_iter().filter(|&vma| {
-                    exec.iter().any(|&(lo, hi)| (lo..hi).contains(&vma))
-                }));
-            }
-        }
+        seeds.extend(patterns.iter().copied().filter(|&vma| exec.iter().any(|&(lo, hi)| (lo..hi).contains(&vma))));
         assertion_roots.retain(|&vma| exec.iter().any(|&(lo, hi)| (lo..hi).contains(&vma)));
         let declared: Vec<u64> = declared.iter().copied()
             .filter(|&vma| exec.iter().any(|&(lo, hi)| (lo..hi).contains(&vma)))
@@ -3388,6 +3380,48 @@ impl ConsoleProgram {
             arch, translate, code_space, &exec, &seeds, &stated, assertion_roots, &declared,
             self.mz_evidence.as_ref(), memo,
         )
+    }
+
+    /// A memory map's code regions get the prologue-pattern starts an object
+    /// image's sections get (`funcstart_patterns`); a raw image keeps its seeds.
+    fn map_pattern_starts(&self) -> Vec<u64> {
+        if !self.arch().analysis_funcstart_patterns {
+            return Vec::new();
+        }
+        self.image_view()
+            .map(|view| kuna_analysis::listing::xrefs::discovery_seeds_in(&view, &[], true))
+            .unwrap_or_default()
+    }
+
+    /// (kuna `falseentry`) The prologue-pattern starts of `found` that the code
+    /// of the entry before them runs into or branches to locally: the middle of
+    /// a shrink-wrapped function (`cbnz r0,1f; bx lr; 1: push {..,lr}`). Every
+    /// start another source names (an entry, a declaration, a pointer, a call)
+    /// is attested.
+    fn interior_pattern_starts(
+        &self,
+        found: &RawDiscovery,
+        patterns: &[u64],
+        declared: &[u64],
+        pointed: &[(u64, Option<u32>)],
+    ) -> Vec<u64> {
+        let Some(listing) = found.listing.as_ref() else { return Vec::new() };
+        let mut speculative: BTreeSet<u64> = patterns.iter().copied().collect();
+        for addr in &self.pending_synthetic_entries {
+            speculative.remove(&addr.get_offset());
+        }
+        for vma in declared.iter().chain(pointed.iter().map(|(vma, _)| vma)).chain(self.pending_entry_isas.keys()) {
+            speculative.remove(vma);
+        }
+        if speculative.is_empty() {
+            return Vec::new();
+        }
+        let candidates: BTreeSet<u64> = found.entries.iter().copied().collect();
+        let wide = self.analysis_code_space.as_ref().is_some_and(|s| s.get_addr_size() > 4);
+        kuna_analysis::listing::kuna_falseentry::scan_partition(listing, wide, &candidates, |e| !speculative.contains(&e))
+            .interior
+            .into_keys()
+            .collect()
     }
 
     /// The loaded regions without execute permission, as `(vma, size)`.
@@ -3495,7 +3529,7 @@ impl ConsoleProgram {
         }
         let code_space = self.analysis_code_space.as_ref()
             .ok_or_else(|| KunaError::lowlevel("no pending raw code space"))?;
-        let found = self.raw_discovery(code_space, true, BTreeSet::new(), &[], &BTreeSet::new(), &[], None);
+        let found = self.raw_discovery(code_space, true, BTreeSet::new(), &[], &BTreeSet::new(), &[], &[], None);
         let listing = found.listing
             .ok_or_else(|| KunaError::lowlevel("no pending raw entries to discover"))?;
         Ok((listing, found.mode_paints))
@@ -3538,25 +3572,32 @@ impl ConsoleProgram {
         // context it decodes in, and a later round must read the input's modes,
         // so the rounds decode in discarded scopes and the last walk runs again,
         // unless it left the context as it found it. The rounds share one sweep.
+        //
+        // (kuna `falseentry`) A prologue-pattern start inside the function before
+        // it is dropped and discovery runs again, in the same rounds; without
+        // rounds only where the walk left the context clean.
         let rounds = self.data_pointer_regions();
+        let mut patterns = self.map_pattern_starts();
         let memo = kuna_analysis::listing::kuna_rawdiscover::SweepMemo::default();
-        let memo = rounds.then_some(&memo);
+        let memo = (rounds || !patterns.is_empty()).then_some(&memo);
         let mut found = {
             let _scope = if rounds { self.arch().translate().context_scope() } else { None };
-            self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed, memo)
+            self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed, &patterns, memo)
         };
-        if rounds {
+        if rounds || found.context_clean {
             for _ in 0..kuna_analysis::listing::kuna_closure::MAX_ROUNDS {
-                let fresh = self.data_pointer_entries(&code_space, &found);
-                if fresh.is_empty() {
+                let fresh = if rounds { self.data_pointer_entries(&code_space, &found) } else { Vec::new() };
+                let interior = self.interior_pattern_starts(&found, &patterns, declared, &pointed);
+                if fresh.is_empty() && interior.is_empty() {
                     break;
                 }
                 pointed.extend(fresh);
-                let _scope = self.arch().translate().context_scope();
-                found = self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed, memo);
+                patterns.retain(|vma| !interior.contains(vma));
+                let _scope = if rounds { self.arch().translate().context_scope() } else { None };
+                found = self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed, &patterns, memo);
             }
-            if !found.context_clean {
-                found = self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed, memo);
+            if rounds && !found.context_clean {
+                found = self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed, &patterns, memo);
             }
         }
         if let Some(path) = fid_db {
@@ -3564,7 +3605,7 @@ impl ConsoleProgram {
             // extents; FID then hashes the ordinary partition, as `fid query` does.
             let listing = match found.listing.take() {
                 Some(listing) => Some(listing),
-                None => self.raw_discovery(&code_space, true, BTreeSet::new(), declared, declared_thumb, &pointed, None).listing,
+                None => self.raw_discovery(&code_space, true, BTreeSet::new(), declared, declared_thumb, &pointed, &patterns, None).listing,
             };
             if let Some(listing) = listing {
                 let mut out = {
