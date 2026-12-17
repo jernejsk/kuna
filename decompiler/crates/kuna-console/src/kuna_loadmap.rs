@@ -18,6 +18,8 @@
 
 use std::sync::Arc;
 
+use crate::engine::ArmIsa;
+
 /// The regions of memory an image occupies and the entries and vector tables
 /// that seed function discovery.
 #[non_exhaustive]
@@ -76,6 +78,10 @@ pub struct LoadRegion {
     /// Every access to the region is a device access the decompiler keeps.
     /// Only a zero-filled region may be volatile.
     pub volatile: bool,
+    /// On 32-bit ARM, the decode mode of the region's code where nothing
+    /// else states one; `None` takes the load's ISA. Only an executable
+    /// region may state it.
+    pub isa: Option<ArmIsa>,
 }
 
 impl LoadRegion {
@@ -88,6 +94,7 @@ impl LoadRegion {
             write: false,
             execute: false,
             volatile: false,
+            isa: None,
         }
     }
 
@@ -101,6 +108,7 @@ impl LoadRegion {
             write: true,
             execute: false,
             volatile: false,
+            isa: None,
         }
     }
 
@@ -129,6 +137,14 @@ impl LoadRegion {
         self.volatile = volatile;
         self
     }
+
+    /// Set the 32-bit ARM decode mode of the region's code where nothing
+    /// else states one (an entry's mode, a `BLX` target's): the region's
+    /// default in place of the load's ISA.
+    pub fn isa(mut self, isa: ArmIsa) -> Self {
+        self.isa = Some(isa);
+        self
+    }
 }
 
 /// Where a [`LoadRegion`]'s bytes come from.
@@ -147,11 +163,16 @@ pub enum RegionBytes {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoadEntry {
-    /// The entry's address. On 32-bit ARM, bit 0 is ignored: the bootstrap's
-    /// ISA decides the decode mode.
+    /// The entry's address. On 32-bit ARM, bit 0 set makes it a Thumb entry
+    /// at the even address below.
     pub address: u64,
     /// The function's name; `None` takes Kuna's generated name.
     pub name: Option<String>,
+    /// On 32-bit ARM, the entry's decode mode, the strongest statement of a
+    /// mode there is: it beats a call's mode, the region's and the load's.
+    /// `None` takes bit 0 of `address` (set: Thumb), else what discovery and
+    /// the region decide. `Arm` with bit 0 set is refused.
+    pub isa: Option<ArmIsa>,
 }
 
 impl LoadEntry {
@@ -160,6 +181,7 @@ impl LoadEntry {
         Self {
             address,
             name: None,
+            isa: None,
         }
     }
 
@@ -167,6 +189,27 @@ impl LoadEntry {
     pub fn named(mut self, name: impl Into<String>) -> Self {
         self.name = Some(name.into());
         self
+    }
+
+    /// State the entry's 32-bit ARM decode mode.
+    pub fn isa(mut self, isa: ArmIsa) -> Self {
+        self.isa = Some(isa);
+        self
+    }
+
+    /// The mode the entry states on 32-bit ARM: [`Self::isa`], else Thumb for
+    /// an odd address; `Err` when the two contradict.
+    pub fn stated_isa(&self) -> Result<Option<ArmIsa>, String> {
+        let odd = self.address & 1 != 0;
+        match (self.isa, odd) {
+            (Some(ArmIsa::Arm), true) => Err(format!(
+                "entry 0x{:x} is a Thumb address (bit 0 set) but states arm",
+                self.address
+            )),
+            (Some(isa), _) => Ok(Some(isa)),
+            (None, true) => Ok(Some(ArmIsa::Thumb)),
+            (None, false) => Ok(None),
+        }
     }
 }
 
@@ -194,6 +237,20 @@ pub enum VectorTable {
         /// at or above `address`.
         slots: Option<u32>,
     },
+    /// A classic ARM exception table (ARMv4 to ARMv7-A/R): eight A32
+    /// instructions, each `B <handler>` or `LDR PC, [PC, #±imm]` with its
+    /// handler's address in a literal word. A literal with bit 0 set is a
+    /// Thumb handler; FIQ code in place in the last slot is an A32 handler at
+    /// the slot; any other slot (`B .`, a reserved word) seeds nothing. The slots decode as A32 whatever the load's mode, and
+    /// the handlers start in their own mode, with CMSIS-Core(A) style names
+    /// (`Reset_Handler`, `Undef_Handler`, `SVC_Handler`, `PAbt_Handler`,
+    /// `DAbt_Handler`, `IRQ_Handler`, `FIQ_Handler`) on a Cortex-M table's
+    /// terms. Slot 0 must reach a handler.
+    #[non_exhaustive]
+    Arm {
+        /// The table's address, in a byte-backed executable region and aligned to 4.
+        address: u64,
+    },
 }
 
 impl VectorTable {
@@ -216,18 +273,24 @@ impl VectorTable {
         }
     }
 
+    /// A classic ARM exception table at `address`.
+    pub fn arm(address: u64) -> Self {
+        Self::Arm { address }
+    }
+
     /// The table's address in target address units.
     pub fn address(&self) -> u64 {
         match *self {
-            Self::CortexM { address, .. } => address,
+            Self::CortexM { address, .. } | Self::Arm { address } => address,
         }
     }
 
     /// The caller-stated slot count, or `None` when the scan stops
-    /// automatically.
+    /// automatically (a classic ARM table always has eight).
     pub fn slots(&self) -> Option<u32> {
         match *self {
             Self::CortexM { slots, .. } => slots,
+            Self::Arm { .. } => Some(8),
         }
     }
 }

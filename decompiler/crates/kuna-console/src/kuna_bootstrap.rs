@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use kuna_base::error::KunaResult;
 use kuna_base::xml::Element;
-use crate::kuna_loadmap::LoadMap;
+use crate::kuna_loadmap::{LoadEntry, LoadMap};
 use kuna_decomp::kuna_loadoptions::{self, LoadOptions, LoadScope};
 
 use crate::engine::{
@@ -188,7 +188,17 @@ impl<'a, L: LanguageSource + ?Sized> Bootstrap<'a, L> {
     /// Load a headerless byte image mapped at `base`, its functions found from
     /// `entries`, as [`bootstrap_from_raw`](crate::engine::bootstrap_from_raw)
     /// does. Needs a target.
+    /// On 32-bit ARM an odd entry is a Thumb entry, as
+    /// [`LoadEntry::stated_isa`] reads it.
     pub fn raw(&self, path: &str, base: u64, entries: &[u64]) -> KunaResult<ConsoleProgram> {
+        let entries: Vec<LoadEntry> = entries.iter().map(|&address| LoadEntry::new(address)).collect();
+        self.raw_entries(path, base, &entries)
+    }
+
+    /// As [`Self::raw`], with entries that may state their 32-bit ARM mode
+    /// ([`LoadEntry::isa`]) or name nothing more than an address. A name is
+    /// not read.
+    pub fn raw_entries(&self, path: &str, base: u64, entries: &[LoadEntry]) -> KunaResult<ConsoleProgram> {
         let isa = self.resolved_isa()?;
         let _load = self.enter();
         bootstrap_raw_image(path, self.target, base, Some(entries), isa, self.languages, None)
@@ -208,7 +218,10 @@ impl<'a, L: LanguageSource + ?Sized> Bootstrap<'a, L> {
     /// and vector tables seed function discovery under their names. `label` is
     /// a display name for the loaded image and is never opened on disk. Needs
     /// a target, and an explicit ISA for a 32-bit ARM target unless `map`
-    /// declares Cortex-M vector tables (which imply Thumb mode). All regions
+    /// declares Cortex-M vector tables (which imply Thumb mode) or every
+    /// executable region states its own ([`LoadRegion::isa`](crate::kuna_loadmap::LoadRegion::isa)); the ISA is
+    /// then the mode of code nothing else places, below an entry's own mode
+    /// and a `BLX` target's. All regions
     /// share the default code space (unified-space targets); addresses in
     /// `map` are in target address units and scale to byte offsets on load.
     pub fn memory_map(&self, label: &str, map: &LoadMap) -> KunaResult<ConsoleProgram> {

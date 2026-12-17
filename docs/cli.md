@@ -1931,6 +1931,19 @@ switches the mode at its target only, and an A32 function's `bl` callee is
 A32, so A32 islands called from Thumb code (or the reverse) decode in their own
 mode.
 
+An ARM32 entry may state its own mode, which beats every other source:
+`--entry 0x4001` (odd) and `--entry 0x4000:thumb` start Thumb code,
+`--entry 0x4000:arm` A32 code, whatever `--isa` says; `0x4001:arm` is refused.
+`--entry` and `--addr` without a suffix keep `--isa` at an even address. An odd
+`--define-function`, `--boundaries` or `--assert function` start is Thumb in
+the same way, on any ARM32 input: the declared extent (or, without one, the code
+from the start up to the next place a mode is set) decodes as Thumb. The order,
+strongest first: a mode stated for an entry or declared start, which holds
+over the code that start reaches until flow switches it; the mode flow
+gives (a `bx`/`blx` target, a vector slot with bit 0, a vector table's A32
+slots, bit 0 of a constant a `bx`/`blx`/`ldr pc` through a register just
+loaded with it jumps to); a memory-map region's `isa=`; `--isa` or the map's `isa`.
+
 An x86 real-mode image (`x86:LE:16:Real Mode`) also needs its code segment, the
 CS that a linear address is CS*16 + IP in. A file that ends inside the first
 64 KiB runs with CS 0 (a `.COM` program at `--base 0x100`, a boot sector at
@@ -2029,9 +2042,10 @@ line, `#` starts a comment at the start of a line or after a blank:
 ```text
 target  <SLEIGH-language-id>                 # once; --target overrides it
 isa     arm|thumb                            # once, 32-bit ARM only; --isa overrides it
-region  <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile]
-entry   <addr>[=<name>]
+region  <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile] [isa=arm|thumb]
+entry   <addr>[=<name>] [arm|thumb]
 vectors cortex-m <addr> [slots=<n>]
+vectors arm <addr>
 ```
 
 ```bash
@@ -2067,18 +2081,38 @@ kuna decompile-all two.map --memory-map --addr 0x0
   sections get (`funcstart_patterns`). String literals in byte-backed regions
   get the `char[N]` data an object file's sections get (`strings`), so a
   pointer to one prints as the literal. Both options turn them off.
-- `entry` seeds discovery and may name the function. On 32-bit ARM the map
-  decodes in one mode, `isa arm` or `isa thumb`; an odd entry is a Thumb entry
-  and is refused in an `arm` map. `vectors cortex-m` declares a Cortex-M vector
+- `entry` seeds discovery and may name the function. On 32-bit ARM, `isa arm`
+  or `isa thumb` is the mode of code nothing else places, and an executable
+  region's `isa=` replaces it inside that region (a map whose executable
+  regions all state `isa=` needs no `isa`). An entry's own mode beats both: an
+  odd entry is Thumb, and `entry 0x8000 arm` or `entry 0x8000=boot thumb`
+  states it; a mode its address contradicts (`entry 0x8001 arm`) is refused.
+  Calls carry modes as on a raw image: a `blx` target switches, a `bl` keeps
+  the caller's. `vectors cortex-m` declares a Cortex-M vector
   table: its handlers seed discovery under their CMSIS names (`Reset_Handler`,
   ...), its words are never swept as code, and it implies `isa thumb`. `slots`
-  counts the stack pointer word (0x2 to 0x200).
+  counts the stack pointer word (0x2 to 0x200). `vectors arm` declares a
+  classic ARM exception table (ARMv4 to ARMv7-A/R): each of its eight slots
+  that holds `B <handler>` or `LDR PC, [PC, #imm]` seeds that handler as
+  `Reset_Handler`, `Undef_Handler`, `SVC_Handler`, `PAbt_Handler`,
+  `DAbt_Handler`, `IRQ_Handler` or `FIQ_Handler` (a handler two slots share
+  keeps a generated name, except reset). The handler starts in A32, or in Thumb
+  when the literal has bit 0 set. FIQ code in place (an unconditional
+  instruction other than a branch in the last slot) is an A32 `FIQ_Handler` at
+  the slot, decoded as A32 past the table. Any other slot (`B .`, a reserved
+  word) is left alone, slot 0 must reach a handler, the slots decode as A32 in any map,
+  and the literal words are never swept as code. Slots are read in the
+  target's instruction byte order and literals in its data order, so a BE8
+  (`ARM:LEBE`) image reads both correctly. The table implies `isa arm` when
+  nothing else gives a default, and may sit in an `isa thumb` map. A map holds
+  Cortex-M or ARM tables, not both.
 - `--target` and `--isa` override the file; `--entry` and `--addr` add numeric
-  entries (`--addr` also selects, as for `--raw-image`); `--functions` selects
+  entries (`--addr` also selects, as for `--raw-image`), and `--entry
+  ADDR:arm|thumb` states a mode as `entry` does; `--functions` selects
   by entry or CMSIS name. `--base`, `--raw-image`, `--slice`, `--summary`,
   `--reachable-from`, and `--jobs N` on `decompile-all` and
-  `decompile-project`, are refused; `--define-function`, `--assert` and
-  `--svd` apply as on any input. Omitted `--mode` sizes `auto` by the bytes the
+  `decompile-project`, are refused; `--define-function`, `--boundaries`,
+  `--assert` and `--svd` apply as on any input. Omitted `--mode` sizes `auto` by the bytes the
   map loads, not by the map file.
 - A mistake names its line, for example `fw.map:7: region 0x20000010 overlaps
   region 0x20000000 on line 4` or `fw.map:3: flash.bin has 0x28 bytes after

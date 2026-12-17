@@ -5,9 +5,10 @@
 //! ```text
 //! target  <SLEIGH-language-id>
 //! isa     arm|thumb
-//! region  <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile]
-//! entry   <addr>[=<name>]
+//! region  <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile] [isa=arm|thumb]
+//! entry   <addr>[=<name>] [arm|thumb]
 //! vectors cortex-m <addr> [slots=<n>]
+//! vectors arm <addr>
 //! ```
 //!
 //! Every number is hexadecimal with `0x`. Addresses are in target address
@@ -158,12 +159,13 @@ impl MapFile {
     }
 
     /// Apply the command line: `target` and `isa` override the file's, and
-    /// `entries` (in target address units) are added to its own.
+    /// `entries` (in target address units, with any mode they state) are
+    /// added to its own.
     pub fn resolve(
         &self,
         target: Option<&str>,
         isa: Option<ArmIsa>,
-        entries: &[u64],
+        entries: &[LoadEntry],
     ) -> Result<ResolvedMap, String> {
         let label = &self.label;
         let target = target
@@ -173,52 +175,86 @@ impl MapFile {
             .to_string();
         let arm32 = is_arm32_language(&target);
         let first_table = self.vector_lines.first().copied();
+        let table_line = |arm: bool| {
+            self.map
+                .vector_tables
+                .iter()
+                .zip(&self.vector_lines)
+                .find(|(table, _)| matches!(table, VectorTable::Arm { .. }) == arm)
+                .map(|(_, &line)| line)
+        };
+        let (first_cortexm, first_arm) = (table_line(false), table_line(true));
+        if let (Some(cortexm), Some(arm)) = (first_cortexm, first_arm) {
+            return Err(format!(
+                "{label}:{}: a map holds Cortex-M or ARM exception tables, not both",
+                cortexm.max(arm)
+            ));
+        }
         if !arm32 {
             if let (None, Some((_, line))) = (isa, self.isa) {
                 return Err(format!(
                     "{label}:{line}: isa applies only to a 32-bit ARM target, not {target}"
                 ));
             }
-            if let Some(line) = first_table {
+            let stated_region = self.map.regions.iter().zip(&self.region_lines).find(|(r, _)| r.isa.is_some());
+            if let Some((_, line)) = stated_region {
                 return Err(format!(
-                    "{label}:{line}: vectors cortex-m needs a 32-bit ARM target, not {target}"
+                    "{label}:{line}: isa= applies only to a 32-bit ARM target, not {target}"
+                ));
+            }
+            let stated_entry = self.map.entries.iter().zip(&self.entry_lines).find(|(e, _)| e.isa.is_some());
+            if let Some((_, line)) = stated_entry {
+                return Err(format!(
+                    "{label}:{line}: an entry mode applies only to a 32-bit ARM target, not {target}"
+                ));
+            }
+            if entries.iter().any(|entry| entry.isa.is_some()) {
+                return Err(format!(
+                    "{label}: an --entry mode applies only to a 32-bit ARM target, not {target}"
+                ));
+            }
+            if let Some(line) = first_table {
+                let kind = if first_arm == Some(line) { "arm" } else { "cortex-m" };
+                return Err(format!(
+                    "{label}:{line}: vectors {kind} needs a 32-bit ARM target, not {target}"
                 ));
             }
         }
-        // A Cortex-M table implies Thumb; stating it keeps a table-only map on
-        // the same discovery path as one that says `isa thumb`.
-        let isa = isa
-            .or(self.isa.map(|(isa, _)| isa))
-            .or(first_table.filter(|_| arm32).map(|_| ArmIsa::Thumb));
+        // A Cortex-M table implies Thumb and an ARM exception table A32 when
+        // nothing else gives the default; stating it keeps a table-only map on
+        // the same discovery path as one that says its `isa`.
+        let isa = isa.or(self.isa.map(|(isa, _)| isa)).or(match (arm32, first_arm) {
+            (false, _) => None,
+            (true, Some(_)) => Some(ArmIsa::Arm),
+            (true, None) => first_table.map(|_| ArmIsa::Thumb),
+        });
         if arm32 {
-            match isa {
-                None => {
+            let unstated = self
+                .map
+                .regions
+                .iter()
+                .zip(&self.region_lines)
+                .find(|(region, _)| region.execute && region.isa.is_none());
+            match (isa, unstated) {
+                (None, Some((_, line))) => {
                     return Err(format!(
-                        "{label}: a 32-bit ARM map needs 'isa arm' or 'isa thumb' (or --isa), or a 'vectors cortex-m' line"
+                        "{label}:{line}: a 32-bit ARM map needs 'isa arm' or 'isa thumb' (or --isa), a 'vectors cortex-m' line, or isa= on every executable region"
                     ))
                 }
-                Some(ArmIsa::Arm) => {
-                    if let Some(line) = first_table {
+                (Some(ArmIsa::Arm), _) => {
+                    if let Some(line) = first_cortexm {
                         return Err(format!(
                             "{label}:{line}: vectors cortex-m needs Thumb code, but this map decodes as arm"
                         ));
                     }
-                    let odd = |address: u64| address & 1 != 0;
-                    for (entry, line) in self.map.entries.iter().zip(&self.entry_lines) {
-                        if odd(entry.address) {
-                            return Err(format!(
-                                "{label}:{line}: entry 0x{:x} is a Thumb address (bit 0 set), but this map decodes as arm",
-                                entry.address
-                            ));
-                        }
-                    }
-                    if let Some(address) = entries.iter().copied().find(|&a| odd(a)) {
-                        return Err(format!(
-                            "{label}: --entry/--addr 0x{address:x} is a Thumb address (bit 0 set), but this map decodes as arm"
-                        ));
-                    }
                 }
-                Some(ArmIsa::Thumb) => {}
+                _ => {}
+            }
+            for (entry, line) in self.map.entries.iter().zip(&self.entry_lines) {
+                entry.stated_isa().map_err(|e| format!("{label}:{line}: {e}"))?;
+            }
+            for entry in entries {
+                entry.stated_isa().map_err(|e| format!("{label}: --entry: {e}"))?;
             }
         }
         if self.map.entries.is_empty() && self.map.vector_tables.is_empty() && entries.is_empty() {
@@ -227,7 +263,7 @@ impl MapFile {
             ));
         }
         let mut map = self.map.clone();
-        map.entries.extend(entries.iter().map(|&address| LoadEntry::new(address)));
+        map.entries.extend(entries.iter().cloned());
         Ok(ResolvedMap { target, isa, map, file: self.clone() })
     }
 
@@ -342,7 +378,7 @@ fn region(
         "rwx" => (true, true),
         _ => return Err(format!("{perms:?} is not a permission set (expected r--, rw-, r-x or rwx)")),
     };
-    let (mut file, mut offset, mut size, mut volatile) = (None, None, None, false);
+    let (mut file, mut offset, mut size, mut volatile, mut isa) = (None, None, None, false, None);
     for attribute in attributes {
         let (key, value) = match attribute.split_once('=') {
             Some((key, value)) => (key, Some(value)),
@@ -373,9 +409,14 @@ fn region(
                     return Err(twice());
                 }
             }
+            ("isa", Some(value)) => {
+                if isa.replace(mode(value)?).is_some() {
+                    return Err(twice());
+                }
+            }
             _ => {
                 return Err(format!(
-                    "unknown region attribute {attribute:?} (expected file=, offset=, size= or volatile)"
+                    "unknown region attribute {attribute:?} (expected file=, offset=, size=, volatile or isa=)"
                 ))
             }
         }
@@ -383,15 +424,22 @@ fn region(
     if size == Some(0) {
         return Err("size=0x0 leaves the region empty".into());
     }
+    if isa.is_some() && !execute {
+        return Err("isa= needs an executable region (r-x or rwx)".into());
+    }
+    let with_isa = |region: LoadRegion| match isa {
+        Some(isa) => region.isa(isa),
+        None => region,
+    };
     let Some(path) = file else {
         if offset.is_some() {
             return Err("offset= needs file= (a zero-filled region has no file to take bytes from)".into());
         }
         let size = size.ok_or("a region without file= is zero-filled and needs size=")?;
-        return Ok(LoadRegion::zero_filled(address, size)
+        return Ok(with_isa(LoadRegion::zero_filled(address, size)
             .writable(write)
             .executable(execute)
-            .volatile(volatile));
+            .volatile(volatile)));
     };
     if volatile {
         return Err("volatile needs a region without file= (device memory has no file bytes)".into());
@@ -430,30 +478,53 @@ fn region(
     } else {
         data[offset as usize..(offset + size) as usize].into()
     };
-    Ok(LoadRegion::bytes(address, bytes).writable(write).executable(execute))
+    Ok(with_isa(LoadRegion::bytes(address, bytes).writable(write).executable(execute)))
 }
 
 fn entry(operands: &[String]) -> Result<LoadEntry, String> {
-    let [operand] = operands else {
-        return Err("entry takes one address: entry <addr>[=<name>]".into());
+    let (operand, stated) = match operands {
+        [operand] => (operand, None),
+        [operand, isa] => (operand, Some(mode(isa)?)),
+        _ => return Err("entry takes one address and an optional mode: entry <addr>[=<name>] [arm|thumb]".into()),
     };
-    match operand.split_once('=') {
+    let entry = match operand.split_once('=') {
         Some((address, name)) => {
             if name.trim().is_empty() {
                 return Err(format!("entry {address}= needs a name after ="));
             }
-            Ok(LoadEntry::new(number(address)?).named(name))
+            LoadEntry::new(number(address)?).named(name)
         }
-        None => Ok(LoadEntry::new(number(operand)?)),
+        None => LoadEntry::new(number(operand)?),
+    };
+    let entry = match stated {
+        Some(isa) => entry.isa(isa),
+        None => entry,
+    };
+    entry.stated_isa()?;
+    Ok(entry)
+}
+
+fn mode(token: &str) -> Result<ArmIsa, String> {
+    match token {
+        "arm" => Ok(ArmIsa::Arm),
+        "thumb" => Ok(ArmIsa::Thumb),
+        _ => Err(format!("{token:?} is not an ISA (expected arm or thumb)")),
     }
 }
 
 fn vectors(operands: &[String]) -> Result<VectorTable, String> {
     let [kind, address, rest @ ..] = operands else {
-        return Err("vectors needs a kind and an address: vectors cortex-m <addr> [slots=<n>]".into());
+        return Err("vectors needs a kind and an address: vectors cortex-m <addr> [slots=<n>] or vectors arm <addr>".into());
     };
+    if kind == "arm" {
+        let address = number(address)?;
+        return match rest {
+            [] => Ok(VectorTable::arm(address)),
+            _ => Err("vectors arm takes only an address".into()),
+        };
+    }
     if kind != "cortex-m" {
-        return Err(format!("unknown vector table kind {kind:?} (expected cortex-m)"));
+        return Err(format!("unknown vector table kind {kind:?} (expected cortex-m or arm)"));
     }
     let address = number(address)?;
     match rest {
@@ -493,8 +564,12 @@ mod tests {
         })
     }
 
-    fn resolve(text: &str, entries: &[u64]) -> Result<ResolvedMap, String> {
-        parse(text)?.resolve(None, None, entries)
+    fn entries(addresses: &[u64]) -> Vec<LoadEntry> {
+        addresses.iter().map(|&address| LoadEntry::new(address)).collect()
+    }
+
+    fn resolve(text: &str, addresses: &[u64]) -> Result<ResolvedMap, String> {
+        parse(text)?.resolve(None, None, &entries(addresses))
     }
 
     fn error(text: &str) -> String {
@@ -557,12 +632,12 @@ mod tests {
     fn the_command_line_overrides_the_file() {
         let text = format!("{HEAD}region 0x0 r-x file=flash.bin\nentry 0x0\n");
         let file = parse(&text).unwrap();
-        let map = file.resolve(Some("ARM:LE:32:v7:default"), Some(ArmIsa::Arm), &[0x10]).unwrap();
+        let map = file.resolve(Some("ARM:LE:32:v7:default"), Some(ArmIsa::Arm), &entries(&[0x10])).unwrap();
         assert_eq!((map.target.as_str(), map.isa), ("ARM:LE:32:v7:default", Some(ArmIsa::Arm)));
         assert_eq!(map.map.entries.len(), 2);
         let no_entries = parse("target x86:LE:32:default\nregion 0x0 r-x file=flash.bin\n").unwrap();
         assert!(no_entries.resolve(None, None, &[]).is_err());
-        assert!(no_entries.resolve(None, None, &[0x4]).is_ok(), "--entry is enough to start from");
+        assert!(no_entries.resolve(None, None, &entries(&[0x4])).is_ok(), "--entry is enough to start from");
     }
 
     #[test]
@@ -584,9 +659,17 @@ mod tests {
             (format!("isa thumb\n{code}entry 0x0"),
              "fw.map: no target; add 'target <SLEIGH-language-id>' or pass --target"),
             (format!("target ARM:LE:32:v5t:default\n{code}entry 0x0"),
-             "fw.map: a 32-bit ARM map needs 'isa arm' or 'isa thumb' (or --isa), or a 'vectors cortex-m' line"),
-            (format!("target ARM:LE:32:v5t:default\nisa arm\n{code}entry 0x0\nentry 0x21"),
-             "fw.map:5: entry 0x21 is a Thumb address (bit 0 set), but this map decodes as arm"),
+             "fw.map:2: a 32-bit ARM map needs 'isa arm' or 'isa thumb' (or --isa), a 'vectors cortex-m' line, or isa= on every executable region"),
+            (format!("target ARM:LE:32:v5t:default\nisa arm\n{code}entry 0x0\nentry 0x21 arm"),
+             "fw.map:5: entry 0x21 is a Thumb address (bit 0 set) but states arm"),
+            (format!("target ARM:LE:32:v5t:default\nisa arm\n{code}entry 0x0 big"),
+             "fw.map:4: \"big\" is not an ISA (expected arm or thumb)"),
+            (format!("{HEAD}{code}region 0x100 rw- size=0x4 isa=arm\nentry 0x0"),
+             "fw.map:4: isa= needs an executable region (r-x or rwx)"),
+            (format!("target x86:LE:32:default\nregion 0x0 r-x file=flash.bin isa=arm\nentry 0x0"),
+             "fw.map:2: isa= applies only to a 32-bit ARM target, not x86:LE:32:default"),
+            (format!("target x86:LE:32:default\n{code}entry 0x0 thumb"),
+             "fw.map:3: an entry mode applies only to a 32-bit ARM target, not x86:LE:32:default"),
             (format!("{HEAD}region 0x0 r-x file=flash.bin size=1000\nentry 0x0"),
              "fw.map:3: \"1000\" needs a 0x prefix (every number in a memory map is hexadecimal)"),
             (format!("{HEAD}{code}region 0x100 rw- file=ram.bin volatile\nentry 0x0"),
@@ -604,11 +687,17 @@ mod tests {
             (format!("{HEAD}{code}region 0x100 r-w size=0x4\nentry 0x0"),
              "fw.map:4: \"r-w\" is not a permission set (expected r--, rw-, r-x or rwx)"),
             (format!("{HEAD}{code}region 0x100 rw- size=0x4 name=ram\nentry 0x0"),
-             "fw.map:4: unknown region attribute \"name=ram\" (expected file=, offset=, size= or volatile)"),
+             "fw.map:4: unknown region attribute \"name=ram\" (expected file=, offset=, size=, volatile or isa=)"),
             (format!("{HEAD}{code}entry 0x0=\n"), "fw.map:4: entry 0x0= needs a name after ="),
-            (format!("{HEAD}{code}entry 0x0 0x2\n"), "fw.map:4: entry takes one address: entry <addr>[=<name>]"),
+            (format!("{HEAD}{code}entry 0x0 arm 0x2\n"),
+             "fw.map:4: entry takes one address and an optional mode: entry <addr>[=<name>] [arm|thumb]"),
             (format!("{HEAD}{code}isa=thumb\n"), "fw.map:4: unknown directive \"isa=thumb\" (expected target, isa, region, entry or vectors)"),
-            (format!("{HEAD}{code}vectors arm 0x0\n"), "fw.map:4: unknown vector table kind \"arm\" (expected cortex-m)"),
+            (format!("{HEAD}{code}vectors mips 0x0\n"), "fw.map:4: unknown vector table kind \"mips\" (expected cortex-m or arm)"),
+            (format!("{HEAD}{code}vectors arm 0x0 slots=0x8\n"), "fw.map:4: vectors arm takes only an address"),
+            (format!("target ARM:LE:32:v5t:default\n{code}vectors cortex-m 0x0\nvectors arm 0x20\n"),
+             "fw.map:4: a map holds Cortex-M or ARM exception tables, not both"),
+            (format!("target x86:LE:32:default\n{code}vectors arm 0x0"),
+             "fw.map:3: vectors arm needs a 32-bit ARM target, not x86:LE:32:default"),
             (format!("{HEAD}{code}vectors cortex-m 0x0 slots=0x201\n"),
              "fw.map:4: slots=0x201 is out of range (0x2 to 0x200, counting the stack pointer)"),
             (format!("target ARM:LE:32:Cortex:default\nisa arm\n{code}vectors cortex-m 0x0\n"),
@@ -627,11 +716,31 @@ mod tests {
             assert_eq!(error(text), *expected, "{text}");
         }
         let arm = parse(&format!("target ARM:LE:32:v5t:default\nisa arm\n{code}entry 0x0")).unwrap();
+        assert!(arm.resolve(None, None, &entries(&[0x11])).is_ok(), "an odd entry is Thumb in an arm map");
         assert_eq!(
-            arm.resolve(None, None, &[0x11]).unwrap_err(),
-            "fw.map: --entry/--addr 0x11 is a Thumb address (bit 0 set), but this map decodes as arm"
+            arm.resolve(None, None, &[LoadEntry::new(0x11).isa(ArmIsa::Arm)]).unwrap_err(),
+            "fw.map: --entry: entry 0x11 is a Thumb address (bit 0 set) but states arm"
         );
-        assert!(arm.resolve(None, Some(ArmIsa::Thumb), &[0x11]).is_ok(), "--isa thumb overrides isa arm");
+        let regions = parse(
+            "target ARM:LE:32:v5t:default\nregion 0x0 r-x file=flash.bin isa=arm\nregion 0x100 r-x file=ram.bin isa=thumb\nentry 0x0",
+        )
+        .unwrap()
+        .resolve(None, None, &[])
+        .unwrap();
+        assert_eq!(regions.isa, None, "isa= on every executable region is enough");
+        let arm_table = |head: &str| parse(&format!("{head}{code}vectors arm 0x0")).unwrap().resolve(None, None, &[]).unwrap().isa;
+        assert_eq!(arm_table("target ARM:LE:32:v7:default\n"), Some(ArmIsa::Arm), "the table implies arm");
+        assert_eq!(arm_table(HEAD), Some(ArmIsa::Thumb), "a thumb map may hold an ARM exception table");
+        assert_eq!(
+            regions.map.regions.iter().map(|r| r.isa).collect::<Vec<_>>(),
+            [Some(ArmIsa::Arm), Some(ArmIsa::Thumb)]
+        );
+        let stated = parse(&format!("target ARM:LE:32:v5t:default\nisa thumb\n{code}entry 0x0=boot arm\nentry 0x9 thumb"))
+            .unwrap();
+        assert_eq!(
+            stated.map.entries.iter().map(|e| (e.address, e.isa)).collect::<Vec<_>>(),
+            [(0x0, Some(ArmIsa::Arm)), (0x9, Some(ArmIsa::Thumb))]
+        );
     }
 
     #[test]
