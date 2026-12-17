@@ -2542,7 +2542,8 @@ mod tests {
         // and kuna-dataptr / a function only a data pointer names is listed off ARM (ptrentry)
         // and kuna-8051-retaddr-push / an 8051 call's pushed return address is a dead local (positive stack growth)
         // and kuna-8051-keil-regs / the Keil compiler model on the 8051 language passes and returns in R7, R6:R7
-        assert_eq!(count, 1172, "corpus file count drifted");
+        // and kuna-unmapped-tailcall / a direct jump to code the image does not hold is a tail call
+        assert_eq!(count, 1173, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors

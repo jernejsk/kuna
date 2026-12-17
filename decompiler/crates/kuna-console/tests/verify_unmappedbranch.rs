@@ -11,8 +11,9 @@
 //! `load_fill` raised, and the raise unwound the whole flow follow — so
 //! selecting the function produced no body at all and `kuna decompile` reported
 //! the entry as an external symbol in another module. Now the edge is refused
-//! the way a target outside a declared extent already was: a halt stub, a
-//! `flows into unmapped memory` warning, and the rest of the body.
+//! the way a target outside a declared extent already was, and the rest of
+//! the body decodes. A direct jump to code the image does not hold is a tail
+//! call to that address.
 
 use std::path::PathBuf;
 
@@ -73,22 +74,20 @@ fn a_function_that_branches_into_unmapped_memory_still_decompiles() {
     );
 }
 
-/// The edge is not silently dropped: the body says where flow left the image.
+/// The edge is not silently dropped: the jump out of the image is a tail call
+/// to its target.
 #[test]
-fn the_lost_edge_is_reported_at_its_branch_site() {
+fn the_jump_out_of_the_image_is_a_tail_call() {
     let mut prog = boot();
 
     let target = entry_at(&prog, ENTRY);
     let out = decompile_targets(&mut prog, vec![target], true, false, false);
     let code = out[0].code.as_deref().unwrap_or("");
     assert!(
-        code.contains("Function flows into unmapped memory"),
-        "the function header must name the condition, got: {code:?}"
+        code.contains("sub_0()"),
+        "the jump at {BRANCH_SITE:#x} must call its target, got: {code:?}"
     );
-    assert!(
-        code.contains(&format!("{BRANCH_SITE:08x}")),
-        "the per-site warning must name the branch at {BRANCH_SITE:#x}, got: {code:?}"
-    );
+    assert!(!code.contains("halt_missing"), "no missing-path halt, got: {code:?}");
 }
 
 /// The premise of the whole fix: the entry's own bytes ARE in the image, so

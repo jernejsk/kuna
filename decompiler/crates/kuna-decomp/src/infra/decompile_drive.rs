@@ -727,7 +727,12 @@ impl FlowEnvironment for ArchFlowEnv {
             // Fast-path the default-off gate without touching the IR.
             return false;
         }
-        let dest_is_known_function = self.query_call(dest).is_some();
+        // (kuna) A direct jump to code the image does not hold leaves the function.
+        // Not on 32-bit ARM, where it more often means a wrong A32/Thumb decode.
+        let dest_is_known_function = self.query_call(dest).is_some()
+            || (fd.obank().get(op).is_some_and(|o| o.code() == OpCode::CPUI_BRANCH)
+                && self.arm_decode_mode(dest).is_none()
+                && !self.flow_target_mapped(dest));
         let dest_is_self = dest == fd.get_address();
         crate::kuna_tailcalljump::kuna_is_tail_call_branch(
             fd,
