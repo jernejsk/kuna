@@ -9927,12 +9927,17 @@ functions to build its prologue fingerprint histogram, which is a corpus a raw
 image does not have until this pass has already produced one.
 
 On raw 32-bit ARM, `--isa arm|thumb` supplies the initial mode, not a
-restriction on the modes direct calls can reach. The established stateful
-sweep and its descent run in private context. This preserves their entry
-candidates even when the input mode is wrong, but their mode and Thumb IT
-writes never become program context. When either traversal wrote context, a
-separate descent starts from the explicit seeds, without using the sweep's
-decodes. An ordinary `BL` carries the caller's mode, as do branches and
+restriction on the modes direct calls can reach. The call sweep and its
+candidate descent run in private context with `TMode` held, as the proof
+descent below does: a `BLX` sets the mode at its target only, never on the
+bytes above it, so the rest of a Thumb caller is still swept as Thumb and its
+later calls are found (Ghidra's `ArmAnalyzer` sets `TMode` at the target
+address alone). Each candidate root starts in the one mode the sweep's direct
+calls gave it, or in the input mode, and each edge carries its mode as in the
+proof descent, so an A32 function's `BL` callee is A32 even where no seed
+reaches the caller. Thumb IT writes stay private too. When either traversal
+wrote context, a separate descent starts from the explicit seeds, without
+using the sweep's decodes. An ordinary `BL` carries the caller's mode, as do branches and
 fall-through; a direct `BLX` takes the mode it commits at its callee alone. A
 seed visited in the input mode can still be visited in the opposite mode
 through a call, regardless of address or seed order. A32 proof decodes start
@@ -9968,12 +9973,13 @@ declared-root extents described above are read from a `PARTITION_ONLY`
 Listing over the final entries, decoded in a discarded context scope with
 these paints applied and TMode held. They therefore see the modes the
 decompiler uses rather than the sweep's speculative commits. The one
-exception is an entry that the seeds do not reach and no opposite-mode span
-covers, where the candidate walk decoded a direct `BLX` to it and every such
-call agrees on the mode. That entry is measured in the mode those calls
-commit, up to the next entry, as when one of its callers is decompiled before
-it. The decompiler's own context is not changed. FID naming and `fid query`
-hash the bodies of this partition with only the opposite-mode spans applied,
+exception is an entry that no call from the seeds reaches (being a seed
+itself is no evidence of a mode) and no opposite-mode span covers, where every direct call the candidate walk decoded to it gives the
+same opposite mode (a `BLX`, or a `BL` from code decoded in that mode). That
+mode is set at the entry and runs up to the next entry stop, for this
+partition and for the decompiler alike, so the function decodes the same
+whether or not one of its callers is decompiled first. FID naming and `fid query`
+hash the bodies of this partition with the same mode paints applied,
 in a discarded scope, so a Thumb body called from A32 code is hashed as the
 Thumb code the decompiler decodes.
 
