@@ -1972,3 +1972,7 @@ after its loop.
 8051 language: an R7 argument and R7 result, an R6:R7 result and a second
 argument in R5, an R7 result beside a scratch R5, and an ACC result from a
 compiler common-code helper. The default 8051 model returns in ACC.
+
+`kuna-8051-keil-byte-result.xml` checks that a one-byte call result is found
+when the call has an earlier one-byte output trial: the caller reads R5 before
+the call, the callee writes R5 and returns in R7.

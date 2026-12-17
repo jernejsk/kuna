@@ -1494,8 +1494,10 @@ impl ParamActive {
             if addr.overlap(0, t.get_address(), t.get_size()) >= 0 {
                 return i as i32;
             }
+            // (kuna) C++ returns -1 here, so a 1-byte lookup only ever probes
+            // the first trial (fspec.cc:1987).
             if sz <= 1 {
-                return -1;
+                continue;
             }
             let endaddr = addr + ((sz - 1) as i64);
             if endaddr.overlap(0, t.get_address(), t.get_size()) >= 0 {
