@@ -272,8 +272,8 @@ pub(crate) fn parse_jobs(value: &str) -> Result<(usize, bool), String> {
         let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
         return Ok((cores.clamp(1, MAX_AUTO_JOBS), true));
     }
-    match v.parse::<usize>() {
-        Ok(n) if n >= 1 => Ok((n, false)),
+    match crate::args::parse_count(v).map(|n| n as usize) {
+        Some(n) if n >= 1 => Ok((n, false)),
         _ => Err(format!("invalid --jobs value {value:?} (expected a positive integer or `auto`)")),
     }
 }

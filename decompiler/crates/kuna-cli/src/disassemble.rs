@@ -1345,8 +1345,8 @@ fn parse_view(value: &str) -> Result<ViewRequest, String> {
 }
 
 fn parse_positive(value: &str, flag: &str) -> Result<u64, String> {
-    match value.parse::<u64>() {
-        Ok(n) if n > 0 => Ok(n),
+    match crate::args::parse_count(value) {
+        Some(n) if n > 0 => Ok(n),
         _ => Err(format!("{flag} takes a positive integer, got {value:?}")),
     }
 }
@@ -1562,6 +1562,10 @@ mod tests {
             parse_args(&["a.out".into(), "main".into(), "--count".into(), "0".into()]).is_err(),
             "--count 0 lists nothing and is a usage error"
         );
+        let hex: Vec<String> =
+            ["a.out", "main", "--count", "0x10", "--bytes", "0x40"].iter().map(|s| s.to_string()).collect();
+        let args = parse_args(&hex).expect("hexadecimal counts");
+        assert_eq!((args.count, args.bytes), (Some(16), Some(0x40)));
     }
 
     #[test]

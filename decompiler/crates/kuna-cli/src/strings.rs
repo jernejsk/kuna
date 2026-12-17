@@ -463,7 +463,7 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<StringsArgs, String> {
             "--min-length" => {
                 let v = take(argv, &mut i, "--min-length")?;
                 let n: usize =
-                    v.parse().map_err(|_| format!("--min-length wants a number, not {v:?}"))?;
+                    crate::args::parse_count(&v).map(|n| n as usize).ok_or_else(|| format!("--min-length wants a number, not {v:?}"))?;
                 if n == 0 {
                     return Err("--min-length must be at least 1".into());
                 }

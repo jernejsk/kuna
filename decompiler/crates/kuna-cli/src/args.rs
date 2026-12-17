@@ -1,5 +1,14 @@
 //! Shared argument consumption for the CLI's command-specific parsers.
 
+/// A count or size on the command line: decimal, or hexadecimal with `0x`.
+pub(crate) fn parse_count(value: &str) -> Option<u64> {
+    let v = value.trim();
+    match v.strip_prefix("0x").or_else(|| v.strip_prefix("0X")) {
+        Some(hex) => u64::from_str_radix(hex, 16).ok(),
+        None => v.parse().ok(),
+    }
+}
+
 pub(crate) fn take_value(argv: &[String], i: &mut usize, flag: &str) -> Result<String, String> {
     let value = argv
         .get(*i + 1)
@@ -91,6 +100,16 @@ pub(crate) fn take_option(argv: &[String], i: &mut usize) -> Result<(String, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counts_read_decimal_and_hexadecimal() {
+        assert_eq!(parse_count("64"), Some(64));
+        assert_eq!(parse_count("0x40"), Some(64));
+        assert_eq!(parse_count(" 0X10 "), Some(16));
+        assert_eq!(parse_count("0x"), None);
+        assert_eq!(parse_count("-1"), None);
+        assert_eq!(parse_count("40h"), None);
+    }
 
     /// A `kernelcache` value is refused before it can reach a console script,
     /// which would read only its first word.
