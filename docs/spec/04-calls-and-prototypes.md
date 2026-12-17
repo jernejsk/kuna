@@ -734,6 +734,14 @@ value fails the decode (`kuna_stackparamalign.rs (decode)`).
 stack at the start of its eight-byte slot in both byte orders, and an `int`
 after it at SP+12 on big-endian.
 
+The kuna `<pentry inplace="true">` attribute on an output entry keeps the
+entry as a call's result but holds a function's own return value there only
+when, at every live RETURN, the value is computed from the entry's incoming
+value (`kuna_inplaceret.rs (drop_fresh)`). `false` is the default; any other
+value fails the decode. `keil-8051.cspec` sets it on DPTR, where Keil's
+pointer helpers return `DPTR + offset` and which nearly every other function
+leaves holding the last address it used.
+
 Generic R6 O32 and O64 pass structure and union results through a pointer
 in `a0`, including results smaller than one register. The pointer consumes
 the leading integer slot. Following floats use the integer sequence, with

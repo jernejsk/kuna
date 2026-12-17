@@ -1972,3 +1972,8 @@ after its loop.
 8051 language: an R7 argument and R7 result, an R6:R7 result and a second
 argument in R5, an R7 result beside a scratch R5, and an ACC result from a
 compiler common-code helper. The default 8051 model returns in ACC.
+
+`kuna-8051-keil-dptr-result.xml` checks the Keil model's `inplace` DPTR
+output: a pointer helper returns the DPTR it was given, updated, and its
+caller reads it, while a function that only leaves DPTR pointing somewhere
+returns nothing there.
