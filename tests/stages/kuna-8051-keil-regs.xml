@@ -1,0 +1,70 @@
+<decompilertest>
+<binaryimage arch="8051:BE:16:default:keil">
+<!--
+    The Keil compiler choice on the plain 8051 language passes arguments in
+    R7, R5, R3 (R6:R7, R4:R5, R2:R3 for 16 bits) and returns in R7, R6:R7 or
+    R4..R7, then in ACC for the compiler's common-code helpers. The default
+    8051 model returns in ACC.
+
+      0x0000 MOV   R7,#0x12
+      0x0002 LCALL 0x0008
+      0x0005 MOV   P1,R7
+      0x0007 RET
+      0x0008 MOV   A,R7         func1: return a0 + 1
+      0x0009 ADD   A,#0x1
+      0x000b MOV   R7,A
+      0x000c RET
+      0x000d MOV   R6,#0x12     func2: return 0x1234
+      0x000f MOV   R7,#0x34
+      0x0011 RET
+      0x0012 MOV   A,R7         func3: return a0 + a1
+      0x0013 ADD   A,R5
+      0x0014 MOV   R7,A
+      0x0015 RET
+      0x0016 MOV   R5,#0x1      func4: return 3 (R5 is scratch)
+      0x0018 MOV   R7,#0x3
+      0x001a RET
+      0x001b LCALL 0x0021       func5: wait while func6() != 0
+      0x001e JNZ   0x001b
+      0x0020 RET
+      0x0021 MOV   R0,#0xa0     func6: result in ACC only
+      0x0023 MOVX  A,@R0
+      0x0024 ANL   A,#0x3
+      0x0026 RET
+-->
+<bytechunk space="CODE" offset="0x0">
+7F121200088F9022EF2401FF227E127F3422EF2DFF227D017F0322
+12002170FB2278A0E2540322
+</bytechunk>
+<symbol space="CODE" offset="0x0" name="func0"/>
+<symbol space="CODE" offset="0x8" name="func1"/>
+<symbol space="CODE" offset="0xd" name="func2"/>
+<symbol space="CODE" offset="0x12" name="func3"/>
+<symbol space="CODE" offset="0x16" name="func4"/>
+<symbol space="CODE" offset="0x1b" name="func5"/>
+<symbol space="CODE" offset="0x21" name="func6"/>
+</binaryimage>
+<script>
+  <com>lo fu func0</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>lo fu func2</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>lo fu func3</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>lo fu func4</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>lo fu func5</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>quit</com>
+</script>
+<stringmatch name="Keil 8051 #1: R7 argument and R7 result" min="1" max="1">P1 = func1\(0x12\);</stringmatch>
+<stringmatch name="Keil 8051 #2: R6:R7 result" min="1" max="1">return 0x1234;</stringmatch>
+<stringmatch name="Keil 8051 #3: second argument in R5" min="1" max="1">return \w+ \+ \w+;</stringmatch>
+<stringmatch name="Keil 8051 #4: R7 result beside a scratch R5" min="1" max="1">return 3;</stringmatch>
+<stringmatch name="Keil 8051 #5: ACC result of a common-code helper" min="1" max="1">while \(func6\(\)</stringmatch>
+</decompilertest>
