@@ -567,3 +567,22 @@ fn a_register_jump_to_a_constant_reaches_code_in_the_mode_the_constant_states() 
     check(&doc, &[0x10000, 0x10028, 0x10034, 0x10040, 0x10050, 0x10054]);
     assert!(rows(&doc)[0].1.contains("sub_10034"), "{doc}");
 }
+
+/// `--entry` on a raw image declares a function there for the commands that
+/// read one, as it does for `functions`.
+#[test]
+fn raw_image_commands_take_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    // 8051: LCALL 0x1006; RET; then the callee MOV R7,#5; RET at 0x1006.
+    let raw = dir.path().join("code.bin");
+    std::fs::write(&raw, [0x12, 0x10, 0x06, 0x22, 0x00, 0x00, 0x7f, 0x05, 0x22]).unwrap();
+    let raw = raw.to_str().unwrap();
+    let load = ["--raw-image", "--target", "8051:BE:16:default", "--base", "0x1000", "--entry", "0x1006"];
+    for command in ["disassemble", "read", "raw-pcode"] {
+        let out = ok(&[&[command, raw, "0x1006", "--addr"][..], &load].concat());
+        assert!(!out.is_empty(), "{command}");
+    }
+    let (_stdout, stderr, status) = kuna(&["xrefs", raw, "--to", "0x1006", "--entry", "0x1006"]);
+    assert_ne!(status, 0);
+    assert!(stderr.contains("--entry requires --memory-map"), "{stderr}");
+}

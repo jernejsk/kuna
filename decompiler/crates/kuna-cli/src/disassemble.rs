@@ -1313,7 +1313,8 @@ pub(crate) fn parse_args_for(argv: &[String], command: &str) -> Result<DisArgs, 
     if map.memory_map && slice.is_some() {
         return Err("--slice does not apply to --memory-map input".into());
     }
-    let memory_map = map.resolve(&binary, target.as_deref(), isa)?;
+    let memory_map = map.resolve(&binary, target.as_deref(), isa, raw_image)?;
+    func_decls.extend(map.raw_entries());
     Ok(DisArgs {
         binary,
         spec,

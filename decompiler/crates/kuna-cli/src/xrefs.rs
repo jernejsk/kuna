@@ -1516,7 +1516,7 @@ fn parse_args(argv: &[String]) -> Result<XrefArgs, String> {
     if map.memory_map && slice.is_some() {
         return Err("--slice does not apply to --memory-map input".into());
     }
-    let memory_map = map.resolve(&binary, target.as_deref(), isa)?;
+    let memory_map = map.resolve(&binary, target.as_deref(), isa, false)?;
     let all = !pointer_kind && !java_kind && kinds.is_empty();
     let pointers = pointer_kind || all;
     let instructions = !kinds.is_empty() || all;
