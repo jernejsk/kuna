@@ -336,7 +336,9 @@ pub fn record(arch: &mut Architecture, entry: &Address, data: &Funcdata) {
         if let Some(used) = used {
             file_use(arch, callee, used);
         }
-        let Some(storage) = read else { continue };
+        let Some(storage) = read.and_then(|(a, z)| crate::p4_calls::kuna_callsiteout::own_claim(data, fc.proto(), a, z)) else {
+            continue;
+        };
         if let Some(stub) = fc.plt_stub().and_then(key) {
             file_claim(arch, own, stub, storage.clone());
         }

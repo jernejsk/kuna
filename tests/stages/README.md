@@ -1980,3 +1980,10 @@ the call, the callee writes R5 and returns in R7.
 output: a pointer helper returns the DPTR it was given, updated, and its
 caller reads it, while a function that only leaves DPTR pointing somewhere
 returns nothing there.
+`kuna-8051-keil-two-results.xml` checks the Keil model's `callsite` outputs:
+a caller that reads R7 and ACC after a call takes both from the call, and one
+that branches on the carry after a call takes PSW from it into a variable
+commented `// psw`, while the helper's
+own prototype keeps its one R7 result. A helper that leaves ACC and the carry
+keeps its ACC result. A function whose flag updates read PSW still
+forwards R4-R7 to its tail call.

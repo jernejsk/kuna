@@ -570,6 +570,7 @@ fn stated_registers(data: &Funcdata, proto: &crate::fspec::FuncProto, entry: &Ad
 fn return_only(proto: &crate::fspec::FuncProto, addr: &Address, size: int4) -> bool {
     is_register(addr)
         && proto.characterize_as_output(addr, size) != crate::fspec::Containment::NoContainment
+        && crate::p4_calls::kuna_callsiteout::own_output(proto, addr, size)
         && !proto.possible_input_param(addr, size)
 }
 
