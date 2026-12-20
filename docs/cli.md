@@ -1897,7 +1897,9 @@ object-file view and refuse it with a capability error, as for a TE.
 name its decoder with `--target <SLEIGH-language-id>`, map file offset zero with
 `--base <address>`. Decompilation and inventory also need a numeric entry:
 `decompile` uses its positional address, and the inventory commands accept
-repeatable `--entry` or `--addr` values. `disassemble`, `read`, and `raw-pcode`
+repeatable `--entry` or `--addr` values; without either, `functions`,
+`decompile-all` and `decompile-project` start at the base and say so in a
+`note:` line and in the JSON `notes`. `disassemble`, `read`, and `raw-pcode`
 take a numeric address or range instead and do not discover functions.
 
 ```bash
