@@ -1436,22 +1436,14 @@ pub fn run_listing_consumers_replaying_observed(
     let mut listing = listing.with_noreturn_seeds(noreturn_seeds, callfixup_seeds);
     let mut out: Vec<(&'static str, AnalysisOutput)> = Vec::new();
     // (kuna `crtnames`) Name the static C runtime before the consumers run, so
-    // they read it like an import. The gap walk below may find more of it.
+    // they read it like an import. The gap walk has already run above.
     if arch.analysis_crtnames && crate::fid::kuna_crtnames::applies(&file) {
-        if let Some(code_space) = arch.manage().get_default_code_space().filter(|_| {
-            arch.analysis_listing && arch.analysis_aif.enabled() && frame_aif.is_none()
-        }) {
-            frame_aif = Some(crate::aif::kuna_entrychecks::run(
-                &listing, None, arch, translate, std::rc::Rc::clone(code_space), ptrentry_out.clone(),
-                bracket(listing.exec_ranges()), None,
-            ));
-        }
         let entries = listing.functions().map(|(&entry, _)| entry).chain(committed_entries.iter().copied())
-            .chain(frame_aif.iter().flat_map(|checked| checked.entries.iter().copied()))
+            .chain(gap_walk.iter().flat_map(|checked| checked.entries.iter().copied()))
             .chain(fast_pointer_seeds.iter().copied())
             .collect();
         // Neither gap walk ran, so the functions only a pointer reaches are missing.
-        let follow = frame_aif.is_none() && !arch.analysis_fast_funcdisc;
+        let follow = gap_walk.is_none() && !arch.analysis_fast_funcdisc;
         let crt = crate::fid::kuna_crtnames::run(arch, bytes, entries, listing.exec_ranges(), follow);
         let noreturn: Vec<u64> = crt.noreturn.iter().map(|fact| fact.addr).collect();
         listing = listing.with_noreturn_seeds(&noreturn, &[]).with_library_names(crt.crt_names.clone());
