@@ -1976,3 +1976,7 @@ compiler common-code helper. The default 8051 model returns in ACC.
 `kuna-8051-keil-byte-result.xml` checks that a one-byte call result is found
 when the call has an earlier one-byte output trial: the caller reads R5 before
 the call, the callee writes R5 and returns in R7.
+`kuna-8051-keil-dptr-result.xml` checks the Keil model's `inplace` DPTR
+output: a pointer helper returns the DPTR it was given, updated, and its
+caller reads it, while a function that only leaves DPTR pointing somewhere
+returns nothing there.

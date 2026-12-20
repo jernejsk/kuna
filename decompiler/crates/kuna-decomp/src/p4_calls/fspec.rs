@@ -177,6 +177,8 @@ pub mod param_entry_flags {
     pub const IGNORE_TYPE_ALIGN: uint4 = 0x1000;
     /// Stack scalar floats occupy the low-address end of their slot.
     pub const FLOAT_LEFT: uint4 = 0x2000;
+    /// (kuna) An output that holds a result only as its incoming value, updated (`inplace="true"`).
+    pub const INPLACE: uint4 = 0x8000;
 }
 
 /// Characterization of how a memory range relates to a [`ParamEntry`] (C++
@@ -312,6 +314,10 @@ impl ParamEntry {
     /// `isFirstInClass`).
     pub fn is_first_in_class(&self) -> bool {
         (self.flags & param_entry_flags::FIRST_STORAGE) != 0
+    }
+    /// (kuna) Does a function's own result here have to be its incoming value, updated (`inplace`)?
+    pub fn is_inplace(&self) -> bool {
+        (self.flags & param_entry_flags::INPLACE) != 0
     }
     /// Get the address space containing this entry (C++ `getSpace`).
     pub fn get_space(&self) -> &Rc<AddrSpace> {

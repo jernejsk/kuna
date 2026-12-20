@@ -2531,7 +2531,8 @@ mod tests {
         // and kuna-statedwrite / a slot inside the bytes a call states it writes past the gap is the buffer's
         // and kuna-8051-keil-regs / the Keil compiler model on the 8051 language passes and returns in R7, R6:R7
         // and kuna-8051-keil-byte-result / a one-byte call result is found among several one-byte output trials
-        assert_eq!(count, 1163, "corpus file count drifted");
+        // and kuna-8051-keil-dptr-result / a Keil pointer helper returns the DPTR it was given, updated
+        assert_eq!(count, 1164, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors

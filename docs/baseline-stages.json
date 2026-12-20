@@ -1,7 +1,7 @@
 {
   "data_footer": [
-    7425,
-    7425
+    7428,
+    7428
   ],
   "passing": [
     "data:64-bit logical shift retains unsigned destination",
@@ -2264,6 +2264,9 @@
     "data:Keil 8051 #3: second argument in R5",
     "data:Keil 8051 #4: R7 result beside a scratch R5",
     "data:Keil 8051 #5: ACC result of a common-code helper",
+    "data:Keil 8051 DPTR result #1: the caller reads the helper's DPTR",
+    "data:Keil 8051 DPTR result #2: the helper returns DPTR",
+    "data:Keil 8051 DPTR result #3: a DPTR left behind is no result",
     "data:Keil 8051 byte result #1: R7 result read after the call",
     "data:Keil 8051 byte result #2: no stale R7",
     "data:LANEFANOUT #1: sub_e87b0 decompiles despite the shared unique IMUL temporary",
