@@ -744,6 +744,7 @@ and decodes fully, never reads it. Otherwise the trial is scored as upstream.
 clobbers R0-R7, but a callee that leaves a register alone keeps it live across
 the call, so the value a caller set for one call also reaches the next call's
 trial.
+
 The kuna `<pentry inplace="true">` attribute on an output entry keeps the
 entry as a call's result but holds a function's own return value there only
 when, at every live RETURN, the value is computed from the entry's incoming
