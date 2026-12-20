@@ -1,0 +1,38 @@
+<decompilertest>
+<binaryimage arch="8051:BE:16:default:default">
+<!--
+    The 8051 reads code memory (MOVC) and external RAM (MOVX) through the
+    same DPTR. Each access names its space, and a global in code or
+    external memory carries the space in its name.
+
+      0x0000 MOV   DPL,R7       copy a code byte at R6:R7 to xdata at R4:R5
+      0x0002 MOV   DPH,R6
+      0x0004 CLR   A
+      0x0005 MOVC  A,@A+DPTR
+      0x0006 MOV   DPL,R5
+      0x0008 MOV   DPH,R4
+      0x000a MOVX  @DPTR,A
+      0x000b MOV   DPTR,#0xf85b
+      0x000e MOVX  A,@DPTR
+      0x000f MOV   0x30,A
+      0x0011 MOV   DPTR,#0x100
+      0x0014 CLR   A
+      0x0015 MOVC  A,@A+DPTR
+      0x0016 MOV   0x31,A
+      0x0018 RET
+-->
+<bytechunk space="CODE" offset="0x0">
+8F828E83E4938D828C83F090F85BE0F530900100E493F53122
+</bytechunk>
+<symbol space="CODE" offset="0x0" name="copy"/>
+</binaryimage>
+<script>
+  <com>lo fu copy</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>quit</com>
+</script>
+<stringmatch name="8051 pointer spaces #1: the MOVX store names xdata" min="1" max="1">\*\(xdata [a-z0-9_]+ \*\)[^=]* = \*\(code [a-z0-9_]+ \*\)</stringmatch>
+<stringmatch name="8051 pointer spaces #2: an external RAM global names its space" min="1" max="1">dat_30 = xdata_f85b;</stringmatch>
+<stringmatch name="8051 pointer spaces #3: a code global names its space" min="1" max="1">dat_31 = code_100;</stringmatch>
+</decompilertest>

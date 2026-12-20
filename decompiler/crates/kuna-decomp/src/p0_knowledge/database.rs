@@ -118,6 +118,10 @@ pub trait DatabaseArch {
     /// the type subsystem; the architecture access forwards to it.  The base
     /// renderer is "first char of the type name", empty for a nameless type.
     fn type_name_base(&self, dt: &Datatype) -> String;
+    /// (kuna) The prefix replacing `dat` for a global in `space`.
+    fn space_prefix(&self, _space: &AddrSpace) -> Option<&'static str> {
+        None
+    }
 }
 
 // ===========================================================================
@@ -171,6 +175,14 @@ pub fn ghidra_label_name(addr: &Address) -> String {
 /// C++ `kunaGlobalDataName`: `dat_<addr>`.
 pub fn kuna_global_data_name(addr: &Address) -> String {
     format!("dat_{}", kuna_bare_addr(addr))
+}
+
+/// (kuna) [`kuna_global_data_name`] with `kuna_ptrspace`'s space prefix.
+fn kuna_global_data_name_in(arch: &dyn DatabaseArch, addr: &Address) -> String {
+    match addr.get_space().and_then(|s| arch.space_prefix(s)) {
+        Some(p) => format!("{p}_{}", kuna_bare_addr(addr)),
+        None => kuna_global_data_name(addr),
+    }
 }
 
 /// C++ `kunaFunctionName`: `sub_<addr>`.
@@ -3836,7 +3848,7 @@ impl Database {
             } else {
                 if arch.name_style_angr() {
                     // (kuna) angr-style: global data -> dat_<addr>
-                    return self.make_name_unique(scope, &kuna_global_data_name(addr));
+                    return self.make_name_unique(scope, &kuna_global_data_name_in(arch, addr));
                 }
                 if let Some(c) = ct {
                     s.push_str(&arch.type_name_base(c));
@@ -3953,7 +3965,7 @@ impl Database {
                     .is_empty()
                 {
                     // global data -> dat_<addr>
-                    return self.make_name_unique(scope, &kuna_global_data_name(&naddr));
+                    return self.make_name_unique(scope, &kuna_global_data_name_in(arch, &naddr));
                 }
             }
             // everything else -> vN

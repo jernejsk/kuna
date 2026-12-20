@@ -73,6 +73,7 @@ pub mod kuna_compactc; // (kuna) C text without storage comments and structuring
 pub mod kuna_infloopstyle;
 pub mod kuna_arraycoverwidth;
 pub mod kuna_bytearrayc;
+pub mod kuna_ptrspace; // (kuna) address-space qualifiers on a multi-space target
 pub(crate) mod kuna_bytearrayslice;
 pub mod kuna_armregistershift; // (kuna) defined C for ARM register-controlled LSL
 pub mod kuna_armshiftguard; // (kuna) when a register-controlled ARM LSL prints its range guard

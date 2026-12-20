@@ -1,11 +1,14 @@
 {
   "data_footer": [
-    7694,
-    7694
+    7697,
+    7697
   ],
   "passing": [
     "data:64-bit logical shift retains unsigned destination",
     "data:64-bit unsigned merge retains signed conversion",
+    "data:8051 pointer spaces #1: the MOVX store names xdata",
+    "data:8051 pointer spaces #2: an external RAM global names its space",
+    "data:8051 pointer spaces #3: a code global names its space",
     "data:A C name keeps its Mach-O spelling",
     "data:A Thumb callee is called by its demangled name",
     "data:A bitfield in the byte after a char reads by name",

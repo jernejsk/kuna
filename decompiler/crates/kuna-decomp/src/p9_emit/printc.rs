@@ -10710,14 +10710,34 @@ impl PrintC {
         if self.push_post_increment(fd, arch, op, ptr) {
             return;
         }
-        let usearray = self.check_array_deref(fd, ptr) || self.is_value_indirect_input(fd, ptr);
+        let space = super::kuna_ptrspace::access_keyword(fd, arch, op);
+        let usearray = space.is_none() && (self.check_array_deref(fd, ptr) || self.is_value_indirect_input(fd, ptr));
         let mut m = self.context.mods();
         if usearray && !self.context.is_set(modifiers::FORCE_POINTER) {
             m |= modifiers::PRINT_LOAD_VALUE;
         } else {
             self.push_op(&tokens::DEREFERENCE, Some(op_key(op)));
+            if self.push_space_cast(fd, op, space) {
+                return self.push_vn_ir_m(fd, arch, uncast_ptr(fd, ptr), op, m);
+            }
         }
         self.push_vn_ir_m(fd, arch, ptr, op, m);
+    }
+
+    /// (kuna) `(xdata T *)` in front of a pointer whose space `kuna_ptrspace` names.
+    fn push_space_cast(&mut self, fd: &Funcdata, op: OpId, space: Option<String>) -> bool {
+        let Some(kw) = space else { return false };
+        let Some(o) = fd.obank().get(op) else { return false };
+        let vn = if o.code() == OpCode::CPUI_LOAD { o.get_out() } else { o.get_in(2) };
+        let Some(v) = vn.and_then(|v| fd.vbank().get(v)) else { return false };
+        let (front, back) = declarator_parts(v.get_type(), self.rt_ctx.clone());
+        self.push_op(&tokens::TYPECAST, Some(op_key(op)));
+        self.push_atom(&Atom::syntax(
+            &format!("{kw} {front}{back} *"),
+            TagType::TypeToken,
+            crate::printlanguage::SyntaxHighlight::type_color,
+        ));
+        true
     }
 
     /// (kuna `postinc`) `*ptr++` for a LOAD or STORE `kuna_postinc` marked.
@@ -10727,6 +10747,7 @@ impl PrintC {
             return false;
         }
         self.push_op(&tokens::DEREFERENCE, Some(op_key(op)));
+        self.push_space_cast(fd, op, super::kuna_ptrspace::access_keyword(fd, arch, op));
         self.push_op(&tokens::POST_INCREMENT, Some(op_key(op)));
         self.push_vn_explicit_ir(fd, arch, ptr, op);
         self.push_atom(&Atom::syntax("", TagType::BlankToken, crate::printlanguage::SyntaxHighlight::no_color));
@@ -10779,7 +10800,7 @@ impl PrintC {
         }
         let mods = self.context.mods();
         self.push_op(&tokens::ASSIGNMENT, Some(op_key(op)));
-        let ptr = match fd.obank().get(op).and_then(|o| o.get_in(1)) {
+        let mut ptr = match fd.obank().get(op).and_then(|o| o.get_in(1)) {
             Some(v) => v,
             None => return,
         };
@@ -10790,12 +10811,16 @@ impl PrintC {
             }
             return;
         }
-        let usearray = self.check_array_deref(fd, ptr) || self.is_value_indirect_input(fd, ptr);
+        let space = super::kuna_ptrspace::access_keyword(fd, arch, op);
+        let usearray = space.is_none() && (self.check_array_deref(fd, ptr) || self.is_value_indirect_input(fd, ptr));
         let mut m = mods;
         if usearray && !self.context.is_set(modifiers::FORCE_POINTER) {
             m |= modifiers::PRINT_STORE_VALUE;
         } else {
             self.push_op(&tokens::DEREFERENCE, Some(op_key(op)));
+            if self.push_space_cast(fd, op, space) {
+                ptr = uncast_ptr(fd, ptr);
+            }
         }
         // C++ pushes value (slot 2) then pointer (slot 1) onto the LIFO
         // nodepend, so the LIFO reversal makes the pointer the LHS:
@@ -12586,7 +12611,7 @@ impl PrintC {
             self.unit_registers.record(&regname, size, v.get_type(), self.rt_ctx.clone());
             regname
         } else if kuna_global_naming(spc) {
-            kuna_global_data_name(arch.kuna_name_style(), vaddr.get_offset())
+            kuna_space_global_name(arch, spc, vaddr.get_offset())
         } else {
             let mut s = String::new();
             let sn = spc.get_name();
@@ -15526,6 +15551,24 @@ fn kuna_global_naming(spc: &std::rc::Rc<kuna_base::space::AddrSpace>) -> bool {
 /// (kuna) `kunaGlobalDataName(Address)` — `dat_<hex offset>`; ghidra-mode
 /// (`name_style_ghidra`) prints the Ghidra GUI convention `DAT_%08x` instead
 /// (what Java's `isDynamicSymbolName` recognizes as dynamic).
+/// (kuna) The pointer under an implied CAST, whose type a space cast restates.
+fn uncast_ptr(fd: &Funcdata, ptr: VarnodeId) -> VarnodeId {
+    let v = fd.vbank().get(ptr);
+    let def = v.filter(|v| v.is_implied()).and_then(|v| v.get_def()).and_then(|d| fd.obank().get(d));
+    match def {
+        Some(d) if d.code() == OpCode::CPUI_CAST => d.get_in(0).unwrap_or(ptr),
+        _ => ptr,
+    }
+}
+
+/// (kuna) [`kuna_global_data_name`] with `kuna_ptrspace`'s space prefix.
+fn kuna_space_global_name(arch: &Architecture, spc: &AddrSpace, off: u64) -> String {
+    match super::kuna_ptrspace::global_prefix(arch, spc) {
+        Some(p) if arch.kuna_name_style() != crate::database::KunaNameStyle::Ghidra => format!("{p}_{off:x}"),
+        _ => kuna_global_data_name(arch.kuna_name_style(), off),
+    }
+}
+
 fn kuna_global_data_name(style: crate::database::KunaNameStyle, off: u64) -> String {
     if style == crate::database::KunaNameStyle::Ghidra {
         return format!("DAT_{off:08x}");
@@ -15595,7 +15638,7 @@ fn kuna_unnamed_location_name(
         return Some(regname);
     }
     if kuna_global_naming(spc) {
-        return Some(kuna_global_data_name(arch.kuna_name_style(), loc.get_offset()));
+        return Some(kuna_space_global_name(arch, spc, loc.get_offset()));
     }
     let mut s = String::new();
     let sn = spc.get_name();

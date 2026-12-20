@@ -3244,6 +3244,19 @@ returns: `param_N`, type-prefixed `iVar1`/`uVar2`-style locals
 recognized as "generated" by `kuna_naming.rs (kuna_is_generated_name)` so
 cross-function name recommendation never propagates a default name.
 
+On the 8051 family the same pointer reads code memory (MOVC) and external RAM
+(MOVX), so an access names its space (`p9_emit/kuna_ptrspace.rs`). A LOAD or
+STORE prints a cast with the C51 keyword of its space in front of the pointer,
+`*(xdata char *)p` or `*(code char *)p` (`idata`, `sfr` and `bit` for the
+other spaces), dropping an implied cast of the pointer that the keyword cast
+restates (`printc.rs (PrintC::push_space_cast)`), and does not fold the access
+into an array subscript. A global in code memory or external RAM is named
+`code_<addr>` or `xdata_<addr>` instead of `dat_<addr>`, so the same offset in
+two spaces no longer shares a name; internal RAM keeps `dat_<addr>`
+(`database.rs (kuna_global_data_name_in)`). Other targets are unchanged. The
+names are not counted as globals by `decompile-project`'s header, which
+collects `dat_<addr>` only.
+
 A data read through an import slot is the exception to `dat_<addr>` (`importdata`,
 `naming-policy`). The option is on by default; `option importdata off` keeps the
 slot dereference `*dat_<slot>`. A data import — a Mach-O `__got`/`__auth_got`
