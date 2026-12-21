@@ -3825,8 +3825,16 @@ at least one executable region is present; and at least one entry or vector tabl
 to the default code space (unified-space targets; Harvard architectures with
 separate data spaces are not modeled). Addresses arrive in target address units
 and scale by the code space's word size into byte offsets (which `MappedBytes` and `ImageView` walks report);
-32-bit ARM entries drop bit 0, and the bootstrap's explicit ISA paints the
-executable ranges. Read-only and literal-pool folding apply only to byte-backed
+32-bit ARM entries drop bit 0 into a stated Thumb mode (`LoadEntry::isa` states
+either mode; `LoadEntry::stated_isa` refuses `arm` at an odd address), and each
+executable range is painted with its region's `LoadRegion::isa`, else the
+bootstrap's ISA, which is required only for a range that states none.
+`plan` returns the ranges' modes (`MapPlan::modes`) and the stated entry modes
+(`MapPlan::entry_modes`, Cortex-M handlers stated Thumb); the raw ARM32
+discovery (§1.6) starts each stated entry in its mode and reads every other
+default per address from the paints. `Bootstrap::raw_entries` takes the same
+`LoadEntry` values for a raw image, and `Bootstrap::raw` reads an odd entry as
+Thumb. Read-only and literal-pool folding apply only to byte-backed
 regions without write access, so zero-filled RAM or ROM regions never fold to
 zero, while volatile regions mark their address ranges with `volatil` so every
 peripheral access survives. Entries carry optional names that win over
@@ -3849,15 +3857,36 @@ exceptions (slots 2–7, 11–12, 14–15, where slot 7 is ARMv8-M
 across any table points at the same handler; explicit `LoadEntry` names win over
 table names even after symbol-name sanitization, and the first table keeps any
 CMSIS name two tables would both claim.
+A classic ARM exception table (`VectorTable::Arm`, ARMv4 to ARMv7-A/R) is eight
+A32 instructions at a 4-aligned address whose eight words lie in one
+executable byte-backed region;
+`decompiler/crates/kuna-analysis/src/analyzers/entry/kuna_mapvectors.rs (harvest_arm_table)`
+reads each slot in the language's instruction byte order and each literal in
+its data byte order (they differ on BE8), and takes `B <target>` (not `B .`)
+and `LDR PC, [PC, #±imm]` whose literal is a word-aligned A32 address or, with
+bit 0 set, a Thumb one; in the last slot an unconditional instruction other
+than a branch is FIQ code in place, an A32 handler at the slot itself; any
+other slot yields nothing. Slot 0 must yield a
+handler. Each handler is a stated entry in its mode (`MapPlan::entry_modes`),
+the eight slot words are painted A32 after the region modes, and the literal
+words join the sweep-excluded spans. Handlers are named `Reset_Handler`,
+`Undef_Handler`, `SVC_Handler`, `PAbt_Handler`, `DAbt_Handler`, `IRQ_Handler`
+and `FIQ_Handler` on the Cortex-M terms (reset always, another only when no
+other slot shares it). A map holds one kind of table; with no ISA an ARM table
+implies `ArmIsa::Arm`, and either table kind may sit in a load of the other
+mode only for the ARM table (a Cortex-M table still needs Thumb).
 The CLI's `--memory-map` (`functions`, `decompile-all`, `decompile-project`)
 reads the text form of a map through
 `decompiler/crates/kuna-console/src/kuna_mapfile.rs (MapFile)`: `target`,
-`isa`, `region` (a file slice or zero fill, with permissions and `volatile`),
-`entry` and `vectors cortex-m` lines, hexadecimal numbers, paths relative to the
-map. `MapFile::resolve` applies `--target`, `--isa` and the numeric
-`--entry`/`--addr` seeds, refuses an odd entry in an `arm` map instead of
-dropping its bit, and states Thumb when a Cortex-M table alone implies it, so
-such a map takes the same discovery path as one that says `isa thumb`.
+`isa`, `region` (a file slice or zero fill, with permissions, `volatile` and
+`isa=`), `entry` (with an optional `arm`/`thumb` mode) and `vectors cortex-m`
+lines, hexadecimal numbers, paths relative to the map. `MapFile::resolve`
+applies `--target`, `--isa` and the numeric `--entry`/`--addr` seeds (an
+`--entry ADDR:arm|thumb` states its mode), refuses a stated mode an odd address
+contradicts and any mode on a non-ARM target, needs an ISA only when an
+executable region states none, and states Thumb when a Cortex-M table alone
+implies it, so such a map takes the same discovery path as one that says
+`isa thumb`.
 `MapFile::explain` names the line of a region, entry or table `plan` refuses.
 A map's discovery also takes the `funcstart_patterns` prologue starts of its
 code regions as seeds

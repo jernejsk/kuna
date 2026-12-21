@@ -25,7 +25,7 @@ use std::fmt::Write as _;
 use kuna_analysis::loader::macho_fat::SlicePref;
 use kuna_base::address::Address;
 use kuna_console::engine::{
-    bootstrap_from_raw, ArmIsa, Bootstrap, ConsoleProgram, EntryLookupError,
+    ArmIsa, Bootstrap, ConsoleProgram, EntryLookupError,
     EntrySelector, FunctionEntry, ObjectLocation,
 };
 use kuna_console::kuna_mapfile::{MapFile, ResolvedMap};
@@ -72,6 +72,9 @@ pub(crate) struct Args {
     /// seed that also filtered would hide all of it. Empty on every
     /// object-format input, where `--entry` is refused outright.
     pub(crate) entry_seeds: Vec<EntrySelector>,
+    /// `--entry 0xVMA:arm|thumb`: the 32-bit ARM mode an `--entry` states,
+    /// by its address as typed.
+    pub(crate) entry_isas: Vec<(u64, ArmIsa)>,
     /// `--no-vars`: skip the per-function variable extraction (faster; drops the
     /// `variables` array used by decbench's `type_match`).
     pub(crate) no_vars: bool,
@@ -186,6 +189,7 @@ impl Args {
             names: None,
             addrs: Vec::new(),
             entry_seeds: Vec::new(),
+            entry_isas: Vec::new(),
             no_vars: false,
             omit: Omit::default(),
             coverage: false,
@@ -1988,22 +1992,11 @@ fn load_program_with_rust_profiles(
         // Both forms seed the load: `--entry` says where the image starts and
         // `--addr` names a function to decompile, and a raw image must be able
         // to decode from either.
-        let entries: Vec<u64> = args
-            .entry_seeds
-            .iter()
-            .chain(args.addrs.iter())
-            .filter_map(|selector| match selector {
-                EntrySelector::Numeric(entry) => Some(*entry),
-                _ => None,
-            })
-            .collect();
-        bootstrap_from_raw(
+        let entries = numeric_entries(&args.entry_seeds, &args.addrs, &args.entry_isas);
+        Bootstrap::new(&spec_roots).target(target).arm_isa(args.isa).raw_entries(
             &binary,
-            target,
             args.base.expect("raw parser requires --base"),
             &entries,
-            args.isa,
-            &spec_roots,
         )
     } else {
         Bootstrap::new(&spec_roots).target(target).arm_isa(args.isa)
@@ -3226,6 +3219,7 @@ pub(crate) fn parse_args_with_filters(
     // binary is known, in place, so the selection keeps its argv order.
     let mut rvas: Vec<(usize, u64)> = Vec::new();
     let mut entry_seeds: Vec<EntrySelector> = Vec::new();
+    let mut entry_isas: Vec<(u64, ArmIsa)> = Vec::new();
     let mut lists = ListReader::default();
     let mut no_vars = false;
     let mut omit = Omit::default();
@@ -3301,15 +3295,35 @@ pub(crate) fn parse_args_with_filters(
             "--addr" | "--entry" => {
                 let flag = a;
                 let v = take(argv, &mut i, flag)?;
-                let selectors = lists.read(flag, &v)?.parse_each(flag, parse_entry_selector, |entry| {
-                    parse_entry_selector(entry).or_else(|e| {
-                        crate::listfile::declared_start(entry).map(EntrySelector::Numeric).ok_or(e)
-                    })
-                })?;
                 if flag == "--entry" {
+                    // `ADDR:arm` / `ADDR:thumb` states the entry's 32-bit ARM mode.
+                    let parse = |entry: &str, listed: bool| -> Result<(EntrySelector, Option<ArmIsa>), String> {
+                        let (entry, isa) = split_entry_mode(entry)?;
+                        let selector = parse_entry_selector(entry).or_else(|e| {
+                            if listed {
+                                crate::listfile::declared_start(entry).map(EntrySelector::Numeric).ok_or(e)
+                            } else {
+                                Err(e)
+                            }
+                        })?;
+                        Ok((selector, isa))
+                    };
+                    let parsed = lists.read(flag, &v)?.parse_each(flag, |e| parse(e, false), |e| parse(e, true))?;
                     saw_entry = true;
-                    entry_seeds.extend(selectors);
+                    for (selector, isa) in parsed {
+                        if let (EntrySelector::Numeric(at), Some(isa)) = (&selector, isa) {
+                            entry_isas.push((*at, isa));
+                        } else if isa.is_some() {
+                            return Err("--entry ADDR:arm|thumb needs a numeric address".into());
+                        }
+                        entry_seeds.push(selector);
+                    }
                 } else {
+                    let selectors = lists.read(flag, &v)?.parse_each(flag, parse_entry_selector, |entry| {
+                        parse_entry_selector(entry).or_else(|e| {
+                            crate::listfile::declared_start(entry).map(EntrySelector::Numeric).ok_or(e)
+                        })
+                    })?;
                     addrs.extend(selectors);
                 }
             }
@@ -3570,14 +3584,7 @@ pub(crate) fn parse_args_with_filters(
     // (kuna) The map names the language and the decode mode unless the command
     // line overrides them, so the run's target and ISA are the resolved ones.
     let memory_map = if memory_map {
-        let entries: Vec<u64> = entry_seeds
-            .iter()
-            .chain(addrs.iter())
-            .filter_map(|selector| match selector {
-                EntrySelector::Numeric(entry) => Some(*entry),
-                _ => None,
-            })
-            .collect();
+        let entries = numeric_entries(&entry_seeds, &addrs, &entry_isas);
         let resolved = MapFile::read(&binary)?.resolve(target.as_deref(), isa, &entries)?;
         target = Some(resolved.target.clone());
         isa = resolved.isa;
@@ -3714,6 +3721,7 @@ pub(crate) fn parse_args_with_filters(
             names,
             addrs,
             entry_seeds,
+            entry_isas,
             no_vars,
             omit,
             coverage,
@@ -3792,6 +3800,37 @@ fn parse_hex(s: &str) -> Result<u64, String> {
     u64::from_str_radix(body, 16).map_err(|_| format!("invalid address {s:?}"))
 }
 
+/// Split an `--entry` value's `:arm` / `:thumb` mode suffix off its address.
+fn split_entry_mode(s: &str) -> Result<(&str, Option<ArmIsa>), String> {
+    match s.trim().rsplit_once(':') {
+        Some((address, "arm")) => Ok((address, Some(ArmIsa::Arm))),
+        Some((address, "thumb")) => Ok((address, Some(ArmIsa::Thumb))),
+        Some((_, mode)) if mode.chars().all(|c| c.is_ascii_alphabetic()) && !mode.is_empty() => Err(format!(
+            "--entry {s:?}: unknown mode {mode:?} (expected ADDR, ADDR:arm or ADDR:thumb)"
+        )),
+        _ => Ok((s, None)),
+    }
+}
+
+/// The numeric `--entry` and `--addr` seeds of a headerless load, each with
+/// the mode its `--entry` states.
+fn numeric_entries(
+    entry_seeds: &[EntrySelector],
+    addrs: &[EntrySelector],
+    entry_isas: &[(u64, ArmIsa)],
+) -> Vec<kuna_console::engine::LoadEntry> {
+    let stated = |at: u64| entry_isas.iter().any(|&(stated, _)| stated == at);
+    entry_seeds
+        .iter()
+        .chain(addrs)
+        .filter_map(|selector| match *selector {
+            EntrySelector::Numeric(at) if !stated(at) => Some(kuna_console::engine::LoadEntry::new(at)),
+            _ => None,
+        })
+        .chain(entry_isas.iter().map(|&(at, isa)| kuna_console::engine::LoadEntry::new(at).isa(isa)))
+        .collect()
+}
+
 fn parse_entry_selector(s: &str) -> Result<EntrySelector, String> {
     match EntrySelector::parse(s) {
         selector @ (EntrySelector::Numeric(_)
@@ -3826,8 +3865,8 @@ fn usage_decompile_all() {
          \x20                   [--boundaries S-E[=N]|@FILE].. [--strict-boundaries] \\\n\
          \x20                   [--svd FILE] \\\n\
          \x20                   [--option N V].. [--isa auto|arm|thumb] [--slice ARCH] [--target T] [--sleighpath D]\n\
-         \x20                   [--raw-image --target T --base VMA (--entry|--addr VMA)..]\n\
-         \x20                   [--memory-map [--entry|--addr VMA].. [--isa arm|thumb] [--target T]]\n\
+         \x20                   [--raw-image --target T --base VMA (--entry VMA[:arm|thumb]|--addr VMA)..]\n\
+         \x20                   [--memory-map [--entry VMA[:arm|thumb]|--addr VMA].. [--isa arm|thumb] [--target T]]\n\
          \n\
          Decompile every CODE-backed function in one in-process load (load-once,\n\
          decompile-many).  --json emits {{binary,count,functions:[{{name,address,code,error,warnings,variables,..}}]}};\n\
@@ -3916,13 +3955,17 @@ pub(crate) const MEMORY_MAP_HELP: &str = "\
 several regions. One directive per line, '#' starts a comment:
   target <SLEIGH-language-id>
   isa arm|thumb
-  region <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile]
-  entry <addr>[=<name>]
+  region <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile] [isa=arm|thumb]
+  entry <addr>[=<name>] [arm|thumb]
   vectors cortex-m <addr> [slots=<n>]
+  vectors arm <addr>
 A region without file= is zero-filled; only it may be volatile. Numbers are
 hex with 0x; addresses in target units, offset and size in bytes. Paths are
-relative to the map file. A Cortex-M vector table implies Thumb. --target
-and --isa override the file; --entry and --addr add entries; --base is refused.";
+relative to the map file. On 32-bit ARM an entry's mode (stated, or bit 0)
+beats a region's isa=, which beats isa. A Cortex-M vector table implies Thumb,
+an ARM exception table (B / LDR PC slots) A32.
+--target and --isa override the file; --entry and --addr add entries, and
+--entry ADDR:arm|thumb states a mode; --base is refused.";
 
 fn usage_functions() {
     eprintln!(
@@ -3932,8 +3975,8 @@ fn usage_functions() {
          \x20               [--define-function S[-E][=N]|@FILE].. [--jobs N|auto] \\\n\
          \x20               [--boundaries S-E[=N]|@FILE].. [--strict-boundaries] \\\n\
          \x20               [--mode auto|reliable|aggressive|fast] [--isa auto|arm|thumb] [--slice ARCH] [--target T] [--sleighpath D]\n\
-         \x20               [--raw-image --target T --base VMA (--entry|--addr VMA)..]\n\
-         \x20               [--memory-map [--entry|--addr VMA].. [--isa arm|thumb] [--target T]]\n\
+         \x20               [--raw-image --target T --base VMA (--entry VMA[:arm|thumb]|--addr VMA)..]\n\
+         \x20               [--memory-map [--entry VMA[:arm|thumb]|--addr VMA].. [--isa arm|thumb] [--target T]]\n\
          \x20               [--rust-signature-manifest PATH (requires --summary --json)]\n\
          \x20               [--apply-rust-signatures PATH (trusted manifest; --jobs 1)]\n\
          \n\

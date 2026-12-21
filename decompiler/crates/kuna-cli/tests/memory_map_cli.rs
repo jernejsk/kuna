@@ -8,6 +8,10 @@ use serde_json::Value;
 
 use crate::common;
 
+#[path = "common/arm_images.rs"]
+#[allow(dead_code)]
+mod arm_images;
+
 fn kuna(args: &[&str]) -> (String, String, i32) {
     let specs = common::repo_root().join("specs");
     let mut all = args.to_vec();
@@ -192,8 +196,10 @@ fn mistakes_are_named_and_other_commands_refuse_the_flag() {
         (&["functions", &missing, "--memory-map"], "two.map:7: cannot read rom.bin (resolved to "),
         (&["functions", &good, "--memory-map", "--base", "0"], "--base does not apply to --memory-map input"),
         (&["functions", &good, "--memory-map", "--raw-image"], "two ways to load a headerless image"),
-        (&["functions", &good, "--memory-map", "--isa", "arm", "--entry", "0x19"],
-         "--entry/--addr 0x19 is a Thumb address (bit 0 set), but this map decodes as arm"),
+        (&["functions", &good, "--memory-map", "--isa", "arm", "--entry", "0x19:arm"],
+         "two.map: --entry: entry 0x19 is a Thumb address (bit 0 set) but states arm"),
+        (&["functions", &good, "--memory-map", "--entry", "0x18:big"],
+         "--entry \"0x18:big\": unknown mode \"big\" (expected ADDR, ADDR:arm or ADDR:thumb)"),
         (&["decompile-all", &good, "--memory-map", "--jobs", "2"], "--jobs does not apply to --memory-map"),
         (&["decompile-graph", &good, "--memory-map"], "--memory-map is not supported by decompile-graph yet"),
         (&["decompile", &good, "0x0", "--memory-map"], "--memory-map is not supported by decompile yet"),
@@ -206,4 +212,225 @@ fn mistakes_are_named_and_other_commands_refuse_the_flag() {
         assert_ne!(status, 0, "{args:?} unexpectedly succeeded");
         assert!(stderr.contains(expected), "{args:?}: expected {expected:?}, got {stderr:?}");
     }
+}
+
+/// The island image of `raw_arm_discovery` (Thumb 0x8000..0x8010, A32
+/// 0x8010..0x8034, Thumb from 0x8034) as one file, or as three files of one
+/// mode each, with a map whose remaining lines are `lines`.
+fn island(dir: &Path, split: bool, lines: &str) -> String {
+    let bytes = crate::raw_arm_discovery::island_bytes();
+    let mut map = String::from("target ARM:LE:32:v7:default\n");
+    if split {
+        for (at, end, isa) in [(0x8000, 0x8010, "thumb"), (0x8010, 0x8034, "arm"), (0x8034, bytes.len() + 0x8000, "thumb")] {
+            let file = format!("{at:x}.bin");
+            std::fs::write(dir.join(&file), &bytes[at - 0x8000..end - 0x8000]).unwrap();
+            map += &format!("region 0x{at:x} r-x file={file} isa={isa}\n");
+        }
+    } else {
+        std::fs::write(dir.join("island.bin"), &bytes).unwrap();
+        map += "region 0x8000 r-x file=island.bin\n";
+    }
+    map += lines;
+    let path = dir.join(if split { "split.map" } else { "island.map" });
+    std::fs::write(&path, map).unwrap();
+    path.to_str().unwrap().to_owned()
+}
+
+fn rows(doc: &Value) -> Vec<(u64, &str)> {
+    fn code(f: &Value) -> &str {
+        f["code"].as_str().or(f["name"].as_str()).unwrap_or("")
+    }
+    doc["functions"].as_array().unwrap().iter().map(|f| (f["address"].as_u64().unwrap(), code(f))).collect()
+}
+
+#[test]
+fn a32_islands_in_thumb_code_decode_in_their_own_mode_through_a_map() {
+    let dir = tempfile::tempdir().unwrap();
+    let starts = [0x8000, 0x8010, 0x8024, 0x802c, 0x8034];
+    let check = |doc: &Value| {
+        let rows = rows(doc);
+        assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), starts, "{doc}");
+        assert!(rows[1].1.contains("+ a0"), "{doc}");
+        assert!(rows[2].1.contains("* 5"), "{doc}");
+        assert!(rows[3].1.contains("Wait_for_interrupt"), "{doc}");
+    };
+    // A BLX switches the mode at its target only; isa thumb is the default.
+    let map = island(dir.path(), false, "isa thumb\nentry 0x8001\n");
+    check(&json(&["decompile-all", &map, "--memory-map", "--json"]));
+    // Each region states its mode, and no default is needed.
+    let map = island(dir.path(), true, "entry 0x8001\n");
+    check(&json(&["decompile-all", &map, "--memory-map", "--json"]));
+}
+
+#[test]
+fn an_entry_states_its_mode_over_the_default() {
+    let dir = tempfile::tempdir().unwrap();
+    // a_helper alone, reached by no flow: only its own mode places it.
+    let helper = |doc: &Value| -> String {
+        let rows = rows(doc);
+        let row = rows.iter().find(|r| r.0 == 0x8024).unwrap_or_else(|| panic!("{doc}"));
+        row.1.to_owned()
+    };
+    let map = island(dir.path(), false, "isa thumb\nentry 0x8024=helper arm\n");
+    let doc = json(&["decompile-all", &map, "--memory-map", "--json", "--functions", "helper"]);
+    assert!(helper(&doc).contains("a0 * 5"), "{doc}");
+    // The same from the command line: `ADDR:arm` over the load's thumb.
+    let map = island(dir.path(), false, "isa thumb\n");
+    let doc = json(&["decompile-all", &map, "--memory-map", "--json", "--entry", "0x8024:arm", "--addr", "0x8024"]);
+    assert!(helper(&doc).contains("a0 * 5"), "{doc}");
+    // An odd entry is Thumb in an arm map: t_caller, which calls the A32 code.
+    let map = island(dir.path(), false, "isa arm\nentry 0x8035\n");
+    let doc = json(&["functions", &map, "--memory-map", "--json"]);
+    let starts: Vec<u64> = rows(&doc).iter().map(|r| r.0).collect();
+    assert!(starts.contains(&0x8034) && starts.contains(&0x8010) && starts.contains(&0x8024), "{doc}");
+    // An entry may not state a mode its address contradicts.
+    let map = island(dir.path(), false, "isa thumb\nentry 0x8035 arm\n");
+    let (_stdout, stderr, status) = kuna(&["functions", &map, "--memory-map"]);
+    assert_ne!(status, 0);
+    assert!(stderr.contains("island.map:4: entry 0x8035 is a Thumb address (bit 0 set) but states arm"), "{stderr}");
+}
+
+#[test]
+fn boundaries_apply_to_a_map_load() {
+    let dir = tempfile::tempdir().unwrap();
+    let map = island(dir.path(), false, "isa thumb\nentry 0x8001\n");
+    let doc = json(&["functions", &map, "--memory-map", "--json", "--boundaries", "0x8010-0x8034=a_block"]);
+    let names: Vec<(u64, &str)> = doc["functions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["address"].as_u64().unwrap(), f["name"].as_str().unwrap()))
+        .collect();
+    // The range is one A32 function: the starts discovery finds inside it go.
+    assert_eq!(names, [(0x8000, "sub_8000"), (0x8010, "a_block"), (0x8034, "sub_8034")], "{doc}");
+    assert_eq!(doc["boundaries"]["dropped_inside"], 2, "{doc}");
+}
+
+/// At 0x0 (GNU as, armv7-a): b reset; ldr pc (undef 0x3c, svc 0x40); b .; b .;
+/// nop; ldr pc (irq 0x58, a Thumb literal 0x59); subs pc,lr,#4 (FIQ in place);
+/// literals 0x20..0x2c; reset 0x2c, A32, `blx main`; svc 0x40 `bl svc_dispatch`
+/// 0x4c, A32 `and r0,r0,#0xff`; irq 0x58, Thumb, `bl irq_dispatch` 0x68, Thumb,
+/// `movs r0,#2; adds r0,#5`; main 0x6e, Thumb, `bl irq_dispatch`.
+const ARMVEC: &str = "090000ea14f09fe514f09fe5feffffeafeffffea00f020e308f09fe504f05ee23c000000400000005900\
+000020d09fe50d0000fb03f020e3fdffffea0ef0b0e110402de9000000eb1080fde8ff0000e21eff2fe1001000402de90f5000\
+f004f8bde80f50def3048f02200530704710b50720fff7f9ff10bd";
+
+fn armvec(dir: &Path, head: &str) -> String {
+    let bytes: Vec<u8> = (0..ARMVEC.len()).step_by(2).map(|i| u8::from_str_radix(&ARMVEC[i..i + 2], 16).unwrap()).collect();
+    std::fs::write(dir.join("armvec.bin"), bytes).unwrap();
+    let path = dir.join("armvec.map");
+    std::fs::write(&path, format!("target ARM:LE:32:v7:default\n{head}region 0x0 r-x file=armvec.bin\nvectors arm 0x0\n")).unwrap();
+    path.to_str().unwrap().to_owned()
+}
+
+#[test]
+fn a_classic_arm_table_seeds_its_handlers_in_their_own_modes() {
+    let dir = tempfile::tempdir().unwrap();
+    // Thumb by default, so only the table places the A32 handlers.
+    let map = armvec(dir.path(), "isa thumb\n");
+    let doc = json(&["decompile-all", &map, "--memory-map", "--json"]);
+    let names: Vec<(u64, &str)> = doc["functions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["address"].as_u64().unwrap(), f["name"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            (0x1c, "FIQ_Handler"), (0x2c, "Reset_Handler"), (0x3c, "Undef_Handler"), (0x40, "SVC_Handler"),
+            (0x4c, "sub_4c"), (0x58, "IRQ_Handler"), (0x68, "sub_68"), (0x6e, "sub_6e"),
+        ],
+        "{doc}"
+    );
+    let code = |at: u64| rows(&doc).into_iter().find(|r| r.0 == at).unwrap().1.to_owned();
+    assert!(code(0x4c).contains("unsigned char sub_4c(unsigned char a0)"), "{doc}");
+    assert!(code(0x68).contains("return 7;"), "{doc}");
+    assert!(code(0x58).contains("sub_68()"), "{doc}");
+    assert!(code(0x2c).contains("sub_6e()"), "{doc}");
+    // A table-only map decodes as A32 by default and gives the same handlers.
+    let map = armvec(dir.path(), "");
+    let doc = json(&["functions", &map, "--memory-map", "--json"]);
+    assert_eq!(doc["count"], 8, "{doc}");
+}
+
+/// At 0x0 (GNU as, armv7-a): b reset (0x40); b . four times; nop; b irq (0x30);
+/// FIQ code in place at 0x1c running past the table: `mov r8,#0x40000000; ldr
+/// r9,[r8]; add r9,r9,#1; str r9,[r8]; subs pc,lr,#4`; irq 0x30 A32 `blx
+/// 0x44`; reset 0x40 A32 `blx 0x4a`; 0x44 Thumb `movs r0,#3; adds r0,#4; bx
+/// lr`; 0x4a Thumb `bl 0x44; b 0x4a`.
+const FIQVEC: &str = "0e0000eafeffffeafeffffeafeffffeafeffffea00f020e3040000ea0181a0e3009098e5019089e2009088e5\
+04f05ee20f502de9020000fa0f50bde804f05ee2000000fb032004307047fff7fbfffce7";
+
+#[test]
+fn fiq_code_in_place_decodes_as_a32_past_the_table() {
+    let dir = tempfile::tempdir().unwrap();
+    let bytes: Vec<u8> = (0..FIQVEC.len()).step_by(2).map(|i| u8::from_str_radix(&FIQVEC[i..i + 2], 16).unwrap()).collect();
+    std::fs::write(dir.path().join("fiqvec.bin"), bytes).unwrap();
+    let fiq = |lines: &str, name: &str| {
+        let path = dir.path().join("fiqvec.map");
+        std::fs::write(&path, format!("target ARM:LE:32:v7:default\nisa thumb\nregion 0x0 r-x file=fiqvec.bin\nvectors arm 0x0\n{lines}")).unwrap();
+        let doc = json(&["decompile-all", path.to_str().unwrap(), "--memory-map", "--json"]);
+        let function = doc["functions"].as_array().unwrap().iter().find(|f| f["address"] == 0x1c).cloned();
+        let function = function.unwrap_or_else(|| panic!("{doc}"));
+        assert_eq!(function["name"], name, "{doc}");
+        let code = function["code"].as_str().unwrap();
+        // The whole body is A32: the counter at 0x40000000 is read, bumped and stored.
+        assert!(code.contains("dat_40000000 += 1") && !code.contains("halt"), "{code}");
+        assert!(doc.get("bad_instruction_functions").is_none(), "{doc}");
+    };
+    // The slot itself is the handler.
+    fiq("", "FIQ_Handler");
+    // A stated entry names it, and its stated mode holds past the eight slots.
+    fiq("entry 0x1c=fiq arm\n", "fiq");
+}
+
+/// At 0x10000 (GNU as, armv7-a): stub, A32, `ldr r0,=0x1000c; bx r0`; 0x1000c
+/// A32 `ldr sp,=0x40001000; bl 0x10028; bl 0x10034; ldr r0,=0x10041; bx r0`;
+/// 0x10028 and 0x10034 A32 `mov r0,#n; str r0,[sp,#-4n]; bx lr`; 0x10040
+/// Thumb `movs r0,#7; bl 0x10050; ldr r1,=0x10054; bx r1`; 0x10050 Thumb
+/// `adds r0,#1; bx lr`; 0x10054 A32 `mov r0,#0; bl 0x10028; b 0x10054`.
+const CONSTJUMP: &str = "00001fe510ff2fe10c0001000cd09fe5040000eb060000eb04009fe510ff2fe100100040410001000100a0e3\
+04000de51eff2fe10200a0e308000de51eff2fe1072000f005f801490847000054000100013070470000a0e3f2ffffebfcffffea";
+
+#[test]
+fn a_register_jump_to_a_constant_reaches_code_in_the_mode_the_constant_states() {
+    let dir = tempfile::tempdir().unwrap();
+    let bytes: Vec<u8> = (0..CONSTJUMP.len()).step_by(2).map(|i| u8::from_str_radix(&CONSTJUMP[i..i + 2], 16).unwrap()).collect();
+    std::fs::write(dir.path().join("stub.bin"), &bytes).unwrap();
+    // Each target of a jump through a loaded register is a function in its mode.
+    let starts = [0x10000, 0x1000c, 0x10028, 0x10034, 0x10040, 0x10050, 0x10054];
+    let check = |doc: &Value, starts: &[u64]| {
+        let rows = rows(doc);
+        assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), starts, "{doc}");
+        assert!(rows.iter().all(|r| !r.1.contains("halt")), "{doc}");
+        assert!(doc.get("bad_instruction_functions").is_none(), "{doc}");
+        let code = |at: u64| rows.iter().find(|r| r.0 == at).unwrap().1;
+        // Thumb main and the A32 tail it jumps to each call what they should.
+        assert!(code(0x10040).contains("sub_10050"), "{doc}");
+        assert!(code(0x10054).contains("sub_10028"), "{doc}");
+    };
+    // A32 to A32 (an even constant) and A32 to Thumb in a Thumb map; Thumb to
+    // A32 (0x10054, reached by a Thumb `bx r1`) in an A32 one. Read-only code
+    // folds the literals, so the stub runs through its A32 continuation.
+    for head in ["isa thumb\nentry 0x10000=stub arm\n", "isa arm\nentry 0x10000=stub\n"] {
+        let path = dir.path().join("stub.map");
+        std::fs::write(&path, format!("target ARM:LE:32:v7:default\nregion 0x10000 r-x file=stub.bin\n{head}")).unwrap();
+        let doc = json(&["decompile-all", path.to_str().unwrap(), "--memory-map", "--json"]);
+        check(&doc, &starts);
+        let stub = rows(&doc)[0].1.to_owned();
+        assert!(stub.contains("sub_10028") && stub.contains("sub_10034") && stub.contains("sub_10040"), "{stub}");
+    }
+    // A raw image of the same bytes lists the same functions.
+    let raw = dir.path().join("stub.bin");
+    let args = ["--raw-image", "--target", "ARM:LE:32:v7:default", "--base", "0x10000", "--isa", "thumb", "--entry", "0x10000:arm"];
+    check(&json(&[&["decompile-all", raw.to_str().unwrap(), "--json"][..], &args].concat()), &starts);
+    // A stripped ELF whose entry is the stub too, except that its
+    // `funcstart_patterns` pass folds the continuation the stub's body runs
+    // through into the stub.
+    let elf = dir.path().join("stub.elf");
+    std::fs::write(&elf, arm_images::elf(&bytes, &[], &[])).unwrap();
+    let doc = json(&["decompile-all", elf.to_str().unwrap(), "--json"]);
+    check(&doc, &[0x10000, 0x10028, 0x10034, 0x10040, 0x10050, 0x10054]);
+    assert!(rows(&doc)[0].1.contains("sub_10034"), "{doc}");
 }

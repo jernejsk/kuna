@@ -262,6 +262,11 @@ fn a_declared_function_between_two_opposite_mode_callees_keeps_its_mode() {
     assert!(code(&rows, 0x8200).contains("return a0 + 3;"), "{rows:?}");
 }
 
+/// The bytes of [`ISLAND`].
+pub(crate) fn island_bytes() -> Vec<u8> {
+    hex_bytes(ISLAND)
+}
+
 fn hex_bytes(hex: &str) -> Vec<u8> {
     (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect()
 }
@@ -312,4 +317,20 @@ fn a_blx_does_not_turn_the_calls_above_its_target_into_a32_for_the_sweep() {
     // t_user as A32.
     let rows = functions(image.path(), "functions", "0x8000", "thumb", &["0x8001"]);
     assert_eq!(addresses(&rows), [0x8000, 0x8004, 0x8018, 0x8020], "{rows:?}");
+}
+
+#[test]
+fn an_entry_or_a_declared_start_states_its_own_mode() {
+    let image = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(image.path(), hex_bytes(ISLAND)).unwrap();
+    // a_helper alone: `:arm` places it over --isa thumb.
+    let rows = run(image.path(), "decompile-all", "0x8000", "thumb", &["--entry", "0x8024:arm", "--addr", "0x8024"]);
+    assert!(code(&rows, 0x8024).contains("a0 * 5"), "{rows:?}");
+    // An odd --define-function start is Thumb in an A32 load, as an odd entry is.
+    for declare in [&["--define-function", "0x8035"][..], &["--entry", "0x8035"][..]] {
+        let mut extra = vec!["--entry", "0x8010"];
+        extra.extend_from_slice(declare);
+        let rows = run(image.path(), "decompile-all", "0x8000", "arm", &extra);
+        assert!(code(&rows, 0x8034).contains("sub_802c("), "{declare:?}: {rows:?}");
+    }
 }
