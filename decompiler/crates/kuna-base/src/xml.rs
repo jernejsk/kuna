@@ -2578,7 +2578,8 @@ mod tests {
         // and kuna-calleesets / a hand-written i386 callee returns the carry it sets
         // and kuna-prototype-storage / a prototype places its parameters and result in stated storage
         // and kuna-pe-reloc-switch / an i386 PE's relocations end an unchecked jump table
-        assert_eq!(count, 1207, "corpus file count drifted");
+        // and kuna-ptrentry-pe-eh / an i386 PE's EH funclets and jump labels are no functions
+        assert_eq!(count, 1208, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors

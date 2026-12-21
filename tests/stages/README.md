@@ -2180,3 +2180,10 @@ it, and a carry an `xor` leaves is no result. Strict fix with one pass.
 prototype`) takes `@<storage>` after a parameter and after the list, as
 `callproto` does: a routine reads its argument in EAX and returns the carry,
 in its own body and at each call.
+
+`kuna-ptrentry-pe-eh.xml` checks that `ptrentry` on an i386 PE
+(`ptrentry_pe_eh_i386.exe`) lists no code that runs on another function's
+frame: the MSVC C++ EH handler thunk a frame pushes, the unwind funclets its
+FuncInfo names, and the labels of a jump through a frame slot loaded from a
+`.data` table. The callees of a `.data` call table, a stored callback and the
+catch block stay functions.
