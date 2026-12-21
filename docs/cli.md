@@ -806,7 +806,7 @@ One directive per `--assert`, keyed by intent rather than by phase:
 
 | directive | what it states |
 |---|---|
-| `prototype <func> <C declaration>` | the signature of `<func>` — a name or an entry address (parameter names and calling convention included) |
+| `prototype <func> <C declaration>` | the signature of `<func>` — a name or an entry address (parameter names and calling convention included; `@<storage>` after a parameter or the list places it, as in `callproto`) |
 | `param [<func>::]<i> <storage> <C typedecl>` | the storage and type of one input |
 | `return [<func>::]<storage> <C typedecl>` | the storage and type of the return value |
 | `name [<func>::]<symbol> <newname>` | rename a local |
@@ -1511,6 +1511,26 @@ place the convention gives it (`int a @R8D`, `char *s @[stack,0x8,8]`), and a
 without one are placed by the convention around those that have one. An address where the function
 makes no call is **rejected** with `No call is made at this address`, and of
 two directives for one call the later is applied and the earlier **rejected**.
+
+**`prototype` places storage the same way.** A hand-written routine often
+takes its arguments and returns its result in registers no compiler spec
+model names, and every call and the routine's own body should read them
+there. The same `@<storage>` annotations after a parameter or after the
+list state it once, for the function and all its callers; a flag is
+storage too:
+
+```console
+$ kuna decompile ./prog.exe sub_401000 \
+      --assert 'prototype 0x401018 bool check(int x @EAX) @CF'
+  v1 = sub_401018(a0 & 7);
+  if (!v1)
+```
+
+Unlike `callproto`, `prototype` may name a calling convention; the
+parameters without `@<storage>` are placed by it around the stated ones.
+The console spelling is `map prototype <func> <C declaration>`, and like
+every directive it can come from an `--assert @FILE` list, which
+`decompile-project` takes as well.
 
 `comment`, `flow`, `callproto`, `name` and `type` describe the inside of one
 function body and have no cross-function reading, so qualifying one with a

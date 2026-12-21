@@ -2576,7 +2576,8 @@ mod tests {
         // and kuna-8051-pointer-spaces / an 8051 access and global name the code or external RAM space
         // and kuna-ptrentry-pe-i386 / an i386 PE's functions only relocated addresses reach
         // and kuna-calleesets / a hand-written i386 callee returns the carry it sets
-        assert_eq!(count, 1205, "corpus file count drifted");
+        // and kuna-prototype-storage / a prototype places its parameters and result in stated storage
+        assert_eq!(count, 1206, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors

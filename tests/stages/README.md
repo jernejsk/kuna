@@ -2172,3 +2172,7 @@ on hand-written i386 routines (`calleesets_pe_i386.exe`): two callers take
 the carry a callee sets with `stc`/`clc` before each `ret`, directly or
 through a wrapper that returns straight after its call, the callee returns
 it, and a carry an `xor` leaves is no result. Strict fix with one pass.
+`kuna-prototype-storage.xml` checks that `map prototype` (`--assert
+prototype`) takes `@<storage>` after a parameter and after the list, as
+`callproto` does: a routine reads its argument in EAX and returns the carry,
+in its own body and at each call.

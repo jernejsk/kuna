@@ -914,11 +914,12 @@ pub(crate) fn bind_prototype(
     decl: &str,
 ) -> IfaceResult<()> {
     use std::cell::RefCell;
-    let decl = decl.trim();
-    let text = if decl.ends_with(';') {
-        format!("extern {decl}")
+    let (bare, storage) = crate::kuna_callproto::split_storage(decl.trim()).map_err(IfaceError::execution)?;
+    let bare = bare.trim();
+    let text = if bare.ends_with(';') {
+        format!("extern {bare}")
     } else {
-        format!("extern {decl};")
+        format!("extern {bare};")
     };
     let (parsed, captured) = {
         let dcp = dcp_mut(status)?;
@@ -949,6 +950,7 @@ pub(crate) fn bind_prototype(
         .conf
         .as_mut()
         .ok_or_else(|| IfaceError::execution("No load image present"))?;
+    crate::kuna_callproto::place_storage(prog, &mut pieces, storage).map_err(IfaceError::execution)?;
     let target = crate::assertions::resolve_proto_target(prog, func)
         .map_err(IfaceError::execution)?;
     let model = crate::assertions::declared_model(prog, &model);

@@ -22,7 +22,7 @@ pub(crate) const NO_CALL: &str = "No call is made at this address";
 
 /// Where one `@<storage>` annotation was written.
 #[derive(Debug, PartialEq)]
-enum Place {
+pub(crate) enum Place {
     Param(usize),
     Return,
 }
@@ -53,6 +53,17 @@ pub(crate) fn parse(prog: &ConsoleProgram, decl: &str) -> Result<PrototypePieces
              cannot name {model}; place its parameters with @<storage>"
         ));
     }
+    place_storage(prog, &mut pieces, storage)?;
+    Ok(pieces)
+}
+
+/// Put each `@<storage>` annotation on the parsed pieces: a parameter's on
+/// its slot, the one after the list on the return value.
+pub(crate) fn place_storage(
+    prog: &ConsoleProgram,
+    pieces: &mut PrototypePieces,
+    storage: Vec<(Place, String)>,
+) -> Result<(), String> {
     for (place, token) in storage {
         let token = crate::assertsyntax::normalize_storage(&token);
         let mut stream = crate::interface::CommandStream::new(&token);
@@ -87,7 +98,7 @@ pub(crate) fn parse(prog: &ConsoleProgram, decl: &str) -> Result<PrototypePieces
             }
         }
     }
-    Ok(pieces)
+    Ok(())
 }
 
 /// Is a call made by the instruction at `callpoint`?
@@ -98,7 +109,7 @@ pub(crate) fn has_call_at(fd: &Funcdata, callpoint: &Address) -> bool {
 }
 
 /// Separate the `@<storage>` annotations from the C declaration they sit in.
-fn split_storage(decl: &str) -> Result<(String, Vec<(Place, String)>), String> {
+pub(crate) fn split_storage(decl: &str) -> Result<(String, Vec<(Place, String)>), String> {
     let bytes = decl.as_bytes();
     let mut open = None;
     let mut depth = 0usize;
