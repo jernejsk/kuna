@@ -224,6 +224,18 @@ pub(crate) fn scan_strings(file: &object::File, min_len: usize) -> Vec<StringFac
 ///
 /// (kuna) A run that starts on a pointer slot holding an address of the image is
 /// a table entry, not text, and is not emitted. See [`kuna_ptrslot`].
+/// The pass's ASCII facts for an image without an object file: the strings
+/// in every region that holds bytes, as [`scan_strings`] reads every loaded,
+/// initialized section.
+pub fn string_facts_in(view: &dyn crate::kuna_imageview::ImageView) -> AnalysisOutput {
+    let strings = view
+        .regions()
+        .into_iter()
+        .flat_map(|region| scan_run(region.byte_slice(), region.address, DEFAULT_ASCII_MIN_LEN))
+        .collect();
+    AnalysisOutput { strings, ..Default::default() }
+}
+
 pub struct StringLiteralPass {
     /// Minimum visible ASCII string length.
     pub min_len: usize,

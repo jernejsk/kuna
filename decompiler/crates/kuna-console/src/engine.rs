@@ -3333,8 +3333,18 @@ impl ConsoleProgram {
                 .collect(),
             &self.raw_excluded_spans,
         );
-        let seeds: Vec<u64> =
+        let mut seeds: Vec<u64> =
             self.pending_synthetic_entries.iter().map(|addr| addr.get_offset()).collect();
+        // A memory map's code regions get the prologue-pattern starts an object
+        // image's sections get (`funcstart_patterns`); a raw image keeps its seeds.
+        if self.arch().analysis_funcstart_patterns {
+            if let Some(view) = self.image_view() {
+                let patterns = kuna_analysis::listing::xrefs::discovery_seeds_in(&view, &[], true);
+                seeds.extend(patterns.into_iter().filter(|&vma| {
+                    exec.iter().any(|&(lo, hi)| (lo..hi).contains(&vma))
+                }));
+            }
+        }
         assertion_roots.retain(|&vma| exec.iter().any(|&(lo, hi)| (lo..hi).contains(&vma)));
         let declared: Vec<u64> = declared.iter().copied()
             .filter(|&vma| exec.iter().any(|&(lo, hi)| (lo..hi).contains(&vma)))
@@ -5375,6 +5385,15 @@ pub(crate) fn bootstrap_memory_map(
     prog.analysis_code_space = Some(code_space);
     prog.raw_address_units = Some((word_size, arm32));
     prog.memory_map = Some(mapped);
+    // (`strings`) The map's regions are scanned as an object's sections are, so
+    // a pointer to a literal prints as the literal.
+    if word_size == 1 {
+        let strings = prog
+            .image_view()
+            .map(|view| kuna_analysis::strings::string_facts_in(&view))
+            .unwrap_or_default();
+        prog.pending_analysis.push(("strings", strings));
+    }
     Ok(prog)
 }
 

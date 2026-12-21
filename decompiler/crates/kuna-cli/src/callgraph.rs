@@ -81,6 +81,12 @@ impl CallGraph {
             graph.index.publish_called_modes(prog.arch());
             return Ok(graph);
         }
+        // A memory map is headerless too: walk its regions.
+        if let Some(view) = prog.image_view() {
+            let graph = CallGraph::walk(prog, &view, measured);
+            graph.index.publish_called_modes(prog.arch());
+            return Ok(graph);
+        }
         let bytes = image_bytes(binary, pref)?;
         let file = kuna_analysis::loadimage_object::parse_object(&bytes)
             .map_err(|e| format!("could not parse {binary}: {e}"))?;

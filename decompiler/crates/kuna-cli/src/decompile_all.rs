@@ -28,6 +28,7 @@ use kuna_console::engine::{
     bootstrap_from_raw, ArmIsa, Bootstrap, ConsoleProgram, EntryLookupError,
     EntrySelector, FunctionEntry, ObjectLocation,
 };
+use kuna_console::kuna_mapfile::{MapFile, ResolvedMap};
 // The decompile loop + result shape live in the shared decompile-project core
 // (`kuna_console::project` — also reused by the `kuna_wasm` front-end).
 use kuna_console::project::{
@@ -123,6 +124,9 @@ pub(crate) struct Args {
     pub(crate) isa: Option<ArmIsa>,
     /// Treat the input as one headerless, contiguous code image.
     pub(crate) raw_image: bool,
+    /// (kuna) `--memory-map`: the input is a memory-map file laying out a
+    /// headerless image, read and checked against the command line.
+    pub(crate) memory_map: Option<std::sync::Arc<ResolvedMap>>,
     /// Address assigned to raw file offset zero.
     pub(crate) base: Option<u64>,
     /// The concrete mode `auto` resolved to — passed verbatim to a `--jobs`
@@ -198,6 +202,7 @@ impl Args {
             sleighpath: None,
             isa: None,
             raw_image: false,
+            memory_map: None,
             base: None,
             mode: "auto",
             jobs: 1,
@@ -219,6 +224,12 @@ impl Args {
     /// The Mach-O fat-slice preference this run's `--slice` / `--target` names.
     pub(crate) fn slice_pref(&self) -> SlicePref {
         kuna_analysis::loader::macho_fat::slice_pref(self.slice.as_deref(), self.target.as_deref())
+    }
+
+    /// A headerless input: `--raw-image` or `--memory-map`. Its numeric
+    /// selectors are in target address units.
+    pub(crate) fn headerless(&self) -> bool {
+        self.raw_image || self.memory_map.is_some()
     }
 
     /// Whether the decompile runs the markup render: the `--json` line mappings
@@ -1945,6 +1956,23 @@ fn load_program_with_rust_profiles(
 
     let spec_roots = spec_roots(args.sleighpath.as_deref());
     let target = args.target.as_deref().unwrap_or("");
+    if let Some(map) = &args.memory_map {
+        if jobs::decode_lanes(args) > 1 {
+            eprintln!("[kuna --jobs] decode: serial (a memory map's discovery walk has no lanes)");
+        }
+        let prog = Bootstrap::new(&spec_roots)
+            .target(&map.target)
+            .arm_isa(map.isa)
+            .memory_map(&binary, &map.map)
+            .map_err(|e| {
+                let detail = e.explain();
+                if detail.contains("No sleigh specification") {
+                    return format!("could not build an architecture for {binary}: {detail}\nnote: {}", paths::SPECS_HINT);
+                }
+                map.explain(detail)
+            })?;
+        return finish_program_load(prog, args, defaults, request, &binary);
+    }
     let prog = if args.raw_image && matches!(defaults, DriverDefaults::RawView) {
         Bootstrap::new(&spec_roots).target(target).arm_isa(args.isa)
             .raw_view(&binary, args.base.expect("raw parser requires --base"))
@@ -2127,7 +2155,7 @@ fn resolve_targets_with_policy(
     // loaded the image, and selecting on it would hide everything discovery
     // found from it.
     for selector in &args.addrs {
-        let selector = match (args.raw_image, selector) {
+        let selector = match (args.headerless(), selector) {
             (true, EntrySelector::Numeric(entry)) => EntrySelector::Numeric(
                 prog.input_code_offset(*entry)
                     .map_err(|error| error.explain().to_string())?,
@@ -3133,7 +3161,7 @@ pub(crate) fn mode_options_for_binary(
     binary: &str,
     explicit: Vec<(String, String)>,
 ) -> Result<Vec<(String, String)>, String> {
-    Ok(mode_and_options_for_binary(mode, binary, explicit)?.options)
+    Ok(mode_and_options_for_binary(mode, binary, None, explicit)?.options)
 }
 
 struct ResolvedMode {
@@ -3144,10 +3172,13 @@ struct ResolvedMode {
 fn mode_and_options_for_binary(
     mode: Option<&str>,
     binary: &str,
+    loaded_size: Option<u64>,
     explicit: Vec<(String, String)>,
 ) -> Result<ResolvedMode, String> {
     let requested = mode.unwrap_or("auto");
-    let size = if kuna_decomp::modes::mode_is_automatic(requested) {
+    let size = if let Some(size) = loaded_size.filter(|_| kuna_decomp::modes::mode_is_automatic(requested)) {
+        size
+    } else if kuna_decomp::modes::mode_is_automatic(requested) {
         let image = match crate::loadtime::last_option_value(&explicit, "dyldimage") {
             Some(value) => kuna_decomp::kuna_dyldcache::image_name(value).map(str::to_string),
             None => kuna_decomp::kuna_dyldcache::selected_image(),
@@ -3216,6 +3247,7 @@ pub(crate) fn parse_args_with_filters(
     let mut sleighpath: Option<String> = None;
     let mut isa: Option<ArmIsa> = None;
     let mut raw_image = false;
+    let mut memory_map = false;
     let mut base: Option<u64> = None;
     let mut saw_entry = false;
     let mut saw_language = false;
@@ -3404,6 +3436,10 @@ pub(crate) fn parse_args_with_filters(
             "--slice" => slice = Some(take(argv, &mut i, "--slice")?),
             "--isa" => isa = ArmIsa::parse(&take(argv, &mut i, "--isa")?)?,
             "--raw-image" => raw_image = true,
+            "--memory-map" if matches!(cmd, "functions" | "decompile-all" | "decompile-project") => {
+                memory_map = true
+            }
+            "--memory-map" => return Err(format!("--memory-map is not supported by {cmd} yet")),
             "--base" => base = Some(parse_hex(&take(argv, &mut i, "--base")?)?),
             "--target" => target = Some(take(argv, &mut i, "--target")?),
             "--sleighpath" => sleighpath = Some(take(argv, &mut i, "--sleighpath")?),
@@ -3449,7 +3485,7 @@ pub(crate) fn parse_args_with_filters(
         if !filters.summary || !json {
             return Err("--rust-signature-manifest requires functions --summary --json".into());
         }
-        if raw_image || slice.is_some() || target.is_some() || isa.is_some()
+        if raw_image || memory_map || slice.is_some() || target.is_some() || isa.is_some()
             || !assertions.is_empty() || !func_decls.is_empty() || !boundaries.is_empty()
             || options.iter().any(|(name, _)| matches!(name.as_str(), "dyldimage" | "kernelcache"))
         {
@@ -3474,6 +3510,9 @@ pub(crate) fn parse_args_with_filters(
         }
     }
 
+    if raw_image && memory_map {
+        return Err("--raw-image and --memory-map are two ways to load a headerless image; use one".into());
+    }
     if raw_image {
         if cmd == "decompile-graph" {
             return Err("--raw-image is not supported by decompile-graph".into());
@@ -3503,14 +3542,49 @@ pub(crate) fn parse_args_with_filters(
         if filters.reachable_from.is_some() || filters.summary {
             return Err("--reachable-from and --summary require object-file metadata and do not apply to --raw-image input".into());
         }
+    } else if memory_map {
+        if base.is_some() {
+            return Err("--base does not apply to --memory-map input; each region line states its address".into());
+        }
+        if slice.is_some() {
+            return Err("--slice does not apply to --memory-map input".into());
+        }
+        if filters.reachable_from.is_some() || filters.summary {
+            return Err("--reachable-from and --summary require object-file metadata and do not apply to --memory-map input".into());
+        }
+        if addrs
+            .iter()
+            .chain(entry_seeds.iter())
+            .any(|selector| !matches!(selector, EntrySelector::Numeric(_)))
+        {
+            return Err("--memory-map entries must be numeric addresses".into());
+        }
     } else {
         if base.is_some() {
             return Err("--base requires --raw-image".into());
         }
         if saw_entry {
-            return Err("--entry requires --raw-image".into());
+            return Err("--entry requires --raw-image or --memory-map".into());
         }
     }
+    // (kuna) The map names the language and the decode mode unless the command
+    // line overrides them, so the run's target and ISA are the resolved ones.
+    let memory_map = if memory_map {
+        let entries: Vec<u64> = entry_seeds
+            .iter()
+            .chain(addrs.iter())
+            .filter_map(|selector| match selector {
+                EntrySelector::Numeric(entry) => Some(*entry),
+                _ => None,
+            })
+            .collect();
+        let resolved = MapFile::read(&binary)?.resolve(target.as_deref(), isa, &entries)?;
+        target = Some(resolved.target.clone());
+        isa = resolved.isa;
+        Some(std::sync::Arc::new(resolved))
+    } else {
+        None
+    };
 
     // (kuna outlang, DIV-80) The auto policy: with no `--language` and no
     // explicit `--option setlanguage`, follow the binary. `decompile-project` and
@@ -3538,8 +3612,10 @@ pub(crate) fn parse_args_with_filters(
     // auto-inject skips, `apply_runtime_options`) reads `args.options`, so this
     // is the single wire point for decompile-all, decompile-project, and
     // functions.
+    // A map's own size says nothing; `auto` sizes the bytes it loads.
+    let map_size = memory_map.as_ref().map(|map| map.loaded_bytes());
     let ResolvedMode { name: concrete_mode, options: merged } =
-        mode_and_options_for_binary(mode.as_deref(), &binary, options)?;
+        mode_and_options_for_binary(mode.as_deref(), &binary, map_size, options)?;
     options = merged;
     // (kuna `calleereginputs custom`, `usercall`) Deciding a selection takes
     // the preset's whole inventory: its call graph must list every caller. Only
@@ -3570,6 +3646,9 @@ pub(crate) fn parse_args_with_filters(
                 "--jobs does not apply to --raw-image input (the entry seeds are the load)"
                     .into(),
             );
+        }
+        if memory_map.is_some() {
+            return Err("--jobs does not apply to --memory-map input; use --jobs 1".into());
         }
         if svd.is_some() {
             return Err("--svd requires --jobs 1".into());
@@ -3651,6 +3730,7 @@ pub(crate) fn parse_args_with_filters(
             sleighpath,
             isa,
             raw_image,
+            memory_map,
             base,
             mode: concrete_mode,
             jobs,
@@ -3747,6 +3827,7 @@ fn usage_decompile_all() {
          \x20                   [--svd FILE] \\\n\
          \x20                   [--option N V].. [--isa auto|arm|thumb] [--slice ARCH] [--target T] [--sleighpath D]\n\
          \x20                   [--raw-image --target T --base VMA (--entry|--addr VMA)..]\n\
+         \x20                   [--memory-map [--entry|--addr VMA].. [--isa arm|thumb] [--target T]]\n\
          \n\
          Decompile every CODE-backed function in one in-process load (load-once,\n\
          decompile-many).  --json emits {{binary,count,functions:[{{name,address,code,error,warnings,variables,..}}]}};\n\
@@ -3824,9 +3905,24 @@ fn usage_decompile_all() {
          that function reaches through the call graph; --sort addr|size|name orders\n\
          (size is largest first) and --limit N caps. A narrowed --json document also\n\
          carries `total`, the count before narrowing. --summary skips the decompile\n\
-         entirely and reports the orientation document (see `kuna functions -h`)."
+         entirely and reports the orientation document (see `kuna functions -h`).\n"
     );
+    eprintln!("{MEMORY_MAP_HELP}");
 }
+
+/// (kuna) The `--memory-map` part of the whole-binary surfaces' help.
+pub(crate) const MEMORY_MAP_HELP: &str = "\
+--memory-map reads <binary> as a memory-map file: a headerless image made of
+several regions. One directive per line, '#' starts a comment:
+  target <SLEIGH-language-id>
+  isa arm|thumb
+  region <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile]
+  entry <addr>[=<name>]
+  vectors cortex-m <addr> [slots=<n>]
+A region without file= is zero-filled; only it may be volatile. Numbers are
+hex with 0x; addresses in target units, offset and size in bytes. Paths are
+relative to the map file. A Cortex-M vector table implies Thumb. --target
+and --isa override the file; --entry and --addr add entries; --base is refused.";
 
 fn usage_functions() {
     eprintln!(
@@ -3837,6 +3933,7 @@ fn usage_functions() {
          \x20               [--boundaries S-E[=N]|@FILE].. [--strict-boundaries] \\\n\
          \x20               [--mode auto|reliable|aggressive|fast] [--isa auto|arm|thumb] [--slice ARCH] [--target T] [--sleighpath D]\n\
          \x20               [--raw-image --target T --base VMA (--entry|--addr VMA)..]\n\
+         \x20               [--memory-map [--entry|--addr VMA].. [--isa arm|thumb] [--target T]]\n\
          \x20               [--rust-signature-manifest PATH (requires --summary --json)]\n\
          \x20               [--apply-rust-signatures PATH (trusted manifest; --jobs 1)]\n\
          \n\
@@ -3868,8 +3965,9 @@ fn usage_functions() {
          serial one byte for byte; one stderr line says how many lanes ran, or why\n\
          it declined. There is no worker pool here -- nothing is decompiled.\n\
          Discovering no function at all exits 1 with the reason on stderr and in\n\
-         the document's `error` field (a packed image is named as such)."
+         the document's `error` field (a packed image is named as such).\n"
     );
+    eprintln!("{MEMORY_MAP_HELP}");
 }
 
 #[cfg(test)]
@@ -4120,6 +4218,24 @@ mod mode_tests {
                 assert_eq!(resolved.options, expected);
             }
         }
+    }
+
+    #[test]
+    fn a_memory_map_sizes_auto_by_the_bytes_it_loads() {
+        let image = sparse_binary(kuna_decomp::modes::AUTO_FAST_MIN_BYTES);
+        let map = image.with_extension("map");
+        let file = image.file_name().unwrap().to_str().unwrap();
+        std::fs::write(
+            &map,
+            format!("target x86:LE:32:default\nregion 0x0 r-x file={file}\nregion 0x10000000 rw- size=0x10000000\nentry 0x0\n"),
+        )
+        .unwrap();
+        let args = parse_args(&[map.to_string_lossy().into_owned(), "--memory-map".into()], "functions").unwrap();
+        // Neither the map file's size nor the zero fill: the 2 MiB of file bytes.
+        assert_eq!(args.mode, "fast");
+        assert_eq!(args.target.as_deref(), Some("x86:LE:32:default"));
+        std::fs::remove_file(map).unwrap();
+        std::fs::remove_file(image).unwrap();
     }
 
     #[test]

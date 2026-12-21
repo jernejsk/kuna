@@ -13662,7 +13662,9 @@ the C++ inheritance chain modeled by composition:
   (`CODE` when executable, `NOLOAD` when zero-filled, `READONLY` when
   byte-backed without write access) and one segment; `get_readonly` reports only
   byte-backed regions without write access, so zero-filled regions read as zero
-  bytes without folding into constants.
+  bytes without folding into constants. The live CLI reaches it through
+  `--memory-map`, whose map file
+  `decompiler/crates/kuna-console/src/kuna_mapfile.rs (MapFile)` reads.
 
 (kuna) **Image views for whole-image walks.**
 `decompiler/crates/kuna-analysis/src/kuna_imageview.rs (ImageView)` lets the
