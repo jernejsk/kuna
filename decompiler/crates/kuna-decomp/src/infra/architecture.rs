@@ -1662,6 +1662,9 @@ pub struct Architecture {
     /// decoded at most once for the whole run, which is what keeps the probe off
     /// the critical path of a whole-binary `decompile-all`.  Stays empty unless
     /// `option calleedeadarg` is live.
+    /// (kuna `calleesets`) Whether a callee sets a `calleesets` output before
+    /// each return, by `(entry space, entry, register space, register, size)`.
+    pub kuna_callee_sets_cache: std::collections::HashMap<(int4, uintb, int4, uintb, int4), bool>,
     pub kuna_callee_dead_cache: std::collections::HashMap<
         (int4, uintb),
         std::rc::Rc<crate::kuna_calleedeadarg::CalleeEntryDead>,
@@ -3088,6 +3091,7 @@ impl Architecture {
             kuna_wide: crate::kuna_bejoin::WideCache::default(),
             kuna_callwide: crate::p4_calls::kuna_callwide::ProofSlot::default(),
             kuna_outline_twins: None,
+            kuna_callee_sets_cache: std::collections::HashMap::new(),
             kuna_callee_dead_cache: std::collections::HashMap::new(),
             kuna_callee_memory_cache: std::collections::HashMap::new(),
             kuna_swift_self_first_cache: std::collections::HashMap::new(),
@@ -7455,6 +7459,7 @@ impl Architecture {
         flags |= crate::p4_calls::kuna_calleereads::decode(pentry)?;
         flags |= crate::p4_calls::kuna_inplaceret::decode(pentry)?;
         flags |= crate::p4_calls::kuna_callsiteout::decode(pentry)?;
+        flags |= crate::p4_calls::kuna_calleesets::decode(pentry)?;
         let mut entry = crate::fspec::ParamEntry::seed(
             group, type_, space, addressbase, size, minsize, alignment, flags, normalstack,
             grouped, prev, self.manage(),

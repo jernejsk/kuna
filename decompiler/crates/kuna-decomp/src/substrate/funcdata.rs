@@ -687,6 +687,9 @@ pub struct Funcdata {
     /// — the only place the disassembly engine is still reachable — and read at
     /// the input-trial scoring seam
     /// ([`crate::kuna_calleedeadarg::trial_is_dead_in_callee`]).
+    /// (kuna `calleesets`) The direct callees proven to set a `calleesets`
+    /// output before each return ([`crate::p4_calls::kuna_calleesets::seed`]).
+    kuna_callee_sets: std::collections::BTreeSet<(int4, kuna_base::types::uintb, int4, kuna_base::types::uintb, int4)>,
     kuna_callee_entry_dead: std::collections::HashMap<
         (int4, kuna_base::types::uintb),
         std::rc::Rc<crate::kuna_calleedeadarg::CalleeEntryDead>,
@@ -1131,6 +1134,7 @@ impl Funcdata {
             kuna_argkeep_readers: std::collections::HashSet::new(),
             kuna_wide: None,
             kuna_callwide: None,
+            kuna_callee_sets: std::collections::BTreeSet::new(),
             kuna_callee_entry_dead: std::collections::HashMap::new(),
             kuna_swift_self_unread: std::collections::HashSet::new(),
             kuna_hiddenret_vetoed: std::collections::HashSet::new(),
@@ -1623,6 +1627,21 @@ impl Funcdata {
         key: &crate::p4_calls::kuna_argkeep::TreeKey,
     ) -> Option<&crate::kuna_rustabi::CalleeReturnWrites> {
         self.kuna_argkeep_trees.get(key).map(|r| r.as_ref())
+    }
+
+    /// (kuna `calleesets`) Record the callees proven to set a `calleesets` output.
+    pub fn kuna_set_callee_sets(
+        &mut self,
+        found: std::collections::BTreeSet<(int4, kuna_base::types::uintb, int4, kuna_base::types::uintb, int4)>,
+    ) {
+        self.kuna_callee_sets = found;
+    }
+
+    /// (kuna `calleesets`) The callees proven to set a `calleesets` output.
+    pub fn kuna_callee_sets(
+        &self,
+    ) -> &std::collections::BTreeSet<(int4, kuna_base::types::uintb, int4, kuna_base::types::uintb, int4)> {
+        &self.kuna_callee_sets
     }
 
     /// (kuna `calleedeadarg`) Record what a probe of `entry`'s body proved about

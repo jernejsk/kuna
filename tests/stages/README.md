@@ -2166,3 +2166,9 @@ so is the helper only a handler calls; the labels of a `jmp` through a `.data`
 table, an SEH scope table's filter and handler, a label stored in the stack
 frame and a pushed return address are not. With `ptrentry off` only `start`
 is listed.
+
+`kuna-calleesets.xml` checks the `calleesets` CF output of `x86win.cspec`
+on hand-written i386 routines (`calleesets_pe_i386.exe`): two callers take
+the carry a callee sets with `stc`/`clc` before each `ret`, directly or
+through a wrapper that returns straight after its call, the callee returns
+it, and a carry an `xor` leaves is no result. Strict fix with one pass.

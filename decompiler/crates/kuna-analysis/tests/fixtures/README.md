@@ -3776,3 +3776,14 @@ to the labels `l0`@`0x401045` and `l1`@`0x40104c`; an SEH scope table `start` pu
 the filter `filt`@`0x401054` and handler `hand`@`0x40105a`, and `pad`@`0x401062` is stored
 in a stack-frame slot. Source and recipe in `ptrentry_pe_i386.s` (clang 23 and lld-link 23).
 Used by `tests/stages/kuna-ptrentry-pe-i386.xml`.
+
+### `calleesets_pe_i386.exe` — a carry flag returned by hand-written i386 routines
+
+`calleesets_pe_i386.exe` (2,048 bytes, PE32/i386, SHA-256
+`bd16b67293740da7774b1394f02519ed666bc09225e51ad040150eb1cf3fb890`) is clean-room:
+`check`@`0x401018` sets the carry with `stc` or clears it with `clc` before each `ret`,
+`wrap`@`0x401027` returns straight after calling it, and `start`@`0x401000` and
+`twice`@`0x401031` branch on the carry after their calls; `cmpz`@`0x401048` ends with
+`xor eax,eax; ret` and `other`@`0x401051` sets the carry before calling it. Source and
+recipe in `calleesets_pe_i386.s` (clang 23 and lld-link 23). Used by
+`tests/stages/kuna-calleesets.xml`.

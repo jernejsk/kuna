@@ -1906,6 +1906,12 @@ pub fn park_recovered(
     if arch.symboltab.function_proto_pieces_across_scopes(entry).is_some() {
         return Err(Decline::Declared);
     }
+    // (kuna `calleesets`) A result only a body proof places: the types would
+    // be re-bound to the convention's own result storage.
+    let output = proto.get_output();
+    if crate::p4_calls::kuna_calleesets::is_gated(proto, &output.get_address(), output.get_size()) {
+        return Err(Decline::NonCanonicalStorage);
+    }
     let (mut pieces, mut storage) = recovered_pieces(proto, name)?;
     if mode.states_types_only() {
         let arity_sound = arch.pass_through && arity_claim_sound(arch, entry, &pieces, &storage);
