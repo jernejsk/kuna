@@ -5,7 +5,9 @@
      the lower register), then ACC for the compiler's common-code helpers.
      DPTR, ACC and B follow the arguments for library helpers. A call
      clobbers every working register, as without global register
-     optimisation. -->
+     optimisation. A callee that leaves a register alone keeps it live
+     across the call, so the callee's body (calleereads) decides which
+     registers a call passes. -->
 <compiler_spec>
   <global>
     <range space="CODE"/>
@@ -18,25 +20,25 @@
   <default_proto>
     <prototype name="__keil" extrapop="-2" stackshift="-2" strategy="register">
       <input>
-        <pentry minsize="1" maxsize="2">
+        <pentry minsize="1" maxsize="2" calleereads="true">
           <register name="R6R7"/>
         </pentry>
-        <pentry minsize="1" maxsize="2">
+        <pentry minsize="1" maxsize="2" calleereads="true">
           <register name="R4R5"/>
         </pentry>
-        <pentry minsize="1" maxsize="2">
+        <pentry minsize="1" maxsize="2" calleereads="true">
           <register name="R2R3"/>
         </pentry>
-        <pentry minsize="1" maxsize="1">
+        <pentry minsize="1" maxsize="1" calleereads="true">
           <register name="R1"/>
         </pentry>
-        <pentry minsize="1" maxsize="2">
+        <pentry minsize="1" maxsize="2" calleereads="true">
           <register name="DPTR"/>
         </pentry>
-        <pentry minsize="1" maxsize="1">
+        <pentry minsize="1" maxsize="1" calleereads="true">
           <register name="ACC"/>
         </pentry>
-        <pentry minsize="1" maxsize="1">
+        <pentry minsize="1" maxsize="1" calleereads="true">
           <register name="B"/>
         </pentry>
       </input>

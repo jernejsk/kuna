@@ -313,6 +313,33 @@ impl CalleeEntryDead {
         self.cuts.iter().all(|c| (off..end).all(|b| c.contains(&(idx, b))))
     }
 
+    /// Does this summary prove that no path reads any byte of `[addr, addr+size)`
+    /// before writing it, in a body that calls nothing and leaves nothing
+    /// undecoded?
+    pub fn proves_unread(&self, addr: &Address, size: int4) -> bool {
+        if !self.complete
+            || size <= 0
+            || self.cuts.is_empty()
+            || !self.named_cuts.is_empty()
+            || !self.opaque_cuts.is_empty()
+            || self.lost
+            || self.undecodable
+        {
+            return false;
+        }
+        let Some(sp) = addr.get_space() else { return false };
+        if self.reg_idx < 0 || sp.get_index() != self.reg_idx {
+            return false;
+        }
+        let (idx, off) = (self.reg_idx, addr.get_offset());
+        let end = off.wrapping_add(size as u64);
+        end >= off
+            && !self
+                .reads
+                .iter()
+                .any(|&(ridx, roff, rsz)| ridx == idx && roff < end && off < roff + rsz as u64)
+    }
+
     /// Does this summary show some path READING any byte of `[addr, addr+size)`
     /// before writing it — the callee consuming the register as an input?
     ///

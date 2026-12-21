@@ -2131,3 +2131,8 @@ that entry with `B` as an argument instead of truncating to an empty body.
 `kuna-8051-keil-byte-result.xml` checks that a one-byte call result is found
 when the call has an earlier one-byte output trial: the caller reads R5 before
 the call, the callee writes R5 and returns in R7.
+
+`kuna-8051-keil-callee-reads.xml` checks the Keil model's `calleereads`
+input entries: a register a callee leaves alone stays live past the call, so
+the callee's body decides whether a call passes it. A callee that reads only
+DPTR takes no stale R7 or ACC argument.
