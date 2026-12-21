@@ -744,6 +744,13 @@ and decodes fully, never reads it. Otherwise the trial is scored as upstream.
 clobbers R0-R7, but a callee that leaves a register alone keeps it live across
 the call, so the value a caller set for one call also reaches the next call's
 trial.
+The kuna `<pentry inplace="true">` attribute on an output entry keeps the
+entry as a call's result but holds a function's own return value there only
+when, at every live RETURN, the value is computed from the entry's incoming
+value (`kuna_inplaceret.rs (drop_fresh)`). `false` is the default; any other
+value fails the decode. `keil-8051.cspec` sets it on DPTR, where Keil's
+pointer helpers return `DPTR + offset` and which nearly every other function
+leaves holding the last address it used.
 
 Generic R6 O32 and O64 pass structure and union results through a pointer
 in `a0`, including results smaller than one register. The pointer consumes

@@ -2568,7 +2568,8 @@ mod tests {
         // and kuna-8051-fallthru-entry / code running into another entry without a call tail-calls it
         // and kuna-8051-keil-byte-result / a one-byte call result is found among several one-byte output trials
         // and kuna-8051-keil-callee-reads / the Keil callee's body decides which registers a call passes
-        assert_eq!(count, 1199, "corpus file count drifted");
+        // and kuna-8051-keil-dptr-result / a Keil pointer helper returns the DPTR it was given, updated
+        assert_eq!(count, 1200, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors

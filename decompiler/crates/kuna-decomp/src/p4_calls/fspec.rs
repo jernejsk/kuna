@@ -179,6 +179,8 @@ pub mod param_entry_flags {
     pub const FLOAT_LEFT: uint4 = 0x2000;
     /// (kuna) The callee's body settles whether a trial here is an argument (`calleereads="true"`).
     pub const CALLEE_READS: uint4 = 0x4000;
+    /// (kuna) An output that holds a result only as its incoming value, updated (`inplace="true"`).
+    pub const INPLACE: uint4 = 0x8000;
 }
 
 /// Characterization of how a memory range relates to a [`ParamEntry`] (C++
@@ -318,6 +320,10 @@ impl ParamEntry {
     /// (kuna) Does the callee's body settle a trial in this entry (`calleereads`)?
     pub fn is_callee_reads(&self) -> bool {
         (self.flags & param_entry_flags::CALLEE_READS) != 0
+    }
+    /// (kuna) Does a function's own result here have to be its incoming value, updated (`inplace`)?
+    pub fn is_inplace(&self) -> bool {
+        (self.flags & param_entry_flags::INPLACE) != 0
     }
     /// Get the address space containing this entry (C++ `getSpace`).
     pub fn get_space(&self) -> &Rc<AddrSpace> {

@@ -2136,3 +2136,8 @@ the call, the callee writes R5 and returns in R7.
 input entries: a register a callee leaves alone stays live past the call, so
 the callee's body decides whether a call passes it. A callee that reads only
 DPTR takes no stale R7 or ACC argument.
+
+`kuna-8051-keil-dptr-result.xml` checks the Keil model's `inplace` DPTR
+output: a pointer helper returns the DPTR it was given, updated, and its
+caller reads it, while a function that only leaves DPTR pointing somewhere
+returns nothing there.

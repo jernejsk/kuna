@@ -1,0 +1,56 @@
+<decompilertest>
+<binaryimage arch="8051:BE:16:default:keil">
+<!--
+    Keil's pointer helpers return in DPTR, updated from the DPTR they were
+    given; the caller reads it right after the call. A function that only
+    leaves DPTR pointing somewhere returns nothing there.
+
+      0x0000 MOV   DPTR,#0x1000
+      0x0003 MOV   A,#0x3
+      0x0005 MOV   B,#0x4
+      0x0008 LCALL 0x0020
+      0x000b MOVX  A,@DPTR
+      0x000c MOV   P1,A
+      0x000e RET
+      0x0020 MUL   AB           func1: DPTR += A * B
+      0x0021 ADD   A,DPL
+      0x0023 MOV   DPL,A
+      0x0025 MOV   A,B
+      0x0027 ADDC  A,DPH
+      0x0029 MOV   DPH,A
+      0x002b RET
+      0x0030 MOV   DPTR,#0x2000 func2: *0x2000 = 5, DPTR left at 6
+      0x0033 MOV   A,#0x5
+      0x0035 MOVX  @DPTR,A
+      0x0036 MOV   DPTR,#0x6
+      0x0039 RET
+-->
+<bytechunk space="CODE" offset="0x0">
+901000740375F004120020E0F59022
+</bytechunk>
+<bytechunk space="CODE" offset="0x20">
+A42582F582E5F03583F58322
+</bytechunk>
+<bytechunk space="CODE" offset="0x30">
+9020007405F090000622
+</bytechunk>
+<symbol space="CODE" offset="0x0" name="func0"/>
+<symbol space="CODE" offset="0x20" name="func1"/>
+<symbol space="CODE" offset="0x30" name="func2"/>
+</binaryimage>
+<script>
+  <com>lo fu func0</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>lo fu func1</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>lo fu func2</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>quit</com>
+</script>
+<stringmatch name="Keil 8051 DPTR result #1: the caller reads the helper's DPTR" min="1" max="1">= \*\(char \*\)func1\(0x1000,3,4\);</stringmatch>
+<stringmatch name="Keil 8051 DPTR result #2: the helper returns DPTR" min="0" max="0">void func1\(</stringmatch>
+<stringmatch name="Keil 8051 DPTR result #3: a DPTR left behind is no result" min="1" max="1">void func2\(void\)</stringmatch>
+</decompilertest>
