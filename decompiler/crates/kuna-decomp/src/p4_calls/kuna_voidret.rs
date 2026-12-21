@@ -336,7 +336,17 @@ pub fn record(arch: &mut Architecture, entry: &Address, data: &Funcdata) {
         if let Some(used) = used {
             file_use(arch, callee, used);
         }
-        let Some(storage) = read.and_then(|(a, z)| crate::p4_calls::kuna_callsiteout::own_claim(data, fc.proto(), a, z)) else {
+        // A `calleesets` result the callee is proven to set is its own.
+        let claim = |(a, z): (Address, int4)| {
+            if crate::p4_calls::kuna_calleesets::is_gated(fc.proto(), &a, z)
+                && crate::p4_calls::kuna_calleesets::proven(data, fc.get_entry_address(), &a, z)
+            {
+                Some((a, z))
+            } else {
+                crate::p4_calls::kuna_callsiteout::own_claim(data, fc.proto(), a, z)
+            }
+        };
+        let Some(storage) = read.and_then(claim) else {
             continue;
         };
         if let Some(stub) = fc.plt_stub().and_then(key) {
@@ -1016,8 +1026,14 @@ pub fn due(arch: &mut Architecture) -> BTreeSet<(int4, uintb)> {
     let mut force: Vec<((int4, uintb), (Address, int4))> = Vec::new();
     let mut withdraw: Vec<(int4, uintb)> = Vec::new();
     let mut displace: Vec<(int4, uintb)> = Vec::new();
+    let gated = arch.default_fp().map(|m| crate::p4_calls::kuna_calleesets::gated_entries(m)).unwrap_or_default();
     for callee in &unsettled {
-        let Some(claims) = ledger.read.get(callee) else { continue };
+        let Some(all) = ledger.read.get(callee) else { continue };
+        // A proven `calleesets` result counts only where no caller reads another
+        // register: a routine returning its status in the carry and a value
+        // beside it keeps the value.
+        let plain: Vec<(Address, int4)> = all.iter().filter(|c| !gated.contains(c)).cloned().collect();
+        let claims = if plain.is_empty() { all } else { &plain };
         let Some(first) = claims.first() else { continue };
         let space = |a: &Address| a.get_space().map(|s| s.get_index());
         let same = claims.iter().all(|(a, _)| space(a) == space(&first.0) && a.get_offset() == first.0.get_offset());

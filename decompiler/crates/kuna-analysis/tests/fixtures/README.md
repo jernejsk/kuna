@@ -3595,3 +3595,13 @@ whose slots are adjustor thunks). Used by `tests/stages/kuna-vftableshape.xml`.
 `xor eax,eax; ret` and `other`@`0x401051` sets the carry before calling it. Source and
 recipe in `calleesets_pe_i386.s` (clang 23 and lld-link 23). Used by
 `tests/stages/kuna-calleesets.xml`.
+
+### `calleesets_wrap_pe_i386.exe` — wrappers of routines that return the carry
+
+`calleesets_wrap_pe_i386.exe` (2,048 bytes, PE32/i386, SHA-256
+`d2406811eac5d83fc41f4dfd2aefdeb77399178f6923e99459b8e79a279c6122`) is clean-room:
+`wrapc`@`0x401030` only forwards the carry `check`@`0x401021` sets, and `start`@`0x401000`
+branches on it; `wrapb`@`0x40104e` forwards `both`@`0x40103a`, which returns a value in EAX
+beside the carry, and `usec`@`0x401057` branches on the carry while `usev`@`0x40106a` stores
+the value. Source and recipe in `calleesets_wrap_pe_i386.s` (clang 23 and lld-link 23).
+Used by `tests/cli/decompile-all-carry-wrapper-returns-the-carry.json`.
