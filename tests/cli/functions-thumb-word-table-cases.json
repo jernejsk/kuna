@@ -1,0 +1,39 @@
+{
+  "schema": "re-probe/1",
+  "kind": "cli",
+  "cmd": [
+    "{{KUNA}}",
+    "functions",
+    "{{BIN}}"
+  ],
+  "cwd": "{{WORK}}",
+  "env": {
+    "SLEIGHHOME": "{{SPECS}}"
+  },
+  "stdin": null,
+  "timeout_s": 120,
+  "repeat": 1,
+  "target": {
+    "binary_rel": "decompiler/crates/kuna-analysis/tests/fixtures/thumbwordswitch_le32",
+    "binary_sha256": "8067dd2046a5c6cad8324c71ec483e1d6ec1ff059680f136e284b8d48efd314a",
+    "binary_size": 4392,
+    "binary_source": "in-repo",
+    "in_repo_path": "decompiler/crates/kuna-analysis/tests/fixtures/thumbwordswitch_le32",
+    "selector": null,
+    "selector_kind": "none"
+  },
+  "expect": {
+    "exit_code": {
+      "eq": 0
+    },
+    "stdout_matches": [
+      "(?m)^0x1001e\\tsub_1001e$",
+      "(?m)^0x1001a\\tsub_1001a$"
+    ],
+    "stdout_absent": [
+      "(?m)^0x10042\\t",
+      "(?m)^0x10038\\t"
+    ]
+  },
+  "notes": "A Thumb-2 `adr rB,table; ldr.w pc,[rB,rI,lsl #2]` behind `cmp rI,#2; bhi` dispatches through a table of Thumb case addresses. The Listing walk reads it, so the cases are the dispatcher's own code and no case body is listed as a function."
+}

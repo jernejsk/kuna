@@ -12987,6 +12987,17 @@ takes longer where tables are read (`kuna functions` about 8% on betaflight and
 that libc), while a whole-binary run gets faster because no case body is
 decompiled as a function of its own. It is ARM-only and needs a walk, so it is inert without `--option listing on`.
 
+(kuna) The same reader takes GCC's other Thumb-2 dispatch, `adr rB,table;
+ldr.w pc,[rB,rI,lsl #2]`, whose table right after the dispatch holds the case
+addresses themselves. The base must be the `adr` just before the load, the
+index a register scaled by four, and the range check on `rI` is found ahead of
+the `adr` by the same rule as for `tbb`. An entry that is even (an A32 address),
+lands inside the table, or leaves the dispatcher's executable section refuses
+the whole read. On betaflight (stripped STM32F405) the tables the xrefs walk
+reports as unread drop from 18 to 1 and six gap-walk entries inside case bodies
+go away, while two functions only a case body calls are now found
+(`thumbwordswitch_le32`).
+
 **A32 tables in the reference walk.** The two A32 forms the Listing walk follows
 under `armframes` (above, `kuna_a32switch.rs`) are read by the xrefs walk too,
 with the same reader and the same option. A guarded `addls pc,pc,rN,lsl #2`
