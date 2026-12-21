@@ -2556,7 +2556,9 @@ mod tests {
         // and kuna-arm-saved-lr-return / an ARM jump to the saved lr is a return
         // and kuna-xtensa-switchsingle / kuna-x86-switchsingle / a jump through a register to one constant target keeps its ifs and loops
         // and kuna-thumbdyn / no relocation word is a code pointer and Thumb .dynamic entries decode as Thumb
-        assert_eq!(count, 1190, "corpus file count drifted");
+        // and kuna-gapwalk-callee / a function only gap-walk functions call is in the inventory
+        // and kuna-closure-roots / the callee of pointer-table roots is a function (inventory closure)
+        assert_eq!(count, 1192, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors

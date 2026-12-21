@@ -1968,7 +1968,10 @@ $ kuna functions fw.bin --json --raw-image \
 `decompile-all` decompiles the discovered inventory, not just the seed. `--addr`
 still does both, so it remains the way to narrow a raw run to named addresses.
 A function no direct call reaches and no seed names is still undiscovered;
-`--define-function` or `--assert function` declares it. Named `--functions`, section-relative selectors,
+`--define-function` or `--assert function` declares it. A declared start is
+walked like an entry on every input, an object file included, and the functions
+it calls are listed. On an object file the inventory closure also lists the
+targets of its tail jumps (`tailcallentry`'s rule), round by round. Named `--functions`, section-relative selectors,
 `--slice`, `--summary`, and `--reachable-from` are rejected. `decompile-graph`,
 `xrefs`, and `strings` still require object metadata. An image made of several
 pieces loads from a memory map instead (`--memory-map`, below). A headerless file used
@@ -3096,7 +3099,9 @@ Behaviors specific to `decompile-all`:
   entry `decompile-all` would decompile (stripped betaflight STM32F405 under
   `--mode reliable`: 1 entry listed before, 5,798 after, against the 5,797
   `decompile-all` decompiles). That costs a whole-program decode there — 0.08 s to
-  5.27 s on that firmware — which is the price of a correct answer. On x86-64
+  5.27 s on that firmware — which is the price of a correct answer. The functions
+  the gap walk accepts are roots of the inventory closure, so a function only
+  they call directly is listed too, as `kuna xrefs` already reports it. On x86-64
   `kuna functions` injects nothing and is unchanged: the Listing is measured
   entry-neutral on that architecture, so it stays the decompiling surfaces'
   default. The interactive console keeps the engine default off; an auto-selected

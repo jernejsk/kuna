@@ -148,7 +148,8 @@ fn a_dos_function_ends_where_its_flow_does() {
 
 /// org 0: the entry calls `e1` (0x10: `mov ax,1; jmp tail`) and `e2` (0x20:
 /// `test ax,ax; jnz e1; ret`, three bytes of text, `tail: inc ax; ret`).
-/// `tail` is in `e2`'s span and reached from it only through `e1`'s entry.
+/// `tail` is in `e2`'s span and reached from it only through `e1`'s entry;
+/// `e1`'s jump to it is a tail call, so it is a function of its own.
 fn branch_into_entry_module() -> Vec<u8> {
     let mut module = vec![0u8; 0x40];
     let code: [(usize, &[u8]); 4] = [
@@ -169,10 +170,13 @@ fn a_conditional_branch_into_another_entry_is_followed_as_the_decompiler_follows
     let exe = path.to_str().unwrap();
     let (inventory, _) = run(&["functions", exe, "--json"]);
     let expected: Vec<(String, u64)> =
-        [("sub_10000", 11), ("sub_10010", 5), ("sub_10020", 10)].iter().map(|&(n, s)| (n.to_string(), s)).collect();
+        [("sub_10000", 11), ("sub_10010", 5), ("sub_10020", 5), ("sub_10028", 2)].iter().map(|&(n, s)| (n.to_string(), s)).collect();
     assert_eq!(sizes(&inventory), expected, "{inventory}");
     let (c, _) = run(&["decompile", exe, "sub_10020", "--raw"]);
-    assert!(c.contains("\n0x00010028:"), "the decompiler's flow reaches the tail too: {c}");
+    assert!(
+        c.contains("Basic Block 1 0x00010010-0x00010013") && c.contains("sub_10028(); // tail-call"),
+        "the decompiler's flow follows the branch into e1 and tail-calls the tail: {c}"
+    );
     std::fs::remove_file(&path).unwrap();
 }
 

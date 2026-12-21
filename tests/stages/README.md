@@ -708,6 +708,11 @@ zero fill. The four-byte MIPS grid checks both direct and padding-adjusted
 entry candidates with delay slots. The fixture languages reuse the stock
 decoders and calling conventions through the stage corpus's `specs/` directory.
 
+`kuna-gapwalk-callee.xml` checks that a function called directly only from
+functions the gap walk (`aif`) finds is in the inventory too, on a stripped
+static AArch64 image without `.eh_frame` whose two callers are reached only
+through a function-pointer table.
+
 `kuna-sparc-call-continuation.xml` checks that raw-image discovery follows
 the continuation of a SPARC delayed call inside its caller, without adding
 it as a third function beside the caller and callee.
@@ -2093,3 +2098,7 @@ entry paints on a stripped armhf `-mthumb` PIE: the `r_info` word of an
 `R_ARM_GLOB_DAT` relocation names no function, and `frame_dummy`, which
 `INIT_ARRAY` names with the Thumb bit, decodes as Thumb, so `twice` after it
 stays a function that `main` calls.
+`kuna-closure-roots.xml` checks the inventory closure on the stripped AArch64
+`gapwalkcallee_aarch64` with `aif off`: the two functions only a `.rodata`
+pointer table reaches are `fast_funcdisc` roots, and the helper only they call
+is listed; with `fast_funcdisc off` as well nothing lists them or the helper.

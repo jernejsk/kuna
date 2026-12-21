@@ -73,20 +73,35 @@ pub enum Guard {
     NotTerminating,
     /// The target opens with a stack restore (the caller's shared epilogue).
     EpilogueStart,
+    /// The target lies inside the bytes of another decoded instruction: a jump
+    /// into the middle of an instruction is junk or obfuscation, not a start.
+    InsideInstruction,
+    /// The branch leaves a callee for a few bytes past a call to it: the callee
+    /// returns to its caller past an adjusted return address (a protector's call
+    /// fragment), so the target continues the caller.
+    PastCallSite,
 }
+
+/// The longest instruction of any supported architecture (x86's 15 bytes,
+/// rounded up), for [`inside_instruction`].
+const MAX_INSN_BYTES: u64 = 16;
 
 /// The accepted tail-call function entries, address-sorted.
 ///
-/// ARM-only (the corpus the containment model was measured on); a strict no-op
-/// on every other architecture, and on a Listing built without the reference
-/// model or the disassembly text — [`predecessors_are_branches`] and
-/// [`restores_frame`] are satisfied by an absent model rather than by evidence,
-/// so the precondition is structural and not left to the caller's gate.
-pub fn tail_call_entries(file: &object::File, listing: &Listing) -> Vec<u64> {
-    use object::read::Object;
-    if file.architecture() != object::Architecture::Arm {
-        return Vec::new();
-    }
+/// On every architecture (the containment model was measured on ARM Cortex-M;
+/// emulated on stripped AArch64 U-Boot it adds 60 real starts and 10 wrong
+/// ones, all 10 jumped to from entries that were wrong already). A no-op on a
+/// Listing built without the reference model or the disassembly text —
+/// [`predecessors_are_branches`] and [`restores_frame`] are satisfied by an
+/// absent model rather than by evidence, so the precondition is structural and
+/// not left to the caller's gate.
+pub fn tail_call_entries(_file: &object::File, listing: &Listing) -> Vec<u64> {
+    tail_call_targets(listing)
+}
+
+/// [`tail_call_entries`] of a Listing with no object file behind it (a raw
+/// image or a memory map).
+pub fn tail_call_targets(listing: &Listing) -> Vec<u64> {
     if !listing.has_refs() || !listing.has_assembly() {
         return Vec::new();
     }
@@ -123,6 +138,12 @@ fn probe(
     target: u64,
     srcs: &[u64],
 ) -> Result<(), Guard> {
+    if inside_instruction(listing, target) {
+        return Err(Guard::InsideInstruction);
+    }
+    if srcs.iter().any(|&src| past_call_site(listing, entries, src, target)) {
+        return Err(Guard::PastCallSite);
+    }
     if !predecessors_are_branches(listing, target) {
         return Err(Guard::ImpurePredecessor);
     }
@@ -136,6 +157,25 @@ fn probe(
         return Err(Guard::NotTerminating);
     }
     Ok(())
+}
+
+/// True iff a decoded instruction that starts below `target` covers it.
+fn inside_instruction(listing: &Listing, target: u64) -> bool {
+    listing
+        .instructions_in_range(target.saturating_sub(MAX_INSN_BYTES), Some(target))
+        .any(|(&vma, insn)| vma + u64::from(insn.len) > target)
+}
+
+/// True iff a call to the function holding `src` ends at most
+/// [`MAX_INSN_BYTES`] below `target`.
+fn past_call_site(listing: &Listing, entries: &[u64], src: u64, target: u64) -> bool {
+    let Some(callee) = region_of(entries, src) else { return false };
+    listing
+        .instructions_in_range(target.saturating_sub(2 * MAX_INSN_BYTES), Some(target))
+        .any(|(&vma, insn)| {
+            let end = vma + u64::from(insn.len);
+            insn.calls().contains(&callee) && end <= target && target - end < MAX_INSN_BYTES
+        })
 }
 
 /// True iff every reference into `target` is an unconditional branch — no
@@ -194,15 +234,27 @@ fn terminates(listing: &Listing, target: u64) -> bool {
     false
 }
 
-/// True iff the instruction restores the stack frame (`POP` / `VPOP` /
-/// `LDM SP!` / `ADD SP`) — an epilogue, never a function start.
+/// True iff the instruction restores the stack frame — an epilogue, never a
+/// function start: ARM `POP` / `VPOP` / `LDM SP!` / `ADD SP`; AArch64 `LDP`
+/// from the stack and `AUTIASP`/`AUTIBSP`; x86 `POP` / `LEAVE` / `ADD rSP`;
+/// RISC-V `ADDI SP` and a return-address reload; MIPS/PowerPC stack-pointer
+/// adds.
 fn restores_frame(i: &Insn) -> bool {
     let m = i.mnemonic.to_ascii_lowercase();
-    let o = i.operands.to_ascii_lowercase();
-    match m.split('.').next().unwrap_or("") {
-        "pop" | "vpop" => true,
+    let o = i.operands.to_ascii_lowercase().replace(' ', "");
+    let key = m.split('.').next().unwrap_or("");
+    match key {
+        "pop" | "vpop" | "leave" | "autiasp" | "autibsp" => true,
         "ldmia" | "ldm" | "ldmfd" => o.starts_with("sp!"),
-        "add" | "adds" => o.starts_with("sp"),
+        "ldp" => o.contains("[sp"),
+        // A positive adjustment of the stack pointer releases a frame; the
+        // negative one is how a MIPS, RISC-V or PowerPC function opens.
+        "add" | "adds" | "addi" | "addiu" | "daddiu" | "c" => {
+            let releases = !o.rsplit(',').next().unwrap_or("").starts_with('-');
+            let to_sp = ["sp,", "rsp,", "esp,", "r1,r1,"].iter().any(|reg| o.starts_with(reg));
+            to_sp && releases && (key != "c" || m == "c.addi16sp")
+        }
+        "ld" | "lw" => o.starts_with("ra,") && o.contains("(sp)"),
         _ => false,
     }
 }
@@ -250,6 +302,17 @@ mod tests {
             operands: operands.into(),
             pcode: None,
         }
+    }
+
+    #[test]
+    fn epilogue_starts_are_recognised_beyond_arm() {
+        assert!(restores_frame(&insn("ldp", "x29, x30, [sp], #0x20")), "AArch64 frame pop");
+        assert!(restores_frame(&insn("LEAVE", "")), "x86 leave");
+        assert!(restores_frame(&insn("ADD", "RSP,0x18")), "x86-64 frame release");
+        assert!(restores_frame(&insn("addi", "sp,sp,0x20")), "RISC-V frame release");
+        assert!(!restores_frame(&insn("addi", "sp,sp,-0x20")), "RISC-V frame allocation opens a function");
+        assert!(!restores_frame(&insn("stp", "x29, x30, [sp, #-0x20]!")), "AArch64 prologue");
+        assert!(!restores_frame(&insn("SUB", "RSP,0x18")), "x86-64 prologue");
     }
 
     #[test]

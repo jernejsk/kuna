@@ -48,6 +48,7 @@ mod kuna_constjump;
 mod kuna_rawarmdiscover;
 pub mod kuna_rawextent;
 pub mod kuna_tailcallentry;
+pub mod kuna_closure;
 pub mod kuna_falseentry;
 pub mod kuna_thunkentry;
 mod kuna_walkcontext;
