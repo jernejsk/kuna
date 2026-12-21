@@ -252,6 +252,12 @@ impl Declared {
         })
     }
 
+    /// The same, with `note` after the declarations' notes.
+    pub(crate) fn with_note(mut self, note: Option<String>) -> Declared {
+        self.notes.extend(note);
+        self
+    }
+
     pub(crate) fn notes(&self) -> &[String] {
         &self.notes
     }

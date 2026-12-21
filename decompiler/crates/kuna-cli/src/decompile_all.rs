@@ -132,6 +132,8 @@ pub(crate) struct Args {
     pub(crate) memory_map: Option<std::sync::Arc<ResolvedMap>>,
     /// Address assigned to raw file offset zero.
     pub(crate) base: Option<u64>,
+    /// A raw image's entry when no `--entry` or `--addr` named one: its base.
+    pub(crate) default_entry: Option<u64>,
     /// The concrete mode `auto` resolved to — passed verbatim to a `--jobs`
     /// worker so a shard cannot re-resolve a different preset.
     pub(crate) mode: &'static str,
@@ -208,6 +210,7 @@ impl Args {
             raw_image: false,
             memory_map: None,
             base: None,
+            default_entry: None,
             mode: "auto",
             jobs: 1,
             jobs_auto: false,
@@ -1289,7 +1292,7 @@ pub fn run_functions(argv: &[String]) -> i32 {
                         discovery_error.as_deref(),
                         limits.as_ref(),
                         &|address| prog.output_code_offset(address),
-                        &crate::funcdecl::Declared::of(&prog),
+                        &crate::funcdecl::Declared::of(&prog).with_note(default_entry_note(args.default_entry)),
                     )
                 })
             } else {
@@ -1441,7 +1444,7 @@ fn decompile_all(args: &mut Args, filters: &Filters) -> Result<AllRun, String> {
         targets
     };
     let interior = crate::interior::selections(&prog, args, &targets);
-    let declared = crate::funcdecl::Declared::of(&prog);
+    let declared = crate::funcdecl::Declared::of(&prog).with_note(default_entry_note(args.default_entry));
     let whole = targets.len() == discovered && args.addrs.is_empty() && args.names.is_none();
     if args.coverage && !whole {
         return Err(format!(
@@ -3240,6 +3243,7 @@ pub(crate) fn parse_args_with_filters(
     let mut raw_image = false;
     let mut memory_map = false;
     let mut base: Option<u64> = None;
+    let mut default_entry: Option<u64> = None;
     let mut saw_entry = false;
     let mut saw_language = false;
     let mut jobs: usize = 1;
@@ -3535,7 +3539,11 @@ pub(crate) fn parse_args_with_filters(
             return Err("--raw-image uses explicit --entry/--addr seeds, not --functions".into());
         }
         if addrs.is_empty() && entry_seeds.is_empty() {
-            return Err("--raw-image requires at least one --entry or --addr".into());
+            default_entry = base;
+            entry_seeds.extend(base.map(EntrySelector::Numeric));
+            if let Some(note) = default_entry_note(default_entry) {
+                kuna_base::notes::say_once(&binary, &format!("note: {note}"));
+            }
         }
         if addrs
             .iter()
@@ -3721,6 +3729,7 @@ pub(crate) fn parse_args_with_filters(
             addrs,
             entry_seeds,
             entry_isas,
+            default_entry,
             no_vars,
             omit,
             coverage,
@@ -3794,6 +3803,11 @@ pub(crate) fn rva_image_base(binary: &str, pref: SlicePref) -> Result<u64, Strin
 pub(crate) fn rebase_rva(base: u64, offset: u64) -> Result<u64, String> {
     base.checked_add(offset)
         .ok_or_else(|| format!("--rva {offset:#x}: the image base {base:#x} plus it overflows"))
+}
+
+/// What a raw image run without `--entry` or `--addr` says about its entry.
+fn default_entry_note(default_entry: Option<u64>) -> Option<String> {
+    default_entry.map(|at| format!("--raw-image without --entry or --addr: the base {at:#x} is the entry"))
 }
 
 fn parse_hex(s: &str) -> Result<u64, String> {

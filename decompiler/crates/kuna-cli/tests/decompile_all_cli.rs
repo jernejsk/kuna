@@ -1836,6 +1836,42 @@ fn raw_image_supported_surfaces_share_seed_and_base_semantics() {
     std::fs::remove_file(path).unwrap();
 }
 
+/// A raw image run without `--entry` or `--addr` starts at the base, and says so.
+#[test]
+fn raw_image_without_an_entry_starts_at_the_base() {
+    let path = common::scratch_file("raw default entry", "bin");
+    std::fs::write(&path, [0x07, 0x20, 0x70, 0x47]).unwrap();
+    let binary = path.to_string_lossy().into_owned();
+    let sp = specs();
+    let raw = ["--raw-image", "--target", "ARM:LE:32:v4t:default", "--base", "0x4000", "--isa", "thumb"];
+    let run = |cmd: &str, extra: &[&str]| {
+        let mut argv = vec![cmd, binary.as_str(), "--json", "--sleighpath", sp.as_str()];
+        argv.extend(raw);
+        argv.extend(extra);
+        run_kuna(&argv)
+    };
+    let note = "--raw-image without --entry or --addr: the base 0x4000 is the entry";
+
+    let (stdout, stderr, ok) = run("functions", &[]);
+    assert!(ok, "raw functions without an entry failed: {stderr}");
+    assert!(stderr.contains(&format!("note: {note}")), "{stderr}");
+    let listed: serde_json::Value = serde_json::from_str(&stdout).expect("valid CLI JSON");
+    assert_eq!(listed["notes"][0], note, "{stdout}");
+    let (explicit, stderr, ok) = run("functions", &["--entry", "0x4000"]);
+    assert!(ok, "raw functions --entry failed: {stderr}");
+    assert!(!stderr.contains(note), "{stderr}");
+    let explicit: serde_json::Value = serde_json::from_str(&explicit).expect("valid CLI JSON");
+    assert_eq!(listed["functions"], explicit["functions"]);
+    assert!(explicit.get("notes").is_none(), "{explicit}");
+
+    let (stdout, stderr, ok) = run("decompile-all", &[]);
+    assert!(ok, "raw decompile-all without an entry failed: {stderr}");
+    assert!(stdout.contains("return 7;"), "{stdout}");
+    let decompiled: serde_json::Value = serde_json::from_str(&stdout).expect("valid CLI JSON");
+    assert_eq!(decompiled["notes"][0], note, "{stdout}");
+    std::fs::remove_file(path).unwrap();
+}
+
 /// (kuna `rawdiscover`) A headerless image's inventory is its seeds plus what
 /// the executable bytes call, not just what the caller typed.
 ///
@@ -2186,8 +2222,6 @@ fn raw_image_rejects_missing_metadata_and_object_only_surfaces() {
          "--raw-image requires --target"),
         (&["functions", &binary, "--raw-image", "--target", target, "--entry", "0"],
          "--raw-image requires --base"),
-        (&["functions", &binary, "--raw-image", "--target", target, "--base", "0"],
-         "--raw-image requires at least one"),
         (&["functions", &binary, "--base", "0"], "--base requires --raw-image"),
         (&["functions", &binary, "--entry", "0"], "--entry requires --raw-image"),
         (&["functions", &binary, "--raw-image", "--target", target, "--base", "0",
