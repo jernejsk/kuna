@@ -1,0 +1,47 @@
+<decompilertest>
+<!-- No upstream issue: the x86-64 form of kuna-xtensa-switchsingle.xml.
+     Parity with Ghidra's Funcdata::removeJumpTable (funcdata_block.cc),
+     which clears FlowBlock::f_switch_out on the block of the removed table's
+     BRANCHIND. Stage: P3 RuleSwitchSingle feeding P8 CollapseStructure.
+     Always on, no option.
+
+     Hand-written x86-64 (GNU as 2.42, as -64; objcopy -O binary -j .text):
+
+       jloop @0x1000: xor eax,eax; mov ecx,8; lea rdx,[rip+1f];
+                      1: movzx esi,byte [rdi]; add eax,esi; inc rdi;
+                      test ecx,ecx; je 2f; dec ecx; jmp rdx; 2: ret
+       jfwd  @0x1020: lea rdx,[rip+1f]; mov eax,edi; jmp rdx; ud2;
+                      1: test eax,eax; je 2f; add eax,5; 2: add eax,1; ret
+       cloop @0x1040, cfwd @0x1060: the same code with each jmp rdx replaced
+                      by a direct jmp to the same target.
+
+     Each jmp rdx has one constant destination. The block kept
+     f_switch_out after RuleSwitchSingle removed its one-entry table, so
+     structuring aborted and the condition printed as a bare statement
+     ("(!v2);" in jloop) with the loop missing. -->
+<binaryimage arch="x86:LE:64:default">
+<bytechunk space="ram" offset="0x1000">31c0b908000000488d15000000000fb63701f048ffc785c97404ffc9ffe2c3cc488d150600000089f8ffe20f0b85c0740383c00583c001c3cccccccccccccccc31c0b908000000488d15000000000fb63701f048ffc785c97404ffc9ebf0c3cc488d150600000089f8eb020f0b85c0740383c00583c001c3</bytechunk>
+<symbol space="ram" offset="0x1000" name="jloop"/>
+<symbol space="ram" offset="0x1020" name="jfwd"/>
+<symbol space="ram" offset="0x1040" name="cloop"/>
+<symbol space="ram" offset="0x1060" name="cfwd"/>
+</binaryimage>
+<script>
+<com>lo fu jloop</com>
+<com>decompile</com>
+<com>print C</com>
+<com>lo fu jfwd</com>
+<com>decompile</com>
+<com>print C</com>
+<com>lo fu cloop</com>
+<com>decompile</com>
+<com>print C</com>
+<com>lo fu cfwd</com>
+<com>decompile</com>
+<com>print C</com>
+</script>
+<stringmatch name="SWITCHSINGLE x86 #1: a jump through a register to one constant target keeps the if after it" min="2" max="2">^  if \(v1\)$</stringmatch>
+<stringmatch name="SWITCHSINGLE x86 #2: a loop closed by a jump through a register prints as a loop" min="2" max="2">^ *while\( true \) \{$</stringmatch>
+<stringmatch name="SWITCHSINGLE x86 #3: the loop exit test stays a break" min="2" max="2">^    if \(!v2\) break;$</stringmatch>
+<stringmatch name="SWITCHSINGLE x86 #4: no branch condition prints as a bare statement" min="0" max="0">^ *\(!?v[12]\);$</stringmatch>
+</decompilertest>

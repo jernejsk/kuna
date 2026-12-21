@@ -74,6 +74,10 @@ fn a_stem_is_one_the_slugs_leave_whole() {
         ),
         ("WARNING: funcboundflow: fall-through reached the next function entry", "funcboundflow"),
         ("WARNING: calltrampoline: 0x0044a677 discards the return address", "calltrampoline"),
+        (
+            "WARNING: blockstructure: structuring stopped part way; branches and loops below may be missing",
+            "blockstructure",
+        ),
         ("WARNING: ptrarith problems", "other"),
         ("WARNING: Unknown: data", "other"),
     ] {

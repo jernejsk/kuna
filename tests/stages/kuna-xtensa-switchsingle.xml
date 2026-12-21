@@ -1,0 +1,52 @@
+<decompilertest>
+<!-- No upstream issue: parity with Ghidra's Funcdata::removeJumpTable
+     (funcdata_block.cc), which clears FlowBlock::f_switch_out on the block of
+     the removed table's BRANCHIND. Stage: P3 RuleSwitchSingle (switch model)
+     feeding P8 CollapseStructure. Always on, no option.
+
+     Hand-assembled Xtensa (LLVM 18 llvm-mc -triple=xtensa, call0 code):
+
+       jfwd  @0x100:  movi a8,0x106; jx a8; beqz a2,1f; addi a2,a2,5;
+                      1: addi a2,a2,1; ret
+       jloop @0x112:  movi a4,0; movi a6,0x118;
+                      0: l8ui a5,a2,0; add a4,a4,a5; addi a2,a2,1;
+                      beqz a3,1f; addi a3,a3,-1; jx a6; 1: or a2,a4,a4; ret
+       cfwd  @0x200, cloop @0x212: the same code with each jx replaced by a
+                      direct j to the same target.
+
+     Each jx has one constant destination. Jump-table recovery gives a
+     one-entry table and RuleSwitchSingle turns the BRANCHIND into a BRANCH.
+     The block kept f_switch_out after its table was removed, so
+     CollapseStructure's ruleBlockSwitch matched it, found no table and
+     aborted structuring. ActionBlockStructure dropped the error and the
+     half-collapsed graph printed each CBRANCH as a bare condition statement
+     (jfwd "(a0);", jloop "(!a1);"), with the if and the loop missing.
+     #1-#4 fail on the default pipeline before the fix (counts 1, 1, 1, 2).
+     With the fix jfwd and jloop print as cfwd and cloop (direct jumps). -->
+<binaryimage arch="Xtensa:LE:32:default">
+<bytechunk space="ram" offset="0x100">82a106a0080016220022c20522c20180000042a00062a11852020050448022c20116530032c3ffa00600402420800000</bytechunk>
+<bytechunk space="ram" offset="0x200">82a106c6ffff16220022c20522c20180000042a00062a11852020050448022c20116530032c3ff46fbff402420800000</bytechunk>
+<symbol space="ram" offset="0x100" name="jfwd"/>
+<symbol space="ram" offset="0x112" name="jloop"/>
+<symbol space="ram" offset="0x200" name="cfwd"/>
+<symbol space="ram" offset="0x212" name="cloop"/>
+</binaryimage>
+<script>
+<com>lo fu jfwd</com>
+<com>decompile</com>
+<com>print C</com>
+<com>lo fu jloop</com>
+<com>decompile</com>
+<com>print C</com>
+<com>lo fu cfwd</com>
+<com>decompile</com>
+<com>print C</com>
+<com>lo fu cloop</com>
+<com>decompile</com>
+<com>print C</com>
+</script>
+<stringmatch name="SWITCHSINGLE #1: a jump through a register to one constant target keeps the if after it" min="2" max="2">^  if \(a0\)$</stringmatch>
+<stringmatch name="SWITCHSINGLE #2: a loop closed by a jump through a register prints as a loop" min="2" max="2">^ *while\( true \) \{$</stringmatch>
+<stringmatch name="SWITCHSINGLE #3: the loop exit test stays a break" min="2" max="2">^    if \(!a1\) break;$</stringmatch>
+<stringmatch name="SWITCHSINGLE #4: no branch condition prints as a bare statement" min="0" max="0">^ *\(!?a[01]\);$</stringmatch>
+</decompilertest>
