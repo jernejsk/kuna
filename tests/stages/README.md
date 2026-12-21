@@ -2093,6 +2093,11 @@ kept in `[ebp-0xd]` and named `stack - 0x11` (#1); main named the buffer's slot,
 (hand-written i386) the copy's only own location is the argument pushed for a
 call, so it keeps the slot of the variable it copies, `stack - 0x8` (#6).
 `option varhomes all` lists every location for both (#4, #7).
+`kuna-closure-roots.xml` checks the inventory closure on the stripped AArch64
+`gapwalkcallee_aarch64` with `aif off`: the two functions only a `.rodata`
+pointer table reaches are `fast_funcdisc` roots, and the helper only they call
+is listed; with `fast_funcdisc off` as well nothing lists them or the helper.
+
 `kuna-thumbdyn.xml` checks the ARM pointer scans and the Thumb `.dynamic`
 entry paints on a stripped armhf `-mthumb` PIE: the `r_info` word of an
 `R_ARM_GLOB_DAT` relocation names no function, and `frame_dummy`, which
@@ -2102,3 +2107,8 @@ stays a function that `main` calls.
 `gapwalkcallee_aarch64` with `aif off`: the two functions only a `.rodata`
 pointer table reaches are `fast_funcdisc` roots, and the helper only they call
 is listed; with `fast_funcdisc off` as well nothing lists them or the helper.
+
+`kuna-dataptr.xml` checks `ptrentry` off ARM on the stripped static AArch64
+`dataptr_aarch64`: the targets of a const struct of callbacks, a const array
+and `.init_array` are functions, and so is the helper only one of them calls;
+with `ptrentry off` none of them is.

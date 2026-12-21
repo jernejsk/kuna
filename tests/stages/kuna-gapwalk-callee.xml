@@ -15,7 +15,8 @@
 
     Stage: P1 program prep (Listing walk, aif), with the options every
     non-x86-64 whole-binary run injects. This rides option aif: the second
-    arm, with aif off, lists none of the three.
+    arm, with aif off, lists none of the three. Both arms turn ptrentry off,
+    which reads the same table as data pointers and finds h1 and h2 too.
 
     Image: decompiler/crates/kuna-analysis/tests/fixtures/gapwalkcallee_aarch64
     (gapwalkcallee_aarch64.c).
@@ -29,6 +30,7 @@
   <com>option listing on</com>
   <com>option aif on</com>
   <com>option funcstart_patterns on</com>
+  <com>option ptrentry off</com>
   <com>read symbols</com>
   <com>functions</com>
   <com>clear architecture</com>
@@ -36,6 +38,7 @@
   <com>option listing on</com>
   <com>option aif off</com>
   <com>option funcstart_patterns on</com>
+  <com>option ptrentry off</com>
   <com>read symbols</com>
   <com>functions</com>
   <com>quit</com>

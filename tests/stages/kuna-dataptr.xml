@@ -1,0 +1,38 @@
+<decompilertest>
+<binaryimage arch="AARCH64:LE:64:v8A:default">
+<!--
+    kuna analysis (ptrentry off ARM): a function only a data pointer names is
+    a function, and so is what it calls (inventory closure).
+
+    Image: decompiler/crates/kuna-analysis/tests/fixtures/dataptr_aarch64
+    (source dataptr.c), a stripped static AArch64 executable without
+    relocations. op_open (0x4001a0) and op_close (0x4001c0) sit in a const
+    struct, cb_zero, cb_twice and cb_mix (0x4001d0, 0x4001e0, 0x4001f0) in a
+    const array, and init_hook (0x400180) in .init_array; helper_a
+    (0x400190) is called only by op_open. Before, only _start was listed. The
+    word scan of the non-executable sections now names all six and the
+    closure walks op_open to helper_a. With `ptrentry off` none of them is
+    listed.
+-->
+<bytechunk space="ram" offset="0x1000" readonly="true">c0035fd6</bytechunk>
+<symbol space="ram" offset="0x1000" name="stub"/>
+</binaryimage>
+<script>
+  <com>clear architecture</com>
+  <com>load file decompiler/crates/kuna-analysis/tests/fixtures/dataptr_aarch64</com>
+  <com>option listing on</com>
+  <com>option funcstart_patterns on</com>
+  <com>read symbols</com>
+  <com>functions</com>
+  <com>clear architecture</com>
+  <com>load file decompiler/crates/kuna-analysis/tests/fixtures/dataptr_aarch64</com>
+  <com>option listing on</com>
+  <com>option funcstart_patterns on</com>
+  <com>option ptrentry off</com>
+  <com>read symbols</com>
+  <com>functions</com>
+  <com>quit</com>
+</script>
+<stringmatch name="Data pointers #1: the struct, array and init_array targets are functions only with ptrentry on" min="6" max="6">0x4001[8ac-f]0 sub_4001[8ac-f]0</stringmatch>
+<stringmatch name="Data pointers #2: op_open's callee is a function only with ptrentry on" min="1" max="1">0x400190 sub_400190</stringmatch>
+</decompilertest>

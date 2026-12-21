@@ -1332,26 +1332,36 @@ pub fn run_listing_consumers_replaying_observed(
     // the `ldr pc,[pc,r]` switch-table shape — plus a terminating-routine validity
     // check with no length floor. See `aif::kuna_ptrentry`.
     //
-    // Its accepted targets are emitted as an additive `entries` fact and are
-    // deliberately NOT re-seeded into the walk (unlike Stages 2-3), nor roots of
-    // the inventory closure below: measured, the re-seed drops 734
-    // already-recovered entries through the walk's tail-call absorption. Being
-    // purely additive is what makes "never removes an entry" a property of the
-    // wiring. ARM-only inside `pointer_entry_seeds`, so every non-ARM object is a
-    // strict no-op.
+    // Its accepted targets are emitted as an additive `entries` fact. On ARM they
+    // are deliberately NOT re-seeded into the walk (unlike Stages 2-3):
+    // measured, the re-seed drops 734 already-recovered entries through the
+    // walk's tail-call absorption. Elsewhere the pointers are data words of
+    // pointer width (`data_entry_seeds`), and the accepted targets are roots of
+    // the inventory closure below.
     vouched.extend(frame_pointers.iter().flatten().copied());
     let mut ptrentry_out: Vec<u64> = Vec::new();
     if let Some(checked) = &frame_aif {
         ptrentry_out.clone_from(&checked.pointer_entries);
     } else if arch.analysis_listing && arch.analysis_ptrentry {
         if let Some(code_space) = arch.manage().get_default_code_space() {
-            ptrentry_out = crate::aif::kuna_ptrentry::pointer_entry_seeds(
-                &file,
-                &listing,
-                translate,
-                std::rc::Rc::clone(code_space),
-                listing.exec_ranges(),
-            );
+            ptrentry_out = if file.architecture() == object::Architecture::Arm {
+                crate::aif::kuna_ptrentry::pointer_entry_seeds(
+                    &file,
+                    &listing,
+                    translate,
+                    std::rc::Rc::clone(code_space),
+                    listing.exec_ranges(),
+                )
+            } else {
+                crate::aif::kuna_ptrentry::data_entry_seeds(
+                    &file,
+                    bytes,
+                    &listing,
+                    translate,
+                    std::rc::Rc::clone(code_space),
+                    listing.exec_ranges(),
+                )
+            };
         }
     }
     let mut fast_pointer_seeds = Vec::new();
@@ -1391,8 +1401,9 @@ pub fn run_listing_consumers_replaying_observed(
         }
     }
     // (kuna `closure`) Every function the inventory lists is walked, whichever
-    // source listed it: the gap walk's entries, the pointer roots of
-    // `fast_funcdisc`, the load-time oracles' entries, the starts the caller
+    // source listed it: the gap walk's entries, the data-pointer roots of
+    // `ptrentry` (off ARM) and the pointer roots of `fast_funcdisc`, the
+    // load-time oracles' entries, the starts the caller
     // declared, and, round by round,
     // the tail-call targets of everything walked, until a round adds nothing.
     // So the functions a listed function calls or tail-jumps to are listed too,
@@ -1401,6 +1412,9 @@ pub fn run_listing_consumers_replaying_observed(
     // A resume equals a fresh build from the grown seeds, but the gap walk and
     // the pointer passes have already run, so their entries stay listed.
     if walk_committed && !frames_recovered {
+        if file.architecture() != object::Architecture::Arm {
+            closure_roots.extend(ptrentry_out.iter().copied());
+        }
         closure_roots.extend(fast_pointer_seeds.iter().copied());
         closure_roots.extend(committed_entries.iter().copied());
         closure_roots.extend(user_seeds.iter().copied());
