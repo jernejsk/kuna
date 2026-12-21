@@ -941,6 +941,12 @@ impl ConsoleProgram {
         self.memory_map.as_ref().map(|bytes| self.view_of(bytes))
     }
 
+    /// (kuna) The bytes a memory map loaded, for a view ([`Self::view_of`])
+    /// that outlives a borrow of the program.
+    pub fn memory_map_bytes(&self) -> Option<Arc<MappedBytes>> {
+        self.memory_map.clone()
+    }
+
     /// (kuna `protoorder`) A headerless image (`--raw-image`) as a whole-image
     /// walk reads it: each section the raw loader publishes, with the bytes the
     /// loader holds there (overlays included). Read it through

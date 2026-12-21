@@ -3450,10 +3450,7 @@ pub(crate) fn parse_args_with_filters(
             "--slice" => slice = Some(take(argv, &mut i, "--slice")?),
             "--isa" => isa = ArmIsa::parse(&take(argv, &mut i, "--isa")?)?,
             "--raw-image" => raw_image = true,
-            "--memory-map" if matches!(cmd, "functions" | "decompile-all" | "decompile-project") => {
-                memory_map = true
-            }
-            "--memory-map" => return Err(format!("--memory-map is not supported by {cmd} yet")),
+            "--memory-map" => memory_map = true,
             "--base" => base = Some(parse_hex(&take(argv, &mut i, "--base")?)?),
             "--target" => target = Some(take(argv, &mut i, "--target")?),
             "--sleighpath" => sleighpath = Some(take(argv, &mut i, "--sleighpath")?),
@@ -3481,6 +3478,9 @@ pub(crate) fn parse_args_with_filters(
     if !rvas.is_empty() {
         if raw_image {
             return Err(RVA_RAW_IMAGE.into());
+        }
+        if memory_map {
+            return Err(RVA_MEMORY_MAP.into());
         }
         let base = rva_image_base(&binary, kuna_analysis::loader::macho_fat::slice_pref(slice.as_deref(), target.as_deref()))?;
         for (at, offset) in rvas {
@@ -3585,10 +3585,10 @@ pub(crate) fn parse_args_with_filters(
     // line overrides them, so the run's target and ISA are the resolved ones.
     let memory_map = if memory_map {
         let entries = numeric_entries(&entry_seeds, &addrs, &entry_isas);
-        let resolved = MapFile::read(&binary)?.resolve(target.as_deref(), isa, &entries)?;
+        let resolved = read_memory_map(&binary, target.as_deref(), isa, &entries)?;
         target = Some(resolved.target.clone());
         isa = resolved.isa;
-        Some(std::sync::Arc::new(resolved))
+        Some(resolved)
     } else {
         None
     };
@@ -3772,6 +3772,10 @@ fn parse_count(v: &str, flag: &str) -> Result<u64, String> {
 pub(crate) const RVA_RAW_IMAGE: &str =
     "--rva adds the image base the file declares, and a raw image declares none; add --base to the offset and pass --addr";
 
+/// (kuna) The `--rva` refusal on a memory map.
+pub(crate) const RVA_MEMORY_MAP: &str =
+    "--rva adds the image base the file declares, and a memory map declares none; pass the address with --addr";
+
 /// (kuna, issue #1971) The image base an `--rva` offset is added to
 /// ([`kuna_analysis::loadimage_object::static_image_base`]), read from the
 /// bytes the load maps.
@@ -3829,6 +3833,91 @@ fn numeric_entries(
         })
         .chain(entry_isas.iter().map(|&(at, isa)| kuna_console::engine::LoadEntry::new(at).isa(isa)))
         .collect()
+}
+
+/// (kuna) Read the memory map at `binary` and apply the command line to it:
+/// `target` and `isa` override the file's, `entries` add to its own.
+pub(crate) fn read_memory_map(
+    binary: &str,
+    target: Option<&str>,
+    isa: Option<ArmIsa>,
+    entries: &[kuna_console::engine::LoadEntry],
+) -> Result<std::sync::Arc<ResolvedMap>, String> {
+    Ok(std::sync::Arc::new(MapFile::read(binary)?.resolve(target, isa, entries)?))
+}
+
+/// (kuna) `--memory-map` and `--entry` on a command that is not a
+/// whole-binary surface. The map loads through [`Args::with_memory_map`] and
+/// [`mode_options_for_input`], as `kuna functions` loads it, so every command
+/// sees one function inventory with one set of decode modes.
+#[derive(Default)]
+pub(crate) struct MapFlags {
+    pub(crate) memory_map: bool,
+    entries: Vec<kuna_console::engine::LoadEntry>,
+    lists: crate::listfile::ListReader,
+}
+
+impl MapFlags {
+    /// Take `argv[*i]` when it is one of these flags; `false` leaves it alone.
+    pub(crate) fn take(&mut self, argv: &[String], i: &mut usize) -> Result<bool, String> {
+        match argv[*i].as_str() {
+            "--memory-map" => self.memory_map = true,
+            "--entry" => {
+                let value = take(argv, i, "--entry")?;
+                let parse = |entry: &str| -> Result<kuna_console::engine::LoadEntry, String> {
+                    let (at, isa) = split_entry_mode(entry)?;
+                    let at = parse_hex(at)?;
+                    let entry = kuna_console::engine::LoadEntry::new(at);
+                    Ok(match isa {
+                        Some(isa) => entry.isa(isa),
+                        None => entry,
+                    })
+                };
+                self.entries.extend(self.lists.read("--entry", &value)?.parse_each("--entry", parse, parse)?);
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// The map to load, or `None` without `--memory-map`.
+    pub(crate) fn resolve(
+        &self,
+        binary: &str,
+        target: Option<&str>,
+        isa: Option<ArmIsa>,
+    ) -> Result<Option<std::sync::Arc<ResolvedMap>>, String> {
+        if !self.memory_map {
+            if !self.entries.is_empty() {
+                return Err("--entry requires --memory-map here".into());
+            }
+            return Ok(None);
+        }
+        read_memory_map(binary, target, isa, &self.entries).map(Some)
+    }
+}
+
+/// [`mode_options_for_binary`], except that `auto` sizes a memory map by the
+/// bytes it loads, as the whole-binary surfaces do.
+pub(crate) fn mode_options_for_input(
+    mode: Option<&str>,
+    binary: &str,
+    map: Option<&ResolvedMap>,
+    explicit: Vec<(String, String)>,
+) -> Result<Vec<(String, String)>, String> {
+    Ok(mode_and_options_for_binary(mode, binary, map.map(ResolvedMap::loaded_bytes), explicit)?.options)
+}
+
+impl Args {
+    /// (kuna) Load `map` as the input, in its resolved language and mode.
+    pub(crate) fn with_memory_map(mut self, map: Option<&std::sync::Arc<ResolvedMap>>) -> Args {
+        if let Some(map) = map {
+            self.target = Some(map.target.clone());
+            self.isa = map.isa;
+            self.memory_map = Some(std::sync::Arc::clone(map));
+        }
+        self
+    }
 }
 
 fn parse_entry_selector(s: &str) -> Result<EntrySelector, String> {
@@ -3955,7 +4044,7 @@ pub(crate) const MEMORY_MAP_HELP: &str = "\
 several regions. One directive per line, '#' starts a comment:
   target <SLEIGH-language-id>
   isa arm|thumb
-  region <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile] [isa=arm|thumb]
+  region <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile] [isa=arm|thumb] [name=<name>]
   entry <addr>[=<name>] [arm|thumb]
   vectors cortex-m <addr> [slots=<n>]
   vectors arm <addr>

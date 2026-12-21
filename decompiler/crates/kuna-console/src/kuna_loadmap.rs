@@ -82,6 +82,8 @@ pub struct LoadRegion {
     /// else states one; `None` takes the load's ISA. Only an executable
     /// region may state it.
     pub isa: Option<ArmIsa>,
+    /// The region's name, reported where an object file's section names are.
+    pub name: Option<String>,
 }
 
 impl LoadRegion {
@@ -95,6 +97,7 @@ impl LoadRegion {
             execute: false,
             volatile: false,
             isa: None,
+            name: None,
         }
     }
 
@@ -109,6 +112,7 @@ impl LoadRegion {
             execute: false,
             volatile: false,
             isa: None,
+            name: None,
         }
     }
 
@@ -143,6 +147,12 @@ impl LoadRegion {
     /// default in place of the load's ISA.
     pub fn isa(mut self, isa: ArmIsa) -> Self {
         self.isa = Some(isa);
+        self
+    }
+
+    /// Name the region.
+    pub fn named(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
         self
     }
 }

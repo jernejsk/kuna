@@ -3875,11 +3875,10 @@ and `FIQ_Handler` on the Cortex-M terms (reset always, another only when no
 other slot shares it). A map holds one kind of table; with no ISA an ARM table
 implies `ArmIsa::Arm`, and either table kind may sit in a load of the other
 mode only for the ARM table (a Cortex-M table still needs Thumb).
-The CLI's `--memory-map` (`functions`, `decompile-all`, `decompile-project`)
-reads the text form of a map through
+The CLI's `--memory-map` reads the text form of a map through
 `decompiler/crates/kuna-console/src/kuna_mapfile.rs (MapFile)`: `target`,
-`isa`, `region` (a file slice or zero fill, with permissions, `volatile` and
-`isa=`), `entry` (with an optional `arm`/`thumb` mode) and `vectors cortex-m`
+`isa`, `region` (a file slice or zero fill, with permissions, `volatile`,
+`isa=` and a unique `name=`), `entry` (with an optional `arm`/`thumb` mode) and `vectors cortex-m`
 lines, hexadecimal numbers, paths relative to the map. `MapFile::resolve`
 applies `--target`, `--isa` and the numeric `--entry`/`--addr` seeds (an
 `--entry ADDR:arm|thumb` states its mode), refuses a stated mode an odd address
@@ -3888,6 +3887,14 @@ executable region states none, and states Thumb when a Cortex-M table alone
 implies it, so such a map takes the same discovery path as one that says
 `isa thumb`.
 `MapFile::explain` names the line of a region, entry or table `plan` refuses.
+Every command that takes a map (`docs/cli.md`, "Memory maps") resolves it with
+`decompiler/crates/kuna-cli/src/decompile_all.rs (MapFlags)` and loads it
+through the same `load_program` as `functions`, with `auto` sized by the
+loaded bytes (`mode_options_for_input`), so each sees one inventory and one
+set of decode modes. A region's name rides on
+`decompiler/crates/kuna-sleigh/src/kuna_mappedimage.rs (MappedRegion::named)`
+into the view's section names; `ResolvedMap::region_file` gives the file and
+offset behind an address for `read` provenance.
 A map's discovery also takes the `funcstart_patterns` prologue starts of its
 code regions as seeds
 (`decompiler/crates/kuna-console/src/engine.rs (ConsoleProgram::raw_discovery)`),

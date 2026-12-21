@@ -217,7 +217,7 @@ impl ImageView for MappedView<'_> {
             .regions()
             .iter()
             .map(|region| ImageRegion {
-                name: None,
+                name: region.name(),
                 address: region.address(),
                 size: region.size(),
                 bytes: region.as_bytes().unwrap_or(&[]),

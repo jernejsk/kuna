@@ -80,6 +80,10 @@ const COMMANDS: &[(&str, CommandHandler)] = &[
     ("rust-signatures", rust_signatures::run),
 ];
 
+/// (kuna) The commands that read an image but not a memory map
+/// (`docs/cli.md`, "Memory maps").
+const NO_MEMORY_MAP: &[&str] = &["crypto", "blobs", "unpack", "fid", "bsim", "flirt", "rust-signatures"];
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 2 {
@@ -94,6 +98,10 @@ fn main() -> ExitCode {
     }
     if let Some(code) = managed::dispatch(managed::ENGINES, sub, &args[2..]) {
         return ExitCode::from(code as u8);
+    }
+    if NO_MEMORY_MAP.contains(&sub) && args[2..].iter().any(|arg| arg == "--memory-map") {
+        eprintln!("error: --memory-map is not supported by {sub}");
+        return ExitCode::from(2);
     }
     let mut rest = args[2..].to_vec();
     if let Err(e) = args::take_global_image(&mut rest).and_then(|()| args::lower_deobfuscate(&mut rest)) {
