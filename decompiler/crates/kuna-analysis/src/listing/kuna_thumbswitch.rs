@@ -39,6 +39,9 @@
 //! a forward offset, and the cases follow the table, so a table whose entries
 //! land inside itself or outside the dispatcher's section is not read at all.
 //!
+//! GCC's other Thumb-2 dispatch, `adr rB,table; ldr.w pc,[rB,rI,lsl #2]`, is
+//! read by the same range check: its table holds the Thumb case addresses.
+//!
 //! The entries become same-function successors of the dispatch, as a branch
 //! target is, and a code reference from it.
 
@@ -121,6 +124,9 @@ impl<'a> HalfwordTables<'a> {
             return (Vec::new(), None);
         }
         let data = self.data_space.as_ref();
+        if let Some(read) = self.word_targets(translate, code_space, exec, decoded, from, cap.ops()) {
+            return read;
+        }
         let mut vals: Vec<(Key, Val)> = Vec::new();
         let mut index: Option<Key> = None;
         for op in cap.ops() {
@@ -160,6 +166,82 @@ impl<'a> HalfwordTables<'a> {
         }
         (Vec::new(), None)
     }
+}
+
+impl HalfwordTables<'_> {
+    /// The case bodies of `adr rB,table; ldr.w pc,[rB,rI,lsl #2]` behind a range
+    /// check on `rI`: a table of Thumb case addresses that GCC places right
+    /// after the dispatch. `None` when `ops`, the dispatch's p-code, is not
+    /// that load; an empty read when the table or its guard does not check out.
+    fn word_targets(
+        &self,
+        translate: &dyn Translate,
+        code_space: &Rc<AddrSpace>,
+        exec: &[(u64, u64)],
+        decoded: &dyn Fn(u64) -> bool,
+        from: u64,
+        ops: &[FullOp],
+    ) -> Option<(Vec<u64>, Option<usize>)> {
+        let data = self.data_space.as_ref();
+        let def = |vn: &VarnodeData| {
+            let k = key_of(vn, data)?;
+            ops.iter().find(|op| op.out.as_ref().and_then(|o| key_of(o, data)) == Some(k))
+        };
+        let jump = ops.iter().find(|op| op.opcode == OpCode::CPUI_BRANCHIND)?;
+        let load = ops.iter().find(|op| op.opcode == OpCode::CPUI_LOAD && op.out.as_ref().is_some_and(|o| o.size == 4))?;
+        if load.out.as_ref().and_then(|o| key_of(o, data)) != jump.ins.first().and_then(|j| key_of(j, data)) {
+            return None;
+        }
+        let sum = def(load.ins.get(1)?).filter(|op| op.opcode == OpCode::CPUI_INT_ADD)?;
+        let (base, scaled) = (sum.ins.first()?, sum.ins.get(1)?);
+        let scale = def(scaled).filter(|op| {
+            let k = op.ins.get(1).filter(|k| is_constant(k)).map(|k| k.offset);
+            (op.opcode == OpCode::CPUI_INT_LEFT && k == Some(2)) || (op.opcode == OpCode::CPUI_INT_MULT && k == Some(4))
+        })?;
+        let index = key_of(scale.ins.first()?, data).filter(|k| matches!(k, Key::Reg(..)))?;
+        let base_key = key_of(base, data)?;
+        // The table address: the `adr` right before the dispatch.
+        let prev = from.checked_sub(2).filter(|&at| decoded(at))?;
+        let mut cap = FullCapture::default();
+        if decode(translate, prev, code_space, &mut cap)? != 2 {
+            return None;
+        }
+        let table = cap.ops().iter().find_map(|op| {
+            (op.opcode == OpCode::CPUI_COPY && op.out.as_ref().and_then(|o| key_of(o, data)) == Some(base_key))
+                .then(|| op.ins.first().filter(|c| is_constant(c)).map(|c| c.offset))
+                .flatten()
+        })?;
+        let Ok(cases) = guard_cases(translate, code_space, data, decoded, prev, index, None) else {
+            return Some((Vec::new(), None));
+        };
+        if cases < MIN_ENTRIES {
+            return Some((Vec::new(), None));
+        }
+        let read = word_targets(table, cases, self.max_entries, from, &self.pool, exec);
+        Some(if read.is_empty() { (read, None) } else { (read, Some(cases)) })
+    }
+}
+
+/// The first `limit` of the `cases` Thumb addresses of a word table at
+/// `table`; empty when any is even, lands inside the table, or leaves the
+/// executable range holding `from`.
+fn word_targets(table: u64, cases: usize, limit: usize, from: u64, pool: &PoolImage, exec: &[(u64, u64)]) -> Vec<u64> {
+    let Some(&section) = exec.iter().find(|&&(lo, hi)| from >= lo && from < hi) else {
+        return Vec::new();
+    };
+    let Some(end) = (cases as u64).checked_mul(4).and_then(|n| table.checked_add(n)) else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(cases.min(limit));
+    for at in (table..end).step_by(4).take(limit) {
+        let Some(word) = pool.word_at(at) else { return Vec::new() };
+        let target = word & !1;
+        if word & 1 == 0 || (table..end).contains(&target) || !in_range(&[section], target) {
+            return Vec::new();
+        }
+        out.push(target);
+    }
+    out
 }
 
 /// The case count the range check ahead of the dispatch at `from` admits, or
@@ -384,6 +466,20 @@ mod tests {
         let bytes = [0x01, 0x05, 0x09, 0x0b];
         let pool = PoolImage::from_ranges(vec![(0x1004, 0x1008, &bytes[..])], 4, true).unwrap();
         assert!(offset_targets(0x1004, 1, 4, 2, 0x1000, &pool, &EXEC).is_empty());
+    }
+
+    /// A word table of Thumb case addresses after `ldr.w pc,[rB,rI,lsl #2]`.
+    #[test]
+    fn a_word_table_yields_each_thumb_case() {
+        let bytes = [0x11, 0x10, 0, 0, 0x19, 0x10, 0, 0, 0x21, 0x10, 0, 0];
+        let pool = PoolImage::from_ranges(vec![(0x1004, 0x1010, &bytes[..])], 4, true).unwrap();
+        assert_eq!(word_targets(0x1004, 3, 3, 0x1000, &pool, &EXEC), vec![0x1010, 0x1018, 0x1020]);
+        let even = [0x10, 0x10, 0, 0];
+        let pool = PoolImage::from_ranges(vec![(0x1004, 0x1008, &even[..])], 4, true).unwrap();
+        assert!(word_targets(0x1004, 1, 1, 0x1000, &pool, &EXEC).is_empty(), "an A32 address is no Thumb case");
+        let inside = [0x05, 0x10, 0, 0];
+        let pool = PoolImage::from_ranges(vec![(0x1004, 0x1008, &inside[..])], 4, true).unwrap();
+        assert!(word_targets(0x1004, 1, 1, 0x1000, &pool, &EXEC).is_empty(), "a case inside the table");
     }
 
     #[test]

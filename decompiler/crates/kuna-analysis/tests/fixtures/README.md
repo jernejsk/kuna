@@ -2682,6 +2682,16 @@ while the signed `bge` bounds nothing and `lone3` stays a function. Regenerate f
 directory with `python3 thumbswitch_le32.py` (no cross toolchain). Used by
 `tests/stages/kuna-thumbswitch.xml`.
 
+`thumbwordswitch_le32` (4,392 bytes, ELF32/ARM, stripped, SHA-256
+`8067dd2046a5c6cad8324c71ec483e1d6ec1ff059680f136e284b8d48efd314a`) is built from
+`thumbwordswitch_le32.s` with the GNU binutils commands in its header. `.text` opens with a
+Cortex-M vector table whose reset vector is `_start`@`0x10010`, which calls
+`dispatch`@`0x1001e`: `cmp r0,#2; bhi default; adr r2,table; ldr.w pc,[r2,r0,lsl #2]`, a
+three-word table of Thumb case addresses. Case 1@`0x10038` opens with `push {r4,lr}` and is
+the only caller of `helper`@`0x1001a`. Without the word-table read the case bodies stay
+undecoded and the gap walk lists case 2 as `sub_10042`. Used by
+`tests/cli/functions-thumb-word-table-cases.json`.
+
 ### Bounded i386 switch coverage before AIF
 
 `x86listingswitch_i386` (8,448 bytes, stripped ELF32/i386, SHA-256
