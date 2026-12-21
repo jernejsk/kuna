@@ -752,6 +752,37 @@ value fails the decode. `keil-8051.cspec` sets it on DPTR, where Keil's
 pointer helpers return `DPTR + offset` and which nearly every other function
 leaves holding the last address it used.
 
+The kuna `<pentry callsite="true">` attribute on an output entry makes it a
+call's result only (`kuna_callsiteout.rs`): the fallback fill-in skips it for
+a function's own return, and no declared return type is assigned to it
+(`fspec.rs (fillin_map_fallback, assign_address_fallback)`). At a call site
+it competes as any other entry, so a join that covers every register the
+caller reads after the call beats a single register that covers one.
+Heritage registers a return trial of the function's own only for storage an
+entry without the attribute covers (`kuna_callsiteout.rs (own_output)`), so a
+flag the body leaves set does not become a return trial that no own entry can
+hold and that a forced return would void the whole result for. For the same
+reason such storage is not a return-only register to `passthrough`
+(`kuna_passthrough.rs (return_only)`): the PSW an 8051 ADD reads to keep its
+other flags is no read of a variadic count, which would stop the function
+forwarding its arguments to a tail call. A call whose output trials include
+one that only RETURNs read takes no `callsite` entry
+(`kuna_callsiteout.rs (returned_only)`): the function returns one register of
+it at most, and a join would split the result it passes on.
+A call result held in a `callsite` entry is no return value the callee's
+prototype states, so it is never folded into its use
+(`kuna_callretfold.rs (call_output_foldable)`): it prints as a variable whose
+storage comment names what the call left, `char v1; // psw` then
+`v1 = func2();`.
+When `decompile-all` decompiles a `void` callee again with the result its
+callers read (`kuna_voidret.rs (record)`), a caller's read of a `callsite`
+entry claims its least significant piece an own entry holds (ACC of PSW:ACC,
+R7 of ACC:R7) and a read of PSW alone claims nothing
+(`kuna_callsiteout.rs (own_claim)`).
+`keil-8051.cspec` sets it on PSW and on the joins ACC:R7, PSW:R7 and
+PSW:ACC: Keil's common-code helpers leave R7 and ACC, or the carry, for their
+caller, while most functions also leave both registers written.
+
 Generic R6 O32 and O64 pass structure and union results through a pointer
 in `a0`, including results smaller than one register. The pointer consumes
 the leading integer slot. Following floats use the integer sequence, with

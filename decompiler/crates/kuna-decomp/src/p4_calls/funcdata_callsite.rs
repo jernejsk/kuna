@@ -697,6 +697,8 @@ fn collect_output_trial_varnodes(fc: &mut FuncCallSpecs, data: &mut Funcdata) ->
 /// here: the C++ uses the loneDescend/forward chain — transcribed below).
 pub fn check_output_trial_use(fc: &mut FuncCallSpecs, data: &mut Funcdata) -> Vec<Option<VarnodeId>> {
     let trialvn = collect_output_trial_varnodes(fc, data);
+    let blocked = trialvn.iter().flatten().any(|&vn| crate::p4_calls::kuna_callsiteout::returned_only(data, vn));
+    fc.get_active_output().set_callsite_blocked(blocked);
     // The location is either used or not.  If it is used it can be the official
     // output or a copy — mark it active.  A trial Varnode that was found is used.
     let num_trials = fc.get_active_output().get_num_trials();
