@@ -6,6 +6,7 @@
 //! target  <SLEIGH-language-id>
 //! isa     arm|thumb
 //! region  <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile] [isa=arm|thumb] [name=<name>]
+//! region  <addr> r-x|rwx size=<len> absent [name=<name>]
 //! entry   <addr>[=<name>] [arm|thumb]
 //! vectors cortex-m <addr> [slots=<n>]
 //! vectors arm <addr>
@@ -33,6 +34,8 @@ pub struct MapFile {
     isa: Option<(ArmIsa, usize)>,
     map: LoadMap,
     region_lines: Vec<usize>,
+    absent_lines: Vec<usize>,
+    absent_names: Vec<Option<String>>,
     /// Each region's `file=` as written and its `offset=`; `None` when zero-filled.
     region_files: Vec<Option<(String, u64)>>,
     entry_lines: Vec<usize>,
@@ -92,6 +95,8 @@ impl MapFile {
             isa: None,
             map: LoadMap::new(),
             region_lines: Vec::new(),
+            absent_lines: Vec::new(),
+            absent_names: Vec::new(),
             region_files: Vec::new(),
             entry_lines: Vec::new(),
             vector_lines: Vec::new(),
@@ -126,6 +131,19 @@ impl MapFile {
                     };
                     out.isa = Some((isa, n));
                 }
+                "region" if operands.iter().any(|o| o == "absent") => {
+                    let (start, size, name) = absent(operands).map_err(at)?;
+                    let named = |n: &Option<String>| name.is_some() && *n == name;
+                    let first = out.map.regions.iter().map(|r| &r.name).zip(&out.region_lines)
+                        .chain(out.absent_names.iter().zip(&out.absent_lines))
+                        .find(|(r, _)| named(r));
+                    if let (Some(name), Some((_, first))) = (&name, first) {
+                        return Err(at(format!("name={name} given to two regions (first on line {first})")));
+                    }
+                    out.map.absent.push((start, size));
+                    out.absent_lines.push(n);
+                    out.absent_names.push(name);
+                }
                 "region" => {
                     let (region, source) = region(operands, dir, &mut files, read).map_err(at)?;
                     if let Some(name) = &region.name {
@@ -153,6 +171,21 @@ impl MapFile {
                         "unknown directive {other:?} (expected target, isa, region, entry or vectors)"
                     )))
                 }
+            }
+        }
+        for (i, &(at, size)) in out.map.absent.iter().enumerate() {
+            let end = at.saturating_add(size);
+            let overlaps = |lo: u64, hi: u64| lo < end && at < hi;
+            let line = out.absent_lines[i];
+            if let Some((_, other)) = out.map.absent.iter().zip(&out.absent_lines).take(i)
+                .find(|(&(lo, sz), _)| overlaps(lo, lo.saturating_add(sz)))
+            {
+                return Err(format!("{label}:{line}: absent region 0x{at:x} overlaps the absent region on line {other}"));
+            }
+            if let Some((_, other)) = out.map.regions.iter().zip(&out.region_lines)
+                .find(|(r, _)| overlaps(r.address, r.address.saturating_add(r.size())))
+            {
+                return Err(format!("{label}:{line}: absent region 0x{at:x} overlaps the region on line {other}"));
             }
         }
         if !out.map.regions.iter().any(|region| region.execute) {
@@ -282,6 +315,10 @@ impl MapFile {
         }
         let mut map = self.map.clone();
         map.entries.extend(entries.iter().cloned());
+        let (externals, entries): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut map.entries).into_iter().partition(|e| map.is_absent(e.address));
+        map.entries = entries;
+        map.externals = externals;
         Ok(ResolvedMap { target, isa, map, file: self.clone() })
     }
 
@@ -377,6 +414,44 @@ fn number(token: &str) -> Result<u64, String> {
         return Err(format!("expected a hexadecimal number with 0x, not {token:?}"));
     }
     u64::from_str_radix(hex, 16).map_err(|_| format!("{token} does not fit in 64 bits"))
+}
+
+/// `region <addr> r-x|rwx size=<len> absent [name=<name>]`: code that exists
+/// but this load does not hold, as `(address, size)` in address units.
+fn absent(operands: &[String]) -> Result<(u64, u64, Option<String>), String> {
+    let [address, perms, attributes @ ..] = operands else {
+        return Err("region needs an address and permissions: region <addr> r-x size=<len> absent".into());
+    };
+    let address = number(address)?;
+    if !matches!(perms.as_str(), "r-x" | "rwx") {
+        return Err(format!("an absent region is code: {perms:?} must be r-x or rwx"));
+    }
+    let (mut size, mut name) = (None, None);
+    for attribute in attributes {
+        match attribute.split_once('=') {
+            None if attribute == "absent" => {}
+            Some(("size", value)) => {
+                if size.replace(number(value)?).is_some() {
+                    return Err("size given twice".into());
+                }
+            }
+            Some(("name", value)) if !value.is_empty() => {
+                if name.replace(value.to_string()).is_some() {
+                    return Err("name given twice".into());
+                }
+            }
+            _ => {
+                return Err(format!(
+                    "{attribute:?} does not apply to an absent region (it takes size= and name=)"
+                ))
+            }
+        }
+    }
+    match size {
+        None => Err("an absent region needs size=".into()),
+        Some(0) => Err("size=0x0 leaves the region empty".into()),
+        Some(size) => Ok((address, size, name)),
+    }
 }
 
 fn region(
@@ -819,5 +894,36 @@ mod tests {
         assert_eq!(tokens("entry 0x1=a#b # tail").unwrap(), ["entry", "0x1=a#b"]);
         assert_eq!(tokens("target \"x86:LE:16:Real Mode\"").unwrap(), ["target", "x86:LE:16:Real Mode"]);
         assert_eq!(tokens("region 0x0 r-- file=\"a b#.bin\"").unwrap(), ["region", "0x0", "r--", "file=a b#.bin"]);
+    }
+
+    #[test]
+    fn an_absent_region_holds_externals_not_bytes() {
+        let text = "target 8051:BE:16:default\n\
+                    region 0x0 r-x size=0x1000 absent name=rom\n\
+                    region 0x1000 r-x file=flash.bin\n\
+                    entry 0x1000\n\
+                    entry 0x28=rom_write\n";
+        let map = resolve(text, &[0x30]).unwrap().map;
+        assert_eq!(map.regions.len(), 1);
+        assert_eq!(map.absent, [(0x0, 0x1000)]);
+        assert_eq!(map.entries.iter().map(|e| e.address).collect::<Vec<_>>(), [0x1000]);
+        let externals: Vec<_> = map.externals.iter().map(|e| (e.address, e.name.clone())).collect();
+        assert_eq!(externals, [(0x28, Some("rom_write".to_string())), (0x30, None)]);
+        assert!(map.is_absent(0xfff) && !map.is_absent(0x1000));
+    }
+
+    #[test]
+    fn an_absent_region_is_checked() {
+        let head = "target 8051:BE:16:default\nregion 0x1000 r-x file=flash.bin\nentry 0x1000\n";
+        for (line, expected) in [
+            ("region 0x0 r-x absent", "fw.map:4: an absent region needs size="),
+            ("region 0x0 r-- size=0x10 absent", "fw.map:4: an absent region is code"),
+            ("region 0x0 r-x size=0x10 absent file=flash.bin", "does not apply to an absent region"),
+            ("region 0xff0 r-x size=0x20 absent", "fw.map:4: absent region 0xff0 overlaps the region on line 2"),
+            ("region 0x0 r-x size=0x10 absent\nregion 0x8 r-x size=0x10 absent", "fw.map:5: absent region 0x8 overlaps the absent region on line 4"),
+        ] {
+            let err = error(&format!("{head}{line}\n"));
+            assert!(err.contains(expected), "{line}: {err}");
+        }
     }
 }

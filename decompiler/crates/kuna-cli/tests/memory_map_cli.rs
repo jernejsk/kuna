@@ -586,3 +586,26 @@ fn raw_image_commands_take_entry() {
     assert_ne!(status, 0);
     assert!(stderr.contains("--entry requires --memory-map"), "{stderr}");
 }
+
+/// An 8051 overlay at 0x1000 calls a ROM routine at 0x40 that no file holds.
+/// The `absent` region makes the routine a named external: its calls print
+/// its name and the whole run reports it as one, not as an unmapped entry.
+#[test]
+fn an_absent_region_holds_named_externals() {
+    let dir = tempfile::tempdir().unwrap();
+    // MOV R7,#5; LCALL 0x0040; MOV P1,A; RET
+    std::fs::write(dir.path().join("ovl.bin"), [0x7f, 0x05, 0x12, 0x00, 0x40, 0xf5, 0x90, 0x22]).unwrap();
+    let map = dir.path().join("ovl.map");
+    std::fs::write(
+        &map,
+        "target 8051:BE:16:default\nregion 0x0 r-x size=0x1000 absent name=rom\n\
+         region 0x1000 r-x file=ovl.bin\nentry 0x1000\nentry 0x40=rom_get\n",
+    )
+    .unwrap();
+    let doc = json(&["decompile-all", map.to_str().unwrap(), "--memory-map", "--json"]);
+    let functions = doc["functions"].as_array().unwrap();
+    let external = functions.iter().find(|f| f["name"] == "rom_get").expect("rom_get listed");
+    assert!(external["error"].as_str().unwrap().starts_with("external:"), "{external}");
+    let caller = functions.iter().find(|f| f["address"] == 0x1000).expect("overlay entry");
+    assert!(caller["code"].as_str().unwrap().contains("rom_get("), "{caller}");
+}
