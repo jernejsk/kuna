@@ -3601,6 +3601,15 @@ whose slots are adjustor thunks). Used by `tests/stages/kuna-vftableshape.xml`.
 `xor eax,eax; ret` and `other`@`0x401051` sets the carry before calling it. Source and
 recipe in `calleesets_pe_i386.s` (clang 23 and lld-link 23). Used by
 `tests/stages/kuna-calleesets.xml`.
+
+### `calleesets_jmptbl_pe_i386.exe` — a carry set at the destinations of a jump table
+
+`calleesets_jmptbl_pe_i386.exe` (3,072 bytes, PE32/i386, SHA-256
+`f67f3b887c90e89147cf955478d5ba00b4073e8f946f26318a0bec62e5f2c495`) is clean-room:
+`disp`@`0x401015` jumps through the relocated `.rdata` table at `0x402000` to `yes`@`0x40101f`
+(`stc; ret`) or `no`@`0x401026` (`clc; ret`), and `start`@`0x401000` branches on the carry
+after calling it. Source and recipe in `calleesets_jmptbl_pe_i386.s` (clang 23 and
+lld-link 23). Used by `tests/cli/calleesets-jump-table-destinations-set-the-carry.json`.
 ### `ptrentry_pe_i386.exe` — i386 PE functions only relocated addresses reach
 
 `ptrentry_pe_i386.exe` (2,048 bytes, PE32/i386, SHA-256

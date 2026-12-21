@@ -1,0 +1,39 @@
+{
+  "schema": "re-probe/1",
+  "kind": "cli",
+  "cmd": [
+    "{{KUNA}}",
+    "decompile",
+    "{{BIN}}",
+    "0x401000",
+    "--addr"
+  ],
+  "cwd": "{{WORK}}",
+  "env": {
+    "SLEIGHHOME": "{{SPECS}}"
+  },
+  "stdin": null,
+  "timeout_s": 60,
+  "repeat": 1,
+  "target": {
+    "binary_rel": "decompiler/crates/kuna-analysis/tests/fixtures/calleesets_jmptbl_pe_i386.exe",
+    "binary_sha256": "f67f3b887c90e89147cf955478d5ba00b4073e8f946f26318a0bec62e5f2c495",
+    "binary_size": 3072,
+    "binary_source": "in-repo",
+    "in_repo_path": "decompiler/crates/kuna-analysis/tests/fixtures/calleesets_jmptbl_pe_i386.exe",
+    "selector": "0x401000",
+    "selector_kind": "addr"
+  },
+  "expect": {
+    "exit_code": {
+      "eq": 0
+    },
+    "stdout_matches": [
+      "(?m)^  v\\d+ = \\(bool\\)sub_401015\\(\\);$"
+    ],
+    "stdout_absent": [
+      "(?m)^  sub_401015\\(\\);$"
+    ]
+  },
+  "notes": "calleesets: a callee that sets the carry at every destination of its jump table (stc; ret / clc; ret, read off the relocated .rdata table) is proven, so the caller's jc reads the call's result instead of the carry it had before the call."
+}
