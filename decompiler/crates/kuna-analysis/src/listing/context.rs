@@ -101,6 +101,10 @@ impl ContextPainter {
         // what lets `main` and the rest of the call tree decode as Thumb). Empty on
         // any non-Cortex-M ARM object and every non-ARM arch.
         paints.extend(crate::analyzers::entry::cortexm_thumb_paints(file, false));
+        // A stripped dynamic Thumb image: the entries a Thumb-bit `.dynamic` or
+        // libc-start pointer names, painted for the walk as the commit path
+        // (`EntryDiscoveryPass`) paints them.
+        paints.extend(crate::analyzers::entry::thumb_entry_paints(file));
         if arch.input_arm_isa_override {
             paints.retain(|paint| paint.var != "TMode");
         }

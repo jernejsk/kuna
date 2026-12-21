@@ -1474,27 +1474,28 @@ fn arm_main_target_raw(file: &object::File, entry: u64) -> Option<u64> {
 }
 
 /// Decode-mode (`TMode`) paints for ARM-discovered Thumb entries — the analog of
-/// `arm_markers`' STT_FUNC-LSB → `TMode=1` paint, but derived from the libc-start
-/// `main` GOT pointer's Thumb LSB (a stripped binary has no `$t`/FUNC-LSB symbol
-/// for `arm_markers`). Emits `TMode=1` at the discovered `main`'s even VMA when
-/// its pointer had bit 0 set (a Thumb function). Empty on every non-ARM arch and
-/// when `main` is A32 (the default `TMode=0` already decodes it).
-fn thumb_entry_paints(file: &object::File) -> Vec<ContextPaint> {
+/// `arm_markers`' STT_FUNC-LSB → `TMode=1` paint, but derived from the pointer
+/// that found the entry (a stripped binary has no `$t`/FUNC-LSB symbol for
+/// `arm_markers`): the libc-start `main` GOT pointer and the `.dynamic`
+/// INIT/FINI pointers and array slots, as Ghidra's
+/// `ARM_ElfExtension.creatingFunction` paints them. Emits `TMode=1` at the even
+/// VMA of each pointer with bit 0 set (a Thumb function). Empty on every non-ARM
+/// arch and for A32 targets (the default `TMode=0` already decodes them).
+pub(crate) fn thumb_entry_paints(file: &object::File) -> Vec<ContextPaint> {
     let mut out = Vec::new();
     if file.architecture() != object::Architecture::Arm {
         return out;
     }
+    let mut raw: Vec<u64> = dynamic_function_pointers(file);
     let entry = file.entry();
-    if entry == 0 {
-        return out;
+    if entry != 0 {
+        raw.extend(arm_main_target_raw(file, entry));
     }
-    if let Some(raw) = arm_main_target_raw(file, entry) {
-        if raw & 1 == 1 {
-            // Thumb `main`: paint TMode=1 at the even (decode) VMA. `end: None` is
-            // the point-set shape `arm_markers`/`ArmSymbolAnalyzer` use.
-            out.push(ContextPaint { addr: raw & !1, end: None, var: "TMode", value: 1 });
-        }
-    }
+    raw.retain(|&pointer| pointer & 1 == 1);
+    raw.sort_unstable();
+    raw.dedup();
+    // `end: None` is the point-set shape `arm_markers`/`ArmSymbolAnalyzer` use.
+    out.extend(raw.into_iter().map(|pointer| ContextPaint { addr: pointer & !1, end: None, var: "TMode", value: 1 }));
     out
 }
 

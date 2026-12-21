@@ -8387,7 +8387,13 @@ names the Listing walk gives its seeds use the same mapping, the descriptor's na
 standing for a `.name` code symbol at the same code. A
 discovered ARM `main` whose GOT pointer had the Thumb LSB set
 also emits its own `TMode=1` paint (a stripped binary has no `$t` symbol to paint
-from). On a confirmed Cortex-M image the ELF `e_entry` seed is additionally
+from), and so does each `.dynamic` `DT_INIT`/`DT_FINI` pointer and array slot with
+the bit set, as Ghidra's `ARM_ElfExtension.creatingFunction` paints `TMode` at a
+Thumb dynamic entry (`decompiler/crates/kuna-analysis/src/analyzers/entry/mod.rs
+(thumb_entry_paints)`). The Listing walk's `ContextPainter` takes the same paints,
+so on a stripped `-mthumb` PIE `frame_dummy` and `__do_global_dtors_aux` decode as
+Thumb during the walk and do not swallow the functions after them; an `--isa`
+override still drops every `TMode` paint. On a confirmed Cortex-M image the ELF `e_entry` seed is additionally
 LSB-masked to its even (decode) address, and `cortexm_thumb_paints` region-paints
 `TMode=1` (Thumb) across every executable section — ARMv6/7/8-M is Thumb-only, and
 a Thumb `BL` does not `globalset` the callee mode, so the region paint is what lets
@@ -10855,7 +10861,12 @@ table slot), and none may lie in the same discovered function as the target itse
 terminating-routine check — the same speculative walk, accepting when it reaches a
 clean `RET`/computed jump or a call into discovered code with no undecodable byte,
 no flow out of the image and no escape into another dark region, with no minimum
-instruction count. The word right after an unconditional A32 `add pc,pc,...`
+instruction count. Only a section that can hold a code pointer is scanned
+(`may_hold_code_pointers`): relocation, symbol, string, hash, version, dynamic and
+note tables and uninitialised sections are skipped by section type, so a renamed
+one is skipped too. Their words are offsets, sizes and packed indices, and an
+`R_ARM_GLOB_DAT` `r_info` word `(sym << 8) | 0x15` is odd and can land in `.text`,
+where it made the middle of a Thumb `main` a function. The word right after an unconditional A32 `add pc,pc,...`
 dispatch is refused before that check: the PC reads 8 bytes past the dispatch, so
 no case lands on it. Once the walk reads the dispatch's table, that nop slot is a
 four-byte hole before the first case, and a literal word equal to the slot's

@@ -1724,7 +1724,7 @@ pub fn code_pointer_table_seeds(
     let mut candidates: BTreeSet<u64> = BTreeSet::new();
     for sec in file.sections() {
         let sec_addr = sec.address();
-        if sec_addr == 0 {
+        if sec_addr == 0 || !kuna_ptrentry::may_hold_code_pointers(&sec) {
             continue;
         }
         let Ok(data) = sec.data() else { continue };

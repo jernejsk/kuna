@@ -2088,3 +2088,8 @@ kept in `[ebp-0xd]` and named `stack - 0x11` (#1); main named the buffer's slot,
 (hand-written i386) the copy's only own location is the argument pushed for a
 call, so it keeps the slot of the variable it copies, `stack - 0x8` (#6).
 `option varhomes all` lists every location for both (#4, #7).
+`kuna-thumbdyn.xml` checks the ARM pointer scans and the Thumb `.dynamic`
+entry paints on a stripped armhf `-mthumb` PIE: the `r_info` word of an
+`R_ARM_GLOB_DAT` relocation names no function, and `frame_dummy`, which
+`INIT_ARRAY` names with the Thumb bit, decodes as Thumb, so `twice` after it
+stays a function that `main` calls.

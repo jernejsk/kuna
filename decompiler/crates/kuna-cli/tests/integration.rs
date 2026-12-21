@@ -123,6 +123,8 @@ mod arm_frame_switch;
 
 #[path = "arm_interwork_cli.rs"]
 mod arm_interwork_cli;
+#[path = "thumbdyn_cli.rs"]
+mod thumbdyn_cli;
 
 #[path = "arm_isa_cli.rs"]
 mod arm_isa_cli;

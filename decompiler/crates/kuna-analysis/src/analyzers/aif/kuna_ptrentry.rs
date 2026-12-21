@@ -149,7 +149,7 @@ pub(crate) fn code_pointer_sites(
     let mut out: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
     for sec in file.sections() {
         let sec_addr = sec.address();
-        if sec_addr == 0 {
+        if sec_addr == 0 || !may_hold_code_pointers(&sec) {
             continue;
         }
         let Ok(data) = sec.data() else { continue };
@@ -167,6 +167,36 @@ pub(crate) fn code_pointer_sites(
         }
     }
     out
+}
+
+/// Whether a section's words can be code pointers: not a relocation, symbol,
+/// string, hash, version or dynamic table, a note or an uninitialised section.
+/// Their words are offsets, sizes and packed indices; an `R_ARM_GLOB_DAT`
+/// `r_info` word `(sym << 8) | 0x15` is odd and can land in `.text`.
+pub(crate) fn may_hold_code_pointers(sec: &object::Section) -> bool {
+    use object::read::ObjectSection;
+    use object::SectionKind;
+    match sec.kind() {
+        SectionKind::Metadata
+        | SectionKind::Note
+        | SectionKind::Debug
+        | SectionKind::DebugString
+        | SectionKind::Linker
+        | SectionKind::UninitializedData
+        | SectionKind::UninitializedTls
+        | SectionKind::Common => false,
+        SectionKind::Elf(sh_type) => !matches!(
+            sh_type,
+            object::elf::SHT_GNU_HASH
+                | object::elf::SHT_GNU_VERSYM
+                | object::elf::SHT_GNU_VERDEF
+                | object::elf::SHT_GNU_VERNEED
+                | object::elf::SHT_GNU_ATTRIBUTES
+                | object::elf::SHT_ARM_ATTRIBUTES
+                | object::elf::SHT_ARM_EXIDX
+        ),
+        _ => true,
+    }
 }
 
 /// The whole acceptance predicate for one candidate: the accepted routine's body
