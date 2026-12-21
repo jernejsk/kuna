@@ -2127,3 +2127,7 @@ call, rather than a `halt_missing()` path with an unmapped-flow warning.
 `kuna-8051-fallthru-entry.xml` checks that an 8051 multi-entry helper, which
 loads `B` and runs into the next helper's entry without a call, tail-calls
 that entry with `B` as an argument instead of truncating to an empty body.
+
+`kuna-8051-keil-byte-result.xml` checks that a one-byte call result is found
+when the call has an earlier one-byte output trial: the caller reads R5 before
+the call, the callee writes R5 and returns in R7.
