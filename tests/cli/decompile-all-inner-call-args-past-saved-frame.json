@@ -1,0 +1,38 @@
+{
+  "schema": "re-probe/1",
+  "kind": "cli",
+  "cmd": [
+    "{{KUNA}}",
+    "decompile-all",
+    "{{BIN}}"
+  ],
+  "cwd": "{{WORK}}",
+  "env": {
+    "SLEIGHHOME": "{{SPECS}}"
+  },
+  "stdin": null,
+  "timeout_s": 60,
+  "repeat": 1,
+  "target": {
+    "binary_rel": "decompiler/crates/kuna-analysis/tests/fixtures/calleeargs_savedframe_pe_i386.exe",
+    "binary_sha256": "1c1704b4a41c4758f2a38eb792fcde6dbff01dcd0895017be5185e845016fb34",
+    "binary_size": 2048,
+    "binary_source": "in-repo",
+    "in_repo_path": "decompiler/crates/kuna-analysis/tests/fixtures/calleeargs_savedframe_pe_i386.exe",
+    "selector": null,
+    "selector_kind": "none"
+  },
+  "expect": {
+    "exit_code": {
+      "eq": 0
+    },
+    "stdout_matches": [
+      "(?m)^  v1 = sub_40102f\\(a0\\);$",
+      "(?m)^  sub_401038\\(dat_402000,v1,[^,]+,[^,]+,[^,]+,[^,]+,[^,)]+\\);$"
+    ],
+    "stdout_absent": [
+      "sub_40102f\\(a0,"
+    ]
+  },
+  "notes": "decompile-all, i386 (`calleeargs`): an inner call takes only the stack argument its callee reads although the outer callee restores a pushed frame pointer before `leave`; the outer call keeps all seven."
+}

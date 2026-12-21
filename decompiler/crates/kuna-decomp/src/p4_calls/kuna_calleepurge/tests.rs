@@ -112,6 +112,32 @@ fn a_frame_restores_the_stack_pointer() {
 }
 
 #[test]
+fn a_frame_pointer_pushed_again_is_restored_for_leave() {
+    let f = fx();
+    let leave = vec![f.copy(SP, BP), f.pop(BP)[0].clone(), f.add(SP, SP, 4)];
+    let steps = f.run(&[
+        f.push(BP),
+        vec![f.copy(BP, SP)],
+        vec![f.add(SP, SP, -8)],
+        f.push(BP),
+        vec![f.copy(BP, 0)],
+        f.pop(BP),
+        leave,
+        f.ret(0x1c),
+    ]);
+    assert_eq!(steps[5].state.0[BP], Some(Val::exact(-4)));
+    assert_eq!(steps[6].state.0[BP], Some(Val::CallerFrame));
+    assert_eq!(steps[7].ret, Some((Val::exact(0), Val::exact(0x20))));
+}
+
+#[test]
+fn a_slot_written_again_holds_the_new_value() {
+    let f = fx();
+    let steps = f.run(&[f.push(BP), vec![f.add(SP, SP, 4)], f.push(0), f.pop(BP)]);
+    assert_eq!(steps[3].state.0[BP], None);
+}
+
+#[test]
 fn a_runtime_stack_adjustment_is_the_callees_own() {
     let f = fx();
     let steps = f.run(&[vec![f.sub_reg(SP, 0)], f.ret(0)]);
@@ -375,9 +401,16 @@ impl Fx {
 #[test]
 fn a_stack_address_loaded_back_from_a_slot_is_lost() {
     let f = fx();
-    let shape = [vec![f.add(SP, SP, -8)], f.push(SP), f.pop(0), f.load(0, 0x10)];
-    assert!(f.extent_tracked(&shape).1, "`push esp; pop eax; mov eax,[eax+0x10]` reads an argument");
+    let shape = [vec![f.add(SP, SP, -8)], f.push(SP), vec![f.sub_reg(SP, 1)], f.pop(0), f.load(0, 0x10)];
+    assert!(f.extent_tracked(&shape).1, "popped from where `sub esp,ecx` left the stack: the read is not placed");
     assert!(!f.extent(&shape).1, "untracked, the read is not seen at all");
+}
+
+#[test]
+fn a_stack_address_loaded_back_from_its_own_slot_is_placed() {
+    let f = fx();
+    let shape = [vec![f.add(SP, SP, -8)], f.push(SP), f.pop(0), f.load(0, 0x10)];
+    assert_eq!(f.extent_tracked(&shape), (8, false), "`push esp; pop eax; mov eax,[eax+0x10]` reads the first argument");
 }
 
 #[test]
