@@ -15,6 +15,11 @@ Thumb-1 `pop {r3}; bx r3` and an A32 `ldr pc,[sp],#8`. A jump to a pushed
 objects, including a read-only pointer with a relocation addend, a guarded
 load, a store, a callable import and a colliding data symbol.
 
+`kuna-8051-pointer-spaces.xml` checks that an 8051 access names its address
+space: a byte copied with MOVC from code memory to MOVX external RAM prints as
+`*(xdata char *)p = *(code char *)q`, and globals in external RAM and code
+memory print as `xdata_<addr>` and `code_<addr>`; internal RAM keeps `dat_<addr>`.
+
 `kuna-armshiftguard.xml` checks option `armshiftguard` (default `wide`) on
 clang -O2 Thumb code. A register LSL whose count is masked with `& 0x1f`, or is
 a four-bit field, prints the plain `1 << (pin & 0x1f)` because its count cannot

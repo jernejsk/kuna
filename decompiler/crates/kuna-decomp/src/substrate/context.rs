@@ -906,6 +906,8 @@ pub struct ArchContext {
     /// `Architecture::name_style_angr`, default-on).  Read by the call-spec
     /// printed-name resolution ([`FuncCallSpecs::fspec_printed_name`](crate::fspec::FuncCallSpecs::fspec_printed_name)).
     pub name_style_angr: bool,
+    /// (kuna) Globals take their space's prefix ([`crate::p9_emit::kuna_ptrspace`]).
+    pub space_prefixes: bool,
     /// (kuna, Phase 3) Ghidra-convention fallback naming (`FUN_`/`DAT_`/`LAB_`),
     /// set only by the ghidra-mode registerProgram — see
     /// `Architecture::name_style_ghidra`.  Wins over `name_style_angr` in
@@ -1953,6 +1955,7 @@ impl ArchContext {
             name_style_angr: true,
             // (kuna, Phase 3) ghidra-mode-only; never set on the standalone path.
             name_style_ghidra: false,
+            space_prefixes: false,
             // (kuna) default-off opt-in; the real value is copied from the engine
             // Architecture in `build_arch_handle` (`option dedupvardecls`).
             dedup_var_decls: false,
@@ -3090,6 +3093,9 @@ impl crate::database::DatabaseArch for ArchContext {
     }
     fn name_style_angr(&self) -> bool {
         self.name_style_angr
+    }
+    fn space_prefix(&self, space: &kuna_base::space::AddrSpace) -> Option<&'static str> {
+        self.space_prefixes.then(|| crate::p9_emit::kuna_ptrspace::prefix(space)).flatten()
     }
     /// C++ `Datatype::printNameBase` (`type.hh:286`): the first char of the type
     /// name (the `iVar`/`uVar`/`fVar`/`pVar` prefix), empty for a nameless type.

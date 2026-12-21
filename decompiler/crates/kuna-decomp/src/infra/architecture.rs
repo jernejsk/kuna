@@ -4225,6 +4225,7 @@ impl Architecture {
             .map(|u| u.get_index() as kuna_base::types::uint4);
         ctx.arm64e = self.archid.starts_with("AARCH64:LE:64:AppleSilicon:");
         ctx.name_style_angr = self.name_style_angr;
+        ctx.space_prefixes = crate::p9_emit::kuna_ptrspace::enabled(self);
         ctx.name_style_ghidra = self.name_style_ghidra;
         // (kuna) carry the duplicate-declaration collapse gate so `emit_local_var_decls`
         // (which reads the ArchContext `arch`) sees `option dedupvardecls`.
