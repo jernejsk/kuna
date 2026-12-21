@@ -1,7 +1,7 @@
 {
   "data_footer": [
-    7431,
-    7431
+    7434,
+    7434
   ],
   "passing": [
     "data:64-bit logical shift retains unsigned destination",
@@ -2202,6 +2202,9 @@
     "data:KUNA-PROTOTYPE-CALLS-WIN64 #3: undeclared, forwarder takes no parameters and passes callee one",
     "data:KUNA-PROTOTYPE-CALLS-WIN64 #4: declared with four, forwarder takes the three registers it hands on",
     "data:KUNA-PROTOTYPE-CALLS-WIN64 #5: and passes them to callee",
+    "data:KUNA-PTRENTRY-PE-I386 #1: start is a function in every pass",
+    "data:KUNA-PTRENTRY-PE-I386 #2: the handlers, callbacks and helper are functions only with the option on",
+    "data:KUNA-PTRENTRY-PE-I386 #3: no label, SEH block, frame-stored or return address is a function",
     "data:KUNA-QUALITY #1: full pipeline reports the single if-goto edge (before and after the sub-query)",
     "data:KUNA-QUALITY #2: unstructured total is the goto-count quality signal",
     "data:KUNA-REGIONS #1: region tree finds the single-block self-loop as a cyclic region at 0x3e0",

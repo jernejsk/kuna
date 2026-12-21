@@ -1988,3 +1988,10 @@ stays a function that `main` calls.
 `dataptr_aarch64`: the targets of a const struct of callbacks, a const array
 and `.init_array` are functions, and so is the helper only one of them calls;
 with `ptrentry off` none of them is.
+`kuna-ptrentry-pe-i386.xml` checks `ptrentry` on an i386 PE
+(`ptrentry_pe_i386.exe`): the handlers a `.data` table names, a callback
+stored in a structure field and one pushed as an argument are functions, and
+so is the helper only a handler calls; the labels of a `jmp` through a `.data`
+table, an SEH scope table's filter and handler, a label stored in the stack
+frame and a pushed return address are not. With `ptrentry off` only `start`
+is listed.

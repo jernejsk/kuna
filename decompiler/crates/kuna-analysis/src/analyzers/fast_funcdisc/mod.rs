@@ -43,6 +43,8 @@ fn pointer_candidates(tables: Vec<crate::addrtable::AddrTable>) -> Vec<u64> {
 
 pub fn pointer_table_seeds(
     file: &object::File,
+    bytes: &[u8],
+    ptrentry: bool,
     listing: &Listing,
     translate: &dyn Translate,
     code_space: Rc<AddrSpace>,
@@ -57,15 +59,35 @@ pub fn pointer_table_seeds(
         );
     }
 
+    // (kuna `ptrentry`) An i386 PE's base relocations name every code pointer
+    // in its data.
+    let relocated = if ptrentry && crate::aif::kuna_ptrentry::is_i386_pe(file) {
+        crate::aif::kuna_ptrentry::data_entry_seeds(
+            file,
+            bytes,
+            listing,
+            translate,
+            Rc::clone(&code_space),
+            listing.exec_ranges(),
+        )
+    } else {
+        Vec::new()
+    };
     let ptr_size = if file.is_64() { 8 } else { 4 };
     let tables = crate::addrtable::scan_address_tables(file, 2, ptr_size);
-    crate::aif::validate_pointer_targets(
+    let mut seeds = crate::aif::validate_pointer_targets(
         listing,
         translate,
         code_space,
         listing.exec_ranges(),
         pointer_candidates(tables),
-    )
+    );
+    if !relocated.is_empty() {
+        seeds.extend(relocated);
+        seeds.sort_unstable();
+        seeds.dedup();
+    }
+    seeds
 }
 
 #[cfg(test)]

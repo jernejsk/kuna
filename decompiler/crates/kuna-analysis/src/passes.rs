@@ -1350,6 +1350,8 @@ pub fn run_listing_consumers_replaying_observed(
         if let Some(code_space) = arch.manage().get_default_code_space() {
             fast_pointer_seeds = crate::fast_funcdisc::pointer_table_seeds(
                 &file,
+                bytes,
+                arch.analysis_ptrentry,
                 &listing,
                 translate,
                 std::rc::Rc::clone(code_space),
@@ -1406,7 +1408,7 @@ pub fn run_listing_consumers_replaying_observed(
             closure_roots.retain(|root| named.binary_search(root).is_err());
         }
         listing = close_inventory(
-            &file, arch, translate, listing, &mut seeds, closure_roots, &funcsym_seeds, &seed_names, detail, plan,
+            &file, bytes, arch, translate, listing, &mut seeds, closure_roots, &funcsym_seeds, &seed_names, detail, plan,
         );
     }
     // Seed the function model's no-return / call-fixup flags from the load-time
@@ -1598,6 +1600,7 @@ pub fn run_listing_consumers_replaying_observed(
 #[allow(clippy::too_many_arguments)]
 fn close_inventory(
     file: &object::File,
+    bytes: &[u8],
     arch: &Architecture,
     translate: &dyn Translate,
     mut listing: crate::listing::Listing,
@@ -1618,6 +1621,7 @@ fn close_inventory(
             if let Some(code_space) = arch.manage().get_default_code_space() {
                 out.extend(crate::aif::kuna_ptrentry::code_taken_entries(
                     file,
+                    bytes,
                     listing,
                     translate,
                     std::rc::Rc::clone(code_space),

@@ -208,6 +208,7 @@ fn probe_target(
     target: u64,
     sites: &[u64],
     escape_ok: bool,
+    data_slots: bool,
 ) -> Result<BTreeSet<u64>, Guard> {
     if !listing.is_undefined(target) || claimed.contains(&target) {
         return Err(Guard::NotUndefined);
@@ -215,8 +216,11 @@ fn probe_target(
     if follows_pc_dispatch(listing, target) {
         return Err(Guard::DispatchSlot);
     }
+    // `data_slots`: the caller vetted each site (i386 PE), and a slot outside the
+    // executable ranges is in no function's body, though the entry-ordered
+    // lookup names the last function before it.
     let target_fn = listing.function_containing(target).map(|f| f.entry);
-    for &site in sites {
+    for &site in sites.iter().filter(|_| !data_slots) {
         if matches!(listing.code_unit_at(site), CodeUnit::Instruction(_)) {
             return Err(Guard::SiteIsInstruction);
         }
@@ -340,7 +344,7 @@ pub fn pointer_entry_seeds(
     // Ascending target order, so the body-claim dedup sees a routine's entry before
     // any pointer into its interior (the same ordering guarantee Stages 2-3 use).
     for (&target, sites) in &sites {
-        if let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, sites, false) {
+        if let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, sites, false, false) {
             accepted.insert(target);
             claimed.extend(body);
         }
@@ -459,27 +463,136 @@ pub fn data_entry_seeds(
 ) -> Vec<u64> {
     use object::read::Object;
     use object::Architecture as A;
-    if !matches!(
-        file.architecture(),
-        A::Aarch64 | A::Aarch64_Ilp32 | A::Riscv32 | A::Riscv64 | A::LoongArch32 | A::LoongArch64
-    ) {
+    let i386_pe = is_i386_pe(file);
+    if !i386_pe
+        && !matches!(
+            file.architecture(),
+            A::Aarch64 | A::Aarch64_Ilp32 | A::Riscv32 | A::Riscv64 | A::LoongArch32 | A::LoongArch64
+        )
+    {
         return Vec::new();
     }
-    let (sites, relocated) = data_pointer_sites(file, bytes, exec_ranges);
+    let (sites, relocated, labels) = if i386_pe {
+        let Some((sites, labels)) = i386_pe_data_sites(file, bytes, exec_ranges) else {
+            return Vec::new();
+        };
+        (sites, true, labels)
+    } else {
+        let (sites, relocated) = data_pointer_sites(file, bytes, exec_ranges);
+        let labels = label_tables(listing, &sites);
+        (sites, relocated, labels)
+    };
     let mut decoder = GapDecoder::new(translate, code_space, exec_ranges);
     let mut accepted: BTreeSet<u64> = BTreeSet::new();
     let mut claimed: BTreeSet<u64> = BTreeSet::new();
-    let labels = label_tables(listing, &sites);
     for (&target, sites) in &sites {
         if labels.contains(&target) {
             continue;
         }
-        if let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, sites, relocated) {
+        if let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, sites, relocated, i386_pe) {
             accepted.insert(target);
             claimed.extend(body);
         }
     }
     accepted.into_iter().collect()
+}
+
+/// An i386 PE, whose base relocations name every absolute address. An x86-64
+/// PE has `.pdata` and the `addrtakenentry` pass instead.
+pub(crate) fn is_i386_pe(file: &object::File) -> bool {
+    use object::read::Object;
+    file.format() == object::BinaryFormat::Pe && file.architecture() == object::Architecture::I386
+}
+
+/// (i386 PE) The code pointers in data a function may be reached through, as
+/// `target -> slot VMAs`, and the targets that are switch labels instead.
+/// Only the base relocations count, so `None` without a complete list: i386
+/// operands are absolute addresses too, so a scanned word is no evidence.
+/// A relocated slot inside an executable section is an instruction operand or
+/// an MSVC jump table placed after its function, never a callback slot. The
+/// run of relocated code pointers that a `jmp [table + index*4]`, decoded or
+/// not, indexes holds the labels of that jump (a hand-written dispatcher keeps its
+/// table in `.data`); a `call` through a table keeps its targets. So do the
+/// SEH scope tables ([`seh_scope_labels`]).
+fn i386_pe_data_sites(
+    file: &object::File,
+    bytes: &[u8],
+    exec_ranges: &[(u64, u64)],
+) -> Option<(BTreeMap<u64, Vec<u64>>, BTreeSet<u64>)> {
+    use crate::loader::kuna_dataptrs::{data_pointers, Coverage};
+    let listed = data_pointers(file, bytes);
+    if !matches!(listed.coverage, Coverage::Complete(_)) {
+        return None;
+    }
+    let in_exec = |vma: u64| exec_ranges.iter().any(|&(lo, hi)| vma >= lo && vma < hi);
+    let slots: BTreeMap<u64, u64> = listed.pointers.iter().map(|p| (p.slot, p.target)).collect();
+    let mut bases = BTreeSet::new();
+    let mut labels = BTreeSet::new();
+    for (&slot, &value) in &slots {
+        if in_exec(slot) && !in_exec(value) && slot >= 3 && indexed_jump(image_bytes(file, slot - 3, 3).as_deref()) {
+            bases.insert(value);
+        }
+    }
+    for &base in &bases {
+        let mut at = base;
+        while let Some(&target) = slots.get(&at).filter(|&&t| in_exec(t)) {
+            labels.insert(target);
+            at += 4;
+        }
+    }
+    let taken: BTreeSet<u64> = slots.iter().filter(|(&slot, &value)| in_exec(slot) && !in_exec(value)).map(|(_, &v)| v).collect();
+    labels.extend(seh_scope_labels(file, &slots, &taken, &in_exec));
+    let mut out: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
+    for (&slot, &target) in &slots {
+        if !in_exec(slot) && in_exec(target) {
+            out.entry(target).or_default().push(slot);
+        }
+    }
+    Some((out, labels))
+}
+
+/// The filter and handler addresses of the MSVC i386 SEH scope tables code
+/// takes (`push offset scopetable`): records `{enclosing, filter, handler}`
+/// from the taken address, or after the 16-byte cookie header of
+/// `_except_handler4`, the first record's enclosing level TOPMOST (-1 or -2),
+/// each later one TOPMOST or an earlier record, the handler a code pointer and
+/// the filter one or zero (`__finally`). Those are blocks of the function that
+/// owns the frame, not functions.
+fn seh_scope_labels(
+    file: &object::File,
+    slots: &BTreeMap<u64, u64>,
+    taken: &BTreeSet<u64>,
+    in_exec: &dyn Fn(u64) -> bool,
+) -> Vec<u64> {
+    let word = |vma: u64| image_bytes(file, vma, 4).and_then(|raw| Some(u32::from_le_bytes(raw.try_into().ok()?)));
+    let code = |vma: u64| slots.get(&vma).copied().filter(|&t| in_exec(t));
+    let mut out = Vec::new();
+    for &base in taken {
+        for start in [base, base + 16] {
+            let mut found = Vec::new();
+            let mut at = start;
+            for index in 0u32.. {
+                let Some(level) = word(at).filter(|_| !slots.contains_key(&at)) else { break };
+                if !(level >= 0xffff_fffe || level < index) {
+                    break;
+                }
+                let filter = match code(at + 4) {
+                    Some(target) => Some(target),
+                    None if word(at + 4) == Some(0) && !slots.contains_key(&(at + 4)) => None,
+                    None => break,
+                };
+                let Some(handler) = code(at + 8) else { break };
+                found.extend(filter);
+                found.push(handler);
+                at += 12;
+            }
+            if !found.is_empty() {
+                out.extend(found);
+                break;
+            }
+        }
+    }
+    out
 }
 
 /// The targets that are labels of a computed `goto` or a switch: each lies in
@@ -512,12 +625,16 @@ fn label_tables(listing: &Listing, sites: &BTreeMap<u64, Vec<u64>>) -> BTreeSet<
 /// Each round of the inventory closure reads the code it walked anew.
 pub fn code_taken_entries(
     file: &object::File,
+    bytes: &[u8],
     listing: &Listing,
     translate: &dyn Translate,
     code_space: Rc<AddrSpace>,
 ) -> Vec<u64> {
     use object::read::Object;
     use object::Architecture as A;
+    if is_i386_pe(file) {
+        return i386_pe_operand_entries(file, bytes, listing, translate, code_space);
+    }
     if !matches!(file.architecture(), A::Aarch64 | A::Aarch64_Ilp32 | A::Riscv32 | A::Riscv64) {
         return Vec::new();
     }
@@ -529,7 +646,7 @@ pub fn code_taken_entries(
         if target % align != 0 || !decoder.in_exec(target) || takers.iter().any(|&at| in_taker_region(listing, at, target)) {
             continue;
         }
-        let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, &[], false) else {
+        let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, &[], false, false) else {
             continue;
         };
         // A data object in an executable section reads as code up to its first
@@ -543,6 +660,89 @@ pub fn code_taken_entries(
         claimed.extend(body);
     }
     accepted
+}
+
+/// (i386 PE) The function entries walked code passes or stores: the relocated
+/// immediate of a decoded `push imm32` (`push offset callback`) that is not a
+/// return address (no unconditional jump right before the target follows the
+/// push), or of a `mov [mem], imm32` whose destination is not in the stack
+/// frame (`mov [esi+0xa0], offset update`; a frame slot is an SJLJ landing
+/// pad's). Each passes the containment model of [`data_entry_seeds`].
+fn i386_pe_operand_entries(
+    file: &object::File,
+    bytes: &[u8],
+    listing: &Listing,
+    translate: &dyn Translate,
+    code_space: Rc<AddrSpace>,
+) -> Vec<u64> {
+    use crate::loader::kuna_dataptrs::{data_pointers, Coverage};
+    let listed = data_pointers(file, bytes);
+    if !matches!(listed.coverage, Coverage::Complete(_)) {
+        return Vec::new();
+    }
+    let mut decoder = GapDecoder::new(translate, code_space, listing.exec_ranges());
+    let mut candidates: BTreeSet<u64> = BTreeSet::new();
+    for pointer in &listed.pointers {
+        if pointer.width != 4 || !decoder.in_exec(pointer.slot) || !decoder.in_exec(pointer.target) {
+            continue;
+        }
+        let Some(insn) = listing.instruction_covering(pointer.slot) else { continue };
+        let end = insn.addr + u64::from(insn.len);
+        if pointer.slot + 4 != end || !listing.is_undefined(pointer.target) {
+            continue;
+        }
+        let Some(code) = image_bytes(file, insn.addr, insn.len as usize) else { continue };
+        let passed = match code.as_slice() {
+            [0x68, ..] => !listing.instruction_at(end).is_some_and(|next| {
+                next.fall_through.is_none() && end + u64::from(next.len) == pointer.target
+            }),
+            [0xc7, modrm, rest @ ..] => outside_frame(*modrm, rest.first().copied()),
+            _ => false,
+        };
+        if passed {
+            candidates.insert(pointer.target);
+        }
+    }
+    let mut accepted = Vec::new();
+    let mut claimed: BTreeSet<u64> = BTreeSet::new();
+    for target in candidates {
+        if let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, &[], true, true) {
+            accepted.push(target);
+            claimed.extend(body);
+        }
+    }
+    accepted
+}
+
+/// Whether `code` (the three bytes before a relocated displacement) is the
+/// opcode, ModRM and SIB of `jmp dword ptr [disp32 + index*scale]`.
+fn indexed_jump(code: Option<&[u8]>) -> bool {
+    matches!(code, Some(&[0xff, modrm, sib]) if modrm & 0xf8 == 0x20 && modrm & 7 == 4 && sib & 7 == 5)
+}
+
+/// Whether the i386 ModRM (and SIB) memory operand addresses no stack-frame
+/// slot: no `[ebp+disp]`, no `[esp+...]`.
+fn outside_frame(modrm: u8, sib: Option<u8>) -> bool {
+    let (mode, rm) = (modrm >> 6, modrm & 7);
+    match (mode, rm) {
+        (3, _) => false,
+        (_, 4) => sib.is_some_and(|sib| {
+            let base = sib & 7;
+            base != 4 && !(base == 5 && mode != 0)
+        }),
+        (0, 5) => true,
+        (_, 5) => false,
+        _ => true,
+    }
+}
+
+/// `len` image bytes at `vma`, from the file's segments.
+fn image_bytes(file: &object::File, vma: u64, len: usize) -> Option<Vec<u8>> {
+    use object::read::{Object, ObjectSegment};
+    file.segments().find_map(|seg| {
+        let off = usize::try_from(vma.checked_sub(seg.address())?).ok()?;
+        Some(seg.data().ok()?.get(off..off.checked_add(len)?)?.to_vec())
+    })
 }
 
 /// The addresses walked code takes: an AArch64 `adr` or `adrp`+`add` pair, a
@@ -706,7 +906,7 @@ pub fn region_entry_seeds(
     let mut accepted = Vec::new();
     let mut claimed: BTreeSet<u64> = BTreeSet::new();
     for (&target, (slots, mode)) in sites {
-        if let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, slots, false) {
+        if let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, slots, false, false) {
             accepted.push((target, *mode));
             claimed.extend(body);
         }
