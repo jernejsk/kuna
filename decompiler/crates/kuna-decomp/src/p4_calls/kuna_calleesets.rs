@@ -40,7 +40,7 @@ pub(crate) fn decode(entry: &Element) -> KunaResult<u32> {
 }
 
 /// The `calleesets` output entries of `model`, as register storage.
-fn gated_entries(model: &crate::fspec::ProtoModel) -> Vec<(Address, int4)> {
+pub(crate) fn gated_entries(model: &crate::fspec::ProtoModel) -> Vec<(Address, int4)> {
     model
         .output()
         .get_entry()

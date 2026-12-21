@@ -802,8 +802,13 @@ whose callees leave the flag to arithmetic, prints as it did without it; where t
 the call, the fill-in takes that entry ahead of any wider one
 (`fspec.rs (fillin_map_fallback)`), and the call prints as
 `v1 = (bool)check(); if (!v1) ...`. A function whose own body is proven
-returns the register as well (`kuna_calleesets.rs (own_result)`), and its
-recovered prototype is not parked for its callers, which would re-bind its
+returns the register as well (`kuna_calleesets.rs (own_result)`). In
+`decompile-all` a caller's read of a proven callee's entry is a claim on it
+(`kuna_voidret.rs (record)`), so a wrapper recovered `void` that only forwards
+the carry is decompiled again returning it; where another caller reads a
+register the convention returns, that claim wins (`kuna_voidret.rs (due)`), and
+a routine that returns a value beside its status keeps the value. A proven
+function's recovered prototype is not parked for its callers, which would re-bind its
 type to the convention's EAX (`kuna_protoorder.rs (park_recovered)`).
 `x86win.cspec` sets it on CF in every model: hand-written i386 routines
 return a status in the carry with `stc`/`clc; ret`, and their callers branch
