@@ -88,8 +88,13 @@ pub fn own_claim(
     addr: Address,
     size: int4,
 ) -> Option<(Address, int4)> {
+    // `justified_contain` matches a join entry's pieces, not the join address.
+    let names = |e: &crate::fspec::ParamEntry| {
+        e.justified_contain(&addr, size) == 0
+            || addr.get_space().is_some_and(|s| s.get_index() == e.get_space().get_index() && addr.get_offset() == e.get_base())
+    };
     let callsite = proto.has_model()
-        && proto.model().output().get_entry().iter().any(|e| e.is_call_site() && e.get_size() == size && e.justified_contain(&addr, size) == 0);
+        && proto.model().output().get_entry().iter().any(|e| e.is_call_site() && e.get_size() == size && names(e));
     if !callsite {
         return Some((addr, size));
     }

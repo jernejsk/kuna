@@ -778,7 +778,9 @@ When `decompile-all` decompiles a `void` callee again with the result its
 callers read (`kuna_voidret.rs (record)`), a caller's read of a `callsite`
 entry claims its least significant piece an own entry holds (ACC of PSW:ACC,
 R7 of ACC:R7) and a read of PSW alone claims nothing
-(`kuna_callsiteout.rs (own_claim)`).
+(`kuna_callsiteout.rs (own_claim)`). A read is of such an entry when an entry
+contains it or, for a join, names the same join address: an entry's
+`justified_contain` matches the join's pieces, not the join itself.
 `keil-8051.cspec` sets it on PSW and on the joins ACC:R7, PSW:R7 and
 PSW:ACC: Keil's common-code helpers leave R7 and ACC, or the carry, for their
 caller, while most functions also leave both registers written.

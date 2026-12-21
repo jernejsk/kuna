@@ -3810,3 +3810,27 @@ stated `jumptable` labels; `pick`@`0x401020` indexes the relocated three-row tab
 its code with no range check. Source and recipe in `jumptable_pe_i386.s` (clang 23 and
 lld-link 23). Used by `kuna-cli/tests/stated_jump_targets.rs` and
 `tests/stages/kuna-pe-reloc-switch.xml`.
+## keil_tailwrap_8051.bin
+
+`keil_tailwrap_8051.bin` (37 bytes, SHA-256
+`821ec05fbf37052d25e6175be0498db41e8c336e853c8adf5d2745acc3a1825c`) is a hand-assembled raw 8051
+image, loaded with `--raw-image --target 8051:BE:16:default:keil --base 0x0 --entry 0x0`:
+
+    0x0000 LCALL 0x0010      main: reads R7 and ACC of wrap, then R7 of helper
+    0x0003 MOV   R6,A
+    0x0004 MOV   A,R7
+    0x0005 ADD   A,R6
+    0x0006 MOV   0x30,A
+    0x0008 LCALL 0x0018
+    0x000b MOV   0x33,R7
+    0x000d RET
+    0x0010 MOV   0x31,#0x1   wrap: tail-jumps to helper
+    0x0013 LJMP  0x0018
+    0x0018 MOV   R7,0x40     helper: returns R7, ACC is left to sub
+    0x001a LCALL 0x0020
+    0x001d RET
+    0x0020 MOV   A,0x41      sub
+    0x0022 MOV   0x32,A
+    0x0024 RET
+
+Used by `tests/cli/keil-wrapper-returns-its-tail-call-r7.json`.
