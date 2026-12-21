@@ -1,7 +1,7 @@
 {
   "data_footer": [
-    7439,
-    7439
+    7442,
+    7442
   ],
   "passing": [
     "data:64-bit logical shift retains unsigned destination",
@@ -2197,6 +2197,9 @@
     "data:KUNA-PROTOTYPE-CALLS-WIN64 #3: undeclared, forwarder takes no parameters and passes callee one",
     "data:KUNA-PROTOTYPE-CALLS-WIN64 #4: declared with four, forwarder takes the three registers it hands on",
     "data:KUNA-PROTOTYPE-CALLS-WIN64 #5: and passes them to callee",
+    "data:KUNA-PROTOTYPE-STORAGE #1: check takes its parameter from EAX",
+    "data:KUNA-PROTOTYPE-STORAGE #2: start passes EAX to check",
+    "data:KUNA-PROTOTYPE-STORAGE #3: the stated carry is cmpz's result",
     "data:KUNA-QUALITY #1: full pipeline reports the single if-goto edge (before and after the sub-query)",
     "data:KUNA-QUALITY #2: unstructured total is the goto-count quality signal",
     "data:KUNA-REGIONS #1: region tree finds the single-block self-loop as a cyclic region at 0x3e0",

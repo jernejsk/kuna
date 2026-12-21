@@ -2534,7 +2534,8 @@ mod tests {
         // and kuna-8051-keil-dptr-result / a Keil pointer helper returns the DPTR it was given, updated
         // and kuna-8051-keil-two-results / a call returns the R7 and ACC, or the carry, its caller reads after it
         // and kuna-calleesets / a hand-written i386 callee returns the carry it sets
-        assert_eq!(count, 1166, "corpus file count drifted");
+        // and kuna-prototype-storage / a prototype places its parameters and result in stated storage
+        assert_eq!(count, 1167, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors

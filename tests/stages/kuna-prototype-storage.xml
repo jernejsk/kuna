@@ -1,0 +1,46 @@
+<decompilertest>
+<binaryimage arch="x86:LE:64:default:gcc">
+<!--
+    kuna issue testcase: a `prototype` directive places a parameter or the
+    return value in stated storage (`@<storage>`), as `callproto` does.
+
+    Stage:      P4 calls and prototypes - the stated prototype
+                (`kuna-console/src/kuna_callproto.rs (place_storage)`), read by
+                the callee's own decompile and by each call.
+    The XML wrapper only provides the harness architecture.  The pass clears
+    it and loads `calleesets_pe_i386.exe` (source `calleesets_pe_i386.s`
+    beside it): `check` (0x401018) reads its argument in EAX and returns its
+    status in the carry; `cmpz` (0x401048) reads EAX and leaves the carry of
+    an `xor`, which only a stated prototype makes its result.
+    Before, a declaration with `@<storage>` was rejected as bad C syntax.
+-->
+<bytechunk space="ram" offset="0x100000" readonly="true">
+c3
+</bytechunk>
+<symbol space="ram" offset="0x100000" name="harness_stub"/>
+</binaryimage>
+<script>
+  <com>clear architecture</com>
+  <com>load file decompiler/crates/kuna-analysis/tests/fixtures/calleesets_pe_i386.exe</com>
+  <com>read symbols</com>
+  <com>function bounds 0x401000 as start</com>
+  <com>function bounds 0x401018 as check</com>
+  <com>function bounds 0x401048 as cmpz</com>
+  <com>function bounds 0x401051 as other</com>
+  <com>map prototype check bool check(int x @EAX) @CF</com>
+  <com>map prototype cmpz bool cmpz(int v @EAX) @CF</com>
+  <com>load function check</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>load function start</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>load function other</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>quit</com>
+</script>
+<stringmatch name="KUNA-PROTOTYPE-STORAGE #1: check takes its parameter from EAX" min="1" max="1">^bool check\(int4? x\)$</stringmatch>
+<stringmatch name="KUNA-PROTOTYPE-STORAGE #2: start passes EAX to check" min="1" max="1">= check\(a0 &amp; 7\);$</stringmatch>
+<stringmatch name="KUNA-PROTOTYPE-STORAGE #3: the stated carry is cmpz's result" min="1" max="1">= cmpz\(a0\);$</stringmatch>
+</decompilertest>

@@ -819,7 +819,8 @@ pub(crate) fn park_prototype(
 fn apply_prototype(prog: &mut ConsoleProgram, func: &str, decl: &str, slot: usize) -> Result<(), String> {
     use std::cell::RefCell;
     let org = data_org(prog);
-    let text = format!("extern {}", with_semicolon(decl));
+    let (decl, storage) = crate::kuna_callproto::split_storage(decl)?;
+    let text = format!("extern {}", with_semicolon(&decl));
     let captured: RefCell<Option<(PrototypePieces, String)>> = RefCell::new(None);
     let models = model_names(prog);
     crate::grammar::parse_c(&text, prog.arch().types(), org, &models, |pieces, model| {
@@ -830,6 +831,7 @@ fn apply_prototype(prog: &mut ConsoleProgram, func: &str, decl: &str, slot: usiz
     let (mut pieces, model) = captured
         .into_inner()
         .ok_or_else(|| "not a function declaration".to_string())?;
+    crate::kuna_callproto::place_storage(prog, &mut pieces, storage)?;
     let target = resolve_proto_target(prog, func)?;
     let model = declared_model(prog, &model);
     park_prototype(prog, &target, &mut pieces, model.as_ref());
