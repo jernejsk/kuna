@@ -2553,7 +2553,8 @@ mod tests {
         // and kuna-guimain / WinMain and DllMain named from the arguments an old MSVC startup passes them
         // and kuna-arrayparam / a parameter declared as an array of unknown size is a pointer
         // and kuna-armelfentry / an odd ARM ELF e_entry decodes as Thumb along the flow it reaches
-        assert_eq!(count, 1186, "corpus file count drifted");
+        // and kuna-arm-saved-lr-return / an ARM jump to the saved lr is a return
+        assert_eq!(count, 1187, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors
