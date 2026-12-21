@@ -1871,6 +1871,20 @@ it, and a walk that publishes nothing leaves the context partition as it found
 it. A wholly Thumb image can opt into the explicit `--isa thumb` range paint
 instead.
 
+A linked ARM ELF arms the same walk
+(`decompiler/crates/kuna-analysis/src/loadimage_object.rs (arm_entry_thumb_hint)`)
+when its `e_entry` carries the Thumb bit, which AAELF32 reads as it reads an odd
+`STT_FUNC` value, and its metadata states no mode at all: no `$a`/`$t` mapping
+symbol, no odd function symbol (`arm_markers` would paint either) and no Cortex-M
+vector table under the widened signature (that image is painted wholly Thumb).
+Without it a stripped ELF's Thumb entry decoded in the language's A32 default.
+The walk's bounded paints also mark where the mode was set, so the `TMode=0` a
+`blx` in the entry commits at an A32 callee placed below it fills only up to the
+first Thumb instruction the entry reaches above that callee, not over the rest
+of the entry. An ELF with mapping symbols,
+function symbols that state a mode, an even `e_entry`, a relocatable object or
+an explicit `--isa` loads exactly as before.
+
 PE entry discovery and Listing seeds normalize the low bit according to the
 selected decoder before deduplication and naming. A 32-bit ARM decoder clears
 the Thumb bit; a non-ARM override preserves an odd address even when the header

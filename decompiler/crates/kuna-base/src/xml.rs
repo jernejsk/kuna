@@ -2552,7 +2552,8 @@ mod tests {
         // and kuna-fileptr / a PE's msvcrt.dll stream slots are FILE * with that runtime's members (option libctypes)
         // and kuna-guimain / WinMain and DllMain named from the arguments an old MSVC startup passes them
         // and kuna-arrayparam / a parameter declared as an array of unknown size is a pointer
-        assert_eq!(count, 1185, "corpus file count drifted");
+        // and kuna-armelfentry / an odd ARM ELF e_entry decodes as Thumb along the flow it reaches
+        assert_eq!(count, 1186, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors
