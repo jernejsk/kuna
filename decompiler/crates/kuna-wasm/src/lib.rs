@@ -620,7 +620,7 @@ fn build_program(
             .and_then(|bytes| {
                 kuna_analysis::loadimage_object::parse_object(&*bytes)
                     .ok()
-                    .map(|file| file.architecture() != object::Architecture::X86_64)
+                    .map(|file| kuna_analysis::loadimage_object::wants_discovery_bundle(&file))
             })
             .unwrap_or(false)
     } else {

@@ -3755,3 +3755,13 @@ SHA-256 `8ffcd18e2b9919d9a9b6dd8f4715a8ee241d5654e2f91c06109673e3638a22e9`) are 
 with the tools and `msvcrt.dll` import libraries of `fileptr.c` (the header comment gives the commands). A
 stream object's control call takes one `void *` that is a stream (`_fileno`), the address the caller wants the
 stream written to, or a file name (`fopen`), by command. No symbols. Used by `tests/stages/kuna-fileptr.xml`.
+
+## noeh_static_x86_64
+
+`noeh_static_x86_64` (4392 bytes, SHA-256
+`3257e22e9f4ebf7606cfde7c7ecd6d650008b2d840a622879f79be2e931ed91a`) is a stripped static
+x86-64 ELF with no `.eh_frame`, assembled from `noeh_static_x86_64.s` with
+`as --64 -o n.o noeh_static_x86_64.s && ld -static -s --build-id=none -o noeh_static_x86_64 n.o`
+(GNU binutils 2.42). It has neither function symbols nor unwind entries, so the drivers give it the
+discovery bundle (`listing`, `funcstart_patterns`, `aif`) they give non-x86-64 images. Used by
+`kuna-cli/src/decompile.rs` (`an_x86_64_elf_without_symbols_or_unwind_takes_the_bundle`).

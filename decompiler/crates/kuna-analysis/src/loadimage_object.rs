@@ -2315,6 +2315,22 @@ fn fallback_language_id(
 
 use object::pe::{IMAGE_FILE_MACHINE_ARM, IMAGE_FILE_MACHINE_ARMNT, IMAGE_FILE_MACHINE_THUMB};
 
+/// (kuna) Whether discovery takes the bundle the drivers default to off
+/// x86-64 (`listing`, `funcstart_patterns`, `aif`): any other architecture,
+/// and a linked x86-64 ELF with neither a `.symtab` function symbol nor an
+/// `.eh_frame` beyond its terminator, which leaves x86-64's usual sources of
+/// function starts empty. A Go binary's `.gopclntab` lists them all.
+pub fn wants_discovery_bundle(file: &object::File) -> bool {
+    if file.architecture() != Architecture::X86_64 {
+        return true;
+    }
+    file.format() == object::BinaryFormat::Elf
+        && matches!(file.kind(), object::ObjectKind::Executable | object::ObjectKind::Dynamic)
+        && file.section_by_name(".eh_frame").is_none_or(|s| s.size() <= 8)
+        && !file.symbols().any(|s| s.kind() == SymbolKind::Text)
+        && file.section_by_name(".gopclntab").is_none()
+}
+
 /// Parse an object, including bare THUMB COFF omitted by `object`'s magic dispatch.
 pub fn parse_object(bytes: &[u8]) -> object::read::Result<object::File<'_>> {
     if bytes.starts_with(&IMAGE_FILE_MACHINE_THUMB.to_le_bytes()) {
