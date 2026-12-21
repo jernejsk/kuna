@@ -2199,7 +2199,10 @@ that machinery.
   call routed through an incremental-link `jmp` thunk reaches the body. The
   walk tracks the stack pointer and the general registers as entry-relative
   stack addresses (exact, a bounded range, the caller's frame pointer, or
-  unplaced). A return states an extrapop only when the stack pointer is exactly
+  unplaced), and which of those a store left in an exactly placed 4-byte stack
+  slot (at most four slots), so a frame pointer pushed, reused and popped again
+  is restored for the `leave` after it; a call forgets the slots its callee may
+  write (its arguments and everything below them). A return states an extrapop only when the stack pointer is exactly
   back at its entry value as the `RET` starts; the extrapop is then the
   constant the `RET` adds (`RET 0x14` lifts as `ESP += 4; ESP += 0x14;
   RETURN`, extrapop 0x18), and it has to be a multiple of 4 and at most 0x404.

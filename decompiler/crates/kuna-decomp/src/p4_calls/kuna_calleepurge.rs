@@ -1001,16 +1001,58 @@ fn widen(old: Option<Val>, joined: Option<Val>, is_sp: bool) -> Option<Val> {
 /// ([`State::lost`]) and the stack slots below the return address
 /// ([`slot_bit`]) that may hold a stack address the walk no longer places;
 /// and whether the path passed a call whose pop only an import's declaration
-/// states ([`slot_effect`]).
+/// states ([`slot_effect`]); and the stack addresses held by exactly placed
+/// slots ([`Saved`]), so a frame pointer pushed and popped again is restored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct State(pub [Option<Val>; 8], pub u8, pub u64, pub bool);
+pub(crate) struct State(pub [Option<Val>; 8], pub u8, pub u64, pub bool, pub Saved);
+
+/// The stack addresses (`push ebp`, the frame pointer) stored in exactly placed
+/// 4-byte stack slots, by entry-relative slot offset, most recent last.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Saved([Option<(i64, Val)>; 4]);
+
+impl Saved {
+    fn get(&self, o: i64) -> Option<Val> {
+        self.0.iter().flatten().find(|(at, _)| *at == o).map(|&(_, v)| v)
+    }
+
+    /// Forget every slot an access of `size` bytes from `lo` to `hi` may touch.
+    fn clear(&mut self, lo: i64, hi: i64, size: i64) {
+        for e in self.0.iter_mut() {
+            if e.is_some_and(|(at, _)| at < bound(hi, size) && at + 4 > lo) {
+                *e = None;
+            }
+        }
+    }
+
+    fn put(&mut self, o: i64, v: Val) {
+        self.clear(o, o, 4);
+        let mut kept: Vec<(i64, Val)> = self.0.iter().flatten().copied().collect();
+        kept.push((o, v));
+        let skip = kept.len().saturating_sub(self.0.len());
+        self.0 = [None; 4];
+        for (e, k) in self.0.iter_mut().zip(kept.into_iter().skip(skip)) {
+            *e = Some(k);
+        }
+    }
+
+    fn join(&self, other: &Saved) -> Saved {
+        let mut r = *self;
+        for e in r.0.iter_mut() {
+            if e.is_some_and(|(at, v)| other.get(at) != Some(v)) {
+                *e = None;
+            }
+        }
+        r
+    }
+}
 
 impl State {
     pub(crate) fn at_entry() -> State {
         let mut r = [None; 8];
         r[SP] = Some(Val::exact(0));
         r[BP] = Some(Val::CallerFrame);
-        State(r, 0, 0, false)
+        State(r, 0, 0, false, Saved::default())
     }
 
     fn join(&self, other: &State) -> State {
@@ -1018,7 +1060,7 @@ impl State {
         for (i, v) in r.iter_mut().enumerate() {
             *v = widen(self.0[i], join(self.0[i], other.0[i]), i == SP);
         }
-        State(r, self.1 | other.1, self.2 | other.2, self.3 | other.3)
+        State(r, self.1 | other.1, self.2 | other.2, self.3 | other.3, self.4.join(&other.4))
     }
 
     /// Does general register `r` hold a stack address the walk lost?
@@ -1278,8 +1320,9 @@ pub(crate) fn step_with(
                 let at = vals.get(1).copied().flatten();
                 touch(at, size, &mut s.arg_end, &mut s.unplaced);
                 s.unplaced |= lost_at(1);
-                out_lost = track && s.state.2 & slots_in(at, size) != 0;
-                None
+                let saved = at.and_then(Val::as_exact).filter(|_| size == 4).and_then(|o| s.state.4.get(o));
+                out_lost = track && saved.is_none() && s.state.2 & slots_in(at, size) != 0;
+                saved
             }
             OpCode::CPUI_STORE => {
                 let size = ins.get(2).map_or(4, |v| v.size);
@@ -1292,6 +1335,12 @@ pub(crate) fn step_with(
                 }
                 touch(at, size, &mut s.arg_end, &mut s.unplaced);
                 escape(value, &mut s.unplaced);
+                match (at, value) {
+                    (Some(a), Some(v)) if size == 4 && a.as_exact().is_some() => s.state.4.put(a.as_exact().unwrap_or(0), v),
+                    (Some(Val::Stack { lo, hi, .. }), _) => s.state.4.clear(lo, hi, size as i64),
+                    (Some(Val::Opaque { .. }), _) => s.state.4 = Saved::default(),
+                    _ => {}
+                }
                 if track {
                     s.unplaced |= lost_at(1);
                     let carries = value.is_some() || lost_at(2);
@@ -1648,6 +1697,12 @@ fn walk_with(arch: &Architecture, entry: &Address, depth: u8, declared: bool) ->
                 Call::Indirect(None) => UNKNOWN,
             };
             let sp = s.state.0[SP].unwrap_or(Val::Opaque { own: true });
+            // The callee may write its arguments and anything below them.
+            let args = effect.arg_bytes.unwrap_or(0).max(4) as i64 + 4;
+            match sp {
+                Val::Stack { hi, .. } => s.state.4.clear(-INF, bound(hi, args), 0),
+                _ => s.state.4 = Saved::default(),
+            }
             match effect.arg_bytes {
                 Some(0) => {}
                 Some(n) => touch(Some(sp.shift(4)), n, &mut arg_end, &mut unplaced),

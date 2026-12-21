@@ -3862,3 +3862,12 @@ x86-64 ELF with no `.eh_frame`, assembled from `noeh_static_x86_64.s` with
 (GNU binutils 2.42). It has neither function symbols nor unwind entries, so the drivers give it the
 discovery bundle (`listing`, `funcstart_patterns`, `aif`) they give non-x86-64 images. Used by
 `kuna-cli/src/decompile.rs` (`an_x86_64_elf_without_symbols_or_unwind_takes_the_bundle`).
+
+## calleeargs_savedframe_pe_i386
+
+`calleeargs_savedframe_pe_i386.exe` (2,048 bytes, PE32/i386, SHA-256
+`1c1704b4a41c4758f2a38eb792fcde6dbff01dcd0895017be5185e845016fb34`) is clean-room: `start`@`0x401000`
+pushes the seven arguments of `outer`@`0x401038`, calls `get`@`0x40102f` (one argument, cleaned with
+`add esp,4`) in between, then calls `outer`, which pushes its frame pointer, reuses EBP, pops it and
+leaves through `leave; ret 28`. Source and recipe in `calleeargs_savedframe_pe_i386.s` (clang 23 and
+lld-link 23). Used by `tests/cli/decompile-all-inner-call-args-past-saved-frame.json`.
