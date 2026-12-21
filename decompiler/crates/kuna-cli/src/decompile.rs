@@ -1126,10 +1126,8 @@ pub fn main(argv: &[String]) -> Result<i32, String> {
             }
             "--max-fn-seconds" => {
                 let value = take_value(argv, &mut i, "--max-fn-seconds")?;
-                max_fn_seconds = value
-                    .trim()
-                    .parse::<u64>()
-                    .map_err(|_| format!("invalid --max-fn-seconds value {value:?}"))?;
+                max_fn_seconds = crate::args::parse_count(&value)
+                    .ok_or_else(|| format!("invalid --max-fn-seconds value {value:?}"))?;
                 forwarded.push("--max-fn-seconds".into());
                 forwarded.push(value);
             }

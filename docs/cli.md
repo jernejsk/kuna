@@ -11,6 +11,12 @@ document — and exits `0` before anything is loaded, so it needs neither an inp
 nor a compiled `.sla`. `kuna --help` lists the subcommands. Help goes to stderr, as
 every usage block in this CLI does.
 
+**Counts and sizes take hexadecimal too.** A flag that takes a count, size or
+limit (`--count`, `--bytes`, `--min-length`, `--min-size`, `--max-size`,
+`--limit`, `--jobs`, `--jobs-chunk`, `--max-fn-seconds`, `--max-fn-memory`,
+`--max-functions`, `--max-matches`, `--follow-images`) reads `0x40` as well as
+`64`.
+
 **JVM class files, jars, directories, DEX files and APKs** are inputs too: the commands that take an input
 recognize them and decompile them to Java (and Kotlin classes to Kotlin) with a separate
 engine. Where this reference
