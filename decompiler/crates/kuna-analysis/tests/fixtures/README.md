@@ -3603,3 +3603,13 @@ to the labels `l0`@`0x401045` and `l1`@`0x40104c`; an SEH scope table `start` pu
 the filter `filt`@`0x401054` and handler `hand`@`0x40105a`, and `pad`@`0x401062` is stored
 in a stack-frame slot. Source and recipe in `ptrentry_pe_i386.s` (clang 23 and lld-link 23).
 Used by `tests/stages/kuna-ptrentry-pe-i386.xml`.
+
+### `jumptable_pe_i386.exe` — switches of an i386 PE with base relocations
+
+`jumptable_pe_i386.exe` (2,048 bytes, PE32/i386, SHA-256
+`91adf999f192721143d8e91cd34f226b2f5c837ad0a800fd64cf8bc9aed2365e`) is clean-room:
+`start`@`0x401000` jumps to the address its caller passes (`jmp eax`), the shape a
+stated `jumptable` labels; `pick`@`0x401020` indexes the relocated three-row table after
+its code with no range check. Source and recipe in `jumptable_pe_i386.s` (clang 23 and
+lld-link 23). Used by `kuna-cli/tests/stated_jump_targets.rs` and
+`tests/stages/kuna-pe-reloc-switch.xml`.

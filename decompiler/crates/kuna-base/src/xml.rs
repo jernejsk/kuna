@@ -2534,7 +2534,8 @@ mod tests {
         // and kuna-thumbdyn / no relocation word is a code pointer and Thumb .dynamic entries decode as Thumb
         // and kuna-dataptr / a function only a data pointer names is listed off ARM (ptrentry)
         // and kuna-ptrentry-pe-i386 / an i386 PE's functions only relocated addresses reach
-        assert_eq!(count, 1166, "corpus file count drifted");
+        // and kuna-pe-reloc-switch / an i386 PE's relocations end an unchecked jump table
+        assert_eq!(count, 1167, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors
