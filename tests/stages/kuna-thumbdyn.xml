@@ -1,0 +1,38 @@
+<decompilertest>
+<binaryimage arch="x86:LE:64:default:gcc">
+<!--
+    A stripped dynamic armhf `-mthumb` PIE: no relocation word is a code
+    pointer, and the Thumb-bit `.dynamic` entries decode as Thumb.
+
+    The XML wrapper only provides the harness architecture. The pass clears it
+    and loads `thumbdyn_armhf` (source `thumbdyn_armhf.c`). Its `.rel.dyn`
+    holds an `R_ARM_GLOB_DAT` with `r_info` 0x415, which the `ptrentry` scan
+    read as a Thumb pointer to 0x414, four bytes into `main`.
+    `__do_global_dtors_aux` at 0x4e4 is named by `FINI_ARRAY` 0x4e5 with the
+    Thumb bit, but nothing painted it Thumb, so it decoded as A32.
+
+    Before, the CLI listed `sub_414` and `_FINI_0` printed conditional
+    garbage ending in `halt_baddata()`. Now 0x414 is no function and
+    `_FINI_0` tests its done flag, calls `__cxa_finalize` and
+    `deregister_tm_clones` (0x484) and sets the flag.
+-->
+<bytechunk space="ram" offset="0x100000" readonly="true">
+c3
+</bytechunk>
+<symbol space="ram" offset="0x100000" name="harness_stub"/>
+</binaryimage>
+<script>
+  <com>clear architecture</com>
+  <com>load file decompiler/crates/kuna-analysis/tests/fixtures/thumbdyn_armhf</com>
+  <com>option listing on</com>
+  <com>read symbols</com>
+  <com>functions</com>
+  <com>load addr 0x4e4</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>quit</com>
+</script>
+<stringmatch name="Thumb dynamic #1: no entry from a relocation word" min="0" max="0">0x414 [A-Za-z_]</stringmatch>
+<stringmatch name="Thumb dynamic #2: the Thumb fini entry calls deregister_tm_clones" min="1" max="1">sub_484\(\);</stringmatch>
+<stringmatch name="Thumb dynamic #3: the Thumb fini entry decodes" min="0" max="0">halt_baddata</stringmatch>
+</decompilertest>

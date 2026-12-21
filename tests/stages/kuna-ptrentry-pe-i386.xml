@@ -1,0 +1,51 @@
+<decompilertest>
+<binaryimage arch="x86:LE:64:default:gcc">
+<!--
+    kuna issue testcase: an i386 PE's functions that only relocated addresses
+    reach (`option ptrentry`, default on).
+
+    Stage:      P1 code/data partition - `aif/kuna_ptrentry.rs`
+                (`data_entry_seeds`, `code_taken_entries`), walked by the
+                inventory closure.
+    The XML wrapper only provides the harness architecture.  Every pass
+    clears it and loads `ptrentry_pe_i386.exe` (source `ptrentry_pe_i386.s`
+    beside it): `start` calls h0 (0x401068), h1 (0x401073) and h2 (0x40107b)
+    through a `.data` table, stores cb (0x401088) in a structure field and
+    pushes cbp (0x40108f) as an argument; helper (0x401083) is called only by
+    h0.  Not functions: l0 (0x401045) and l1 (0x40104c), the labels of a
+    `jmp` through a second `.data` table; filt (0x401054) and hand
+    (0x40105a) of an SEH scope table; pad (0x401062), stored in a stack-frame
+    slot; back (0x401038), a pushed return address.
+    Before the fix only `start` was listed.
+    Pass 1 (`mode fast`) and pass 2 (`mode aggressive`) list the six
+    functions and none of the labels; pass 3 (`mode fast`, `option ptrentry
+    off`) lists only `start`.
+-->
+<bytechunk space="ram" offset="0x100000" readonly="true">
+c3
+</bytechunk>
+<symbol space="ram" offset="0x100000" name="harness_stub"/>
+</binaryimage>
+<script>
+  <com>clear architecture</com>
+  <com>load file decompiler/crates/kuna-analysis/tests/fixtures/ptrentry_pe_i386.exe</com>
+  <com>mode fast</com>
+  <com>read symbols</com>
+  <com>functions</com>
+  <com>clear architecture</com>
+  <com>load file decompiler/crates/kuna-analysis/tests/fixtures/ptrentry_pe_i386.exe</com>
+  <com>mode aggressive</com>
+  <com>read symbols</com>
+  <com>functions</com>
+  <com>clear architecture</com>
+  <com>load file decompiler/crates/kuna-analysis/tests/fixtures/ptrentry_pe_i386.exe</com>
+  <com>mode fast</com>
+  <com>option ptrentry off</com>
+  <com>read symbols</com>
+  <com>functions</com>
+  <com>quit</com>
+</script>
+<stringmatch name="KUNA-PTRENTRY-PE-I386 #1: start is a function in every pass" min="3" max="3">0x401000 sub_401000</stringmatch>
+<stringmatch name="KUNA-PTRENTRY-PE-I386 #2: the handlers, callbacks and helper are functions only with the option on" min="12" max="12">0x4010(68|73|7b|83|88|8f) sub_4010(68|73|7b|83|88|8f)</stringmatch>
+<stringmatch name="KUNA-PTRENTRY-PE-I386 #3: no label, SEH block, frame-stored or return address is a function" min="0" max="0">sub_4010(38|45|4c|54|5a|62)</stringmatch>
+</decompilertest>

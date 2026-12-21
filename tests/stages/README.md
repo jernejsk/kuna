@@ -702,6 +702,11 @@ zero fill. The four-byte MIPS grid checks both direct and padding-adjusted
 entry candidates with delay slots. The fixture languages reuse the stock
 decoders and calling conventions through the stage corpus's `specs/` directory.
 
+`kuna-gapwalk-callee.xml` checks that a function called directly only from
+functions the gap walk (`aif`) finds is in the inventory too, on a stripped
+static AArch64 image without `.eh_frame` whose two callers are reached only
+through a function-pointer table.
+
 `kuna-sparc-call-continuation.xml` checks that raw-image discovery follows
 the continuation of a SPARC delayed call inside its caller, without adding
 it as a third function beside the caller and callee.
@@ -1992,3 +1997,28 @@ on hand-written i386 routines (`calleesets_pe_i386.exe`): two callers take
 the carry a callee sets with `stc`/`clc` before each `ret`, directly or
 through a wrapper that returns straight after its call, the callee returns
 it, and a carry an `xor` leaves is no result. Strict fix with one pass.
+`kuna-closure-roots.xml` checks the inventory closure on the stripped AArch64
+`gapwalkcallee_aarch64` with `aif off`: the two functions only a `.rodata`
+pointer table reaches are `fast_funcdisc` roots, and the helper only they call
+is listed; with `fast_funcdisc off` as well nothing lists them or the helper.
+
+`kuna-thumbdyn.xml` checks the ARM pointer scans and the Thumb `.dynamic`
+entry paints on a stripped armhf `-mthumb` PIE: the `r_info` word of an
+`R_ARM_GLOB_DAT` relocation names no function, and `frame_dummy`, which
+`INIT_ARRAY` names with the Thumb bit, decodes as Thumb, so `twice` after it
+stays a function that `main` calls.
+
+`kuna-dataptr.xml` checks `ptrentry` off ARM on the stripped static AArch64
+`dataptr_aarch64`: the targets of a const struct of callbacks, a const array
+and `.init_array` are functions, and so is the helper only one of them calls;
+with `ptrentry off` none of them is.
+`kuna-pe-reloc-switch.xml` checks that an i386 PE's base relocations end
+a jump table no range check bounds: the relocated rows after the table's
+`jmp [table + index*4]` give the switch its cases.
+`kuna-ptrentry-pe-i386.xml` checks `ptrentry` on an i386 PE
+(`ptrentry_pe_i386.exe`): the handlers a `.data` table names, a callback
+stored in a structure field and one pushed as an argument are functions, and
+so is the helper only a handler calls; the labels of a `jmp` through a `.data`
+table, an SEH scope table's filter and handler, a label stored in the stack
+frame and a pushed return address are not. With `ptrentry off` only `start`
+is listed.

@@ -44,9 +44,11 @@ pub mod kuna_pdecode;
 pub mod kuna_dosexit;
 pub mod kuna_mzsweep;
 pub mod kuna_rawdiscover;
+mod kuna_constjump;
 mod kuna_rawarmdiscover;
 pub mod kuna_rawextent;
 pub mod kuna_tailcallentry;
+pub mod kuna_closure;
 pub mod kuna_falseentry;
 pub mod kuna_thunkentry;
 mod kuna_walkcontext;
@@ -948,7 +950,7 @@ impl Listing {
 
     /// The decoded instruction whose `[addr, addr+len)` byte span contains `vma`
     /// (its start *or* interior), if any (ordered interior lookup).
-    fn instruction_covering(&self, vma: u64) -> Option<&Insn> {
+    pub(crate) fn instruction_covering(&self, vma: u64) -> Option<&Insn> {
         let (_, insn) = self.insns.range(..=vma).next_back()?;
         let end = insn.addr.wrapping_add(insn.len as u64);
         (vma >= insn.addr && vma < end).then_some(insn)

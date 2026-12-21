@@ -121,6 +121,12 @@ mod arm_frame_switch;
 
 #[path = "arm_interwork_cli.rs"]
 mod arm_interwork_cli;
+#[path = "closure_cli.rs"]
+mod closure_cli;
+#[path = "dataptr_cli.rs"]
+mod dataptr_cli;
+#[path = "thumbdyn_cli.rs"]
+mod thumbdyn_cli;
 
 #[path = "arm_isa_cli.rs"]
 mod arm_isa_cli;
@@ -264,6 +270,9 @@ mod raw_arm_discovery;
 
 #[path = "raw_thumb_extent.rs"]
 mod raw_thumb_extent;
+
+#[path = "memory_map_cli.rs"]
+mod memory_map_cli;
 
 #[path = "decompile_cli.rs"]
 mod decompile_cli;

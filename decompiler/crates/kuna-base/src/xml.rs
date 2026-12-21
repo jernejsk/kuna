@@ -2534,7 +2534,13 @@ mod tests {
         // and kuna-8051-keil-dptr-result / a Keil pointer helper returns the DPTR it was given, updated
         // and kuna-8051-keil-two-results / a call returns the R7 and ACC, or the carry, its caller reads after it
         // and kuna-calleesets / a hand-written i386 callee returns the carry it sets
-        assert_eq!(count, 1166, "corpus file count drifted");
+        // and kuna-gapwalk-callee / a function only gap-walk functions call is in the inventory
+        // and kuna-closure-roots / the callee of pointer-table roots is a function (inventory closure)
+        // and kuna-thumbdyn / no relocation word is a code pointer and Thumb .dynamic entries decode as Thumb
+        // and kuna-dataptr / a function only a data pointer names is listed off ARM (ptrentry)
+        // and kuna-ptrentry-pe-i386 / an i386 PE's functions only relocated addresses reach
+        // and kuna-pe-reloc-switch / an i386 PE's relocations end an unchecked jump table
+        assert_eq!(count, 1172, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors

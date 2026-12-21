@@ -804,15 +804,12 @@ fn patch_segments(segments: &mut [Segment], vma: u64, value: u64, width: usize, 
     false
 }
 
+/// A PE is printed at its preferred ImageBase, and its base relocations move
+/// every absolute address with the code, so a code address there is the value
+/// the program computes: a PE's code does not move for this purpose.
 fn runtime_code_relocation(file: &object::File<'_>) -> bool {
-    let pe_directories = match file {
-        object::File::Pe32(pe) => Some(pe.data_directories()),
-        object::File::Pe64(pe) => Some(pe.data_directories()),
-        _ => None,
-    };
-    if let Some(directories) = pe_directories {
-        return directories.get(object::pe::IMAGE_DIRECTORY_ENTRY_BASERELOC)
-            .is_some_and(|dir| dir.size.get(object::LittleEndian) != 0);
+    if matches!(file, object::File::Pe32(_) | object::File::Pe64(_)) {
+        return false;
     }
     matches!(file.kind(), object::ObjectKind::Dynamic | object::ObjectKind::Relocatable)
         || matches!(file.flags(), object::FileFlags::MachO { flags } if flags & object::macho::MH_PIE != 0)

@@ -8120,7 +8120,13 @@ names the Listing walk gives its seeds use the same mapping, the descriptor's na
 standing for a `.name` code symbol at the same code. A
 discovered ARM `main` whose GOT pointer had the Thumb LSB set
 also emits its own `TMode=1` paint (a stripped binary has no `$t` symbol to paint
-from). On a confirmed Cortex-M image the ELF `e_entry` seed is additionally
+from), and so does each `.dynamic` `DT_INIT`/`DT_FINI` pointer and array slot with
+the bit set, as Ghidra's `ARM_ElfExtension.creatingFunction` paints `TMode` at a
+Thumb dynamic entry (`decompiler/crates/kuna-analysis/src/analyzers/entry/mod.rs
+(thumb_entry_paints)`). The Listing walk's `ContextPainter` takes the same paints,
+so on a stripped `-mthumb` PIE `frame_dummy` and `__do_global_dtors_aux` decode as
+Thumb during the walk and do not swallow the functions after them; an `--isa`
+override still drops every `TMode` paint. On a confirmed Cortex-M image the ELF `e_entry` seed is additionally
 LSB-masked to its even (decode) address, and `cortexm_thumb_paints` region-paints
 `TMode=1` (Thumb) across every executable section — ARMv6/7/8-M is Thumb-only, and
 a Thumb `BL` does not `globalset` the callee mode, so the region paint is what lets
@@ -9223,7 +9229,21 @@ function symbol, which the ELF for the ARM architecture makes A32. An
 instruction decoded in a carried mode passes it to its branch targets and its
 fall-through, and a direct call passes its target the mode it commits there
 (`blx imm` switches) or else its own (`bl`); the first call to reach a target
-decides. Each such instruction decodes through a context read override
+decides. A register jump or call whose target the instructions falling into
+it load as a constant (`ldr r0,=cont; bx r0`, `ldr pc,=cont`, `movw`/`movt`
+then `blx r3`) passes the target the mode the instruction writes into `TB`,
+bit 0 of the constant under `BXWritePC`, and its own where it writes none (a
+Thumb `mov pc,rN`)
+(`decompiler/crates/kuna-analysis/src/listing/kuna_constjump.rs (ConstJumps::resolve)`):
+at most four instructions before the transfer are folded, they must be ones
+the walk decoded, fall through and make no call, and a word is read only from
+executable memory, so a jump through a GOT slot is never followed. The target
+is a function entry, of a jump as of a call: code that leaves through a loaded
+register goes to another routine (a boot stub's continuation, a veneer's
+destination), and a raw image gives the decompiler no read-only literal to
+fold, so only an entry makes that code visible; where the decompiler folds the
+literal it follows the jump as before. A stripped ELF's `funcstart_patterns`
+pass may still fold an entry the jumping function's body runs through. Each such instruction decodes through a context read override
 (`Translate::set_context_read_override`), so the database's partition is not
 touched while it decodes. A function entry nothing carries a mode to (a
 prologue-pattern, pointer, callback or gap seed) and everything reached from
@@ -9913,12 +9933,17 @@ functions to build its prologue fingerprint histogram, which is a corpus a raw
 image does not have until this pass has already produced one.
 
 On raw 32-bit ARM, `--isa arm|thumb` supplies the initial mode, not a
-restriction on the modes direct calls can reach. The established stateful
-sweep and its descent run in private context. This preserves their entry
-candidates even when the input mode is wrong, but their mode and Thumb IT
-writes never become program context. When either traversal wrote context, a
-separate descent starts from the explicit seeds, without using the sweep's
-decodes. An ordinary `BL` carries the caller's mode, as do branches and
+restriction on the modes direct calls can reach. The call sweep and its
+candidate descent run in private context with `TMode` held, as the proof
+descent below does: a `BLX` sets the mode at its target only, never on the
+bytes above it, so the rest of a Thumb caller is still swept as Thumb and its
+later calls are found (Ghidra's `ArmAnalyzer` sets `TMode` at the target
+address alone). Each candidate root starts in the one mode the sweep's direct
+calls gave it, or in the input mode, and each edge carries its mode as in the
+proof descent, so an A32 function's `BL` callee is A32 even where no seed
+reaches the caller. Thumb IT writes stay private too. When either traversal
+wrote context, a separate descent starts from the explicit seeds, without
+using the sweep's decodes. An ordinary `BL` carries the caller's mode, as do branches and
 fall-through; a direct `BLX` takes the mode it commits at its callee alone. A
 seed visited in the input mode can still be visited in the opposite mode
 through a call, regardless of address or seed order. A32 proof decodes start
@@ -9949,17 +9974,42 @@ Neither the candidate sweep nor these context facts prove that unreferenced
 bytes are code, or infer an alternate entry mode without reachable
 interworking.
 
+The input mode is read per address: the load paints it (a memory-map
+region's `isa=`, else the load's ISA), so "input mode", "opposite mode" and
+the stops above all mean the mode painted at that address, and an image may
+hold opposite-mode spans of both modes, each bounded by the other's code
+and the stops. A mode the load states for a start beats all of these: a
+memory-map or raw entry's `arm`/`thumb` or odd address
+(`ConsoleProgram::pending_entry_isas`), and an odd `--define-function`,
+`--boundaries` or function-assertion start (Thumb). The candidate walk and
+the proof descent start such a seed in its stated mode, as call-backed, even
+where its address defaults to that mode (the default may hold only at the
+start: an A32 exception slot whose code runs on into Thumb input), and the
+proof descent runs whenever the candidate walk decoded any instruction in a
+mode its address does not default to, even when no traversal wrote context. A register jump or call to a constant
+(`kuna_constjump.rs`, as in the `armwalkmode` paragraph) makes its target an
+entry in the mode the constant states in both walks, so a boot stub's
+`ldr r0,=cont; bx r0` reaches A32 code inside Thumb input and a Thumb `bx r1`
+to an even constant reaches A32 code; the decoded spans are painted as any
+other opposite-mode span. Where the spans leave a stated start in
+another mode, the start's mode is set there as a point paint after the
+spans and stops, running up to the next entry stop. A declared odd start is
+also painted Thumb when it is declared (`ConsoleProgram::declare_thumb_start`,
+over its extent, or from the start to the next point a mode is set), which
+is how an ELF or other non-raw ARM32 input reads an odd declaration.
+
 The ARM32 flow ends and literal pools, the Thumb call-result evidence and the
 declared-root extents described above are read from a `PARTITION_ONLY`
 Listing over the final entries, decoded in a discarded context scope with
 these paints applied and TMode held. They therefore see the modes the
 decompiler uses rather than the sweep's speculative commits. The one
-exception is an entry that the seeds do not reach and no opposite-mode span
-covers, where the candidate walk decoded a direct `BLX` to it and every such
-call agrees on the mode. That entry is measured in the mode those calls
-commit, up to the next entry, as when one of its callers is decompiled before
-it. The decompiler's own context is not changed. FID naming and `fid query`
-hash the bodies of this partition with only the opposite-mode spans applied,
+exception is an entry that no call from the seeds reaches (being a seed
+itself is no evidence of a mode) and no opposite-mode span covers, where every direct call the candidate walk decoded to it gives the
+same opposite mode (a `BLX`, or a `BL` from code decoded in that mode). That
+mode is set at the entry and runs up to the next entry stop, for this
+partition and for the decompiler alike, so the function decodes the same
+whether or not one of its callers is decompiled first. FID naming and `fid query`
+hash the bodies of this partition with the same mode paints applied,
 in a discarded scope, so a Thumb body called from A32 code is hashed as the
 Thumb code the decompiler decodes.
 
@@ -10107,6 +10157,32 @@ settings of one walk (`decompiler/crates/kuna-decomp/src/p1_partition/kuna_aif.r
 aligned cursor described below, and `precise` adds upstream's second fingerprint
 test to `strict`. The `aggressive` preset sets `strict`; the whole-binary drivers
 inject `on` on a non-x86-64 image when the selected mode names no value.
+
+(kuna) **The inventory closure** (`kuna_closure`;
+`decompiler/crates/kuna-analysis/src/passes.rs (close_inventory)`). Where the
+walk's functions are committed (`funcstart_patterns`, `fast_funcdisc`), every
+function the inventory lists is a walk root, whichever source listed it: the
+entries the gap walk accepts, the pointer-table roots of `fast_funcdisc`, the
+entries the load-time oracles committed, and the starts the caller declared
+(`--define-function`, `--assert function`, `--boundaries`). The Listing resumes
+from them, so a function only they call directly is committed by
+`funcdisc_recursive`, and the consumers after the gap walk read their code. Then,
+round by round, the tail-call targets `tailcallentry` accepts in the grown walk
+are roots too, until a round adds nothing (at most
+`decompiler/crates/kuna-analysis/src/listing/kuna_closure.rs (MAX_ROUNDS)`
+rounds), so a routine reached only by a tail jump from a listed function is
+walked and its callees listed. This replaces the single resume the gap walk's
+entries had: before, an entry from any other source was committed alone, and a
+callee reached only from it was missing from the inventory although `kuna xrefs`
+named its call sites. The frame-recovery path seeds its own rebuild with the gap
+walk's entries instead. An entry a Go pclntab names is not a root: the pclntab
+commits it and every function it calls. The `ptrentry` targets are not roots
+either: measured on Cortex-M, re-seeding them drops 734 recovered entries through
+the walk's tail-call absorption. The gap walk itself runs once; it does not probe
+the gaps the resumed walk leaves. A headerless image (`--raw-image`) of an
+architecture other than ARM32 runs the same tail rounds over its raw walk, which
+then keeps the disassembly text and references they need; there the `--entry`
+addresses and the declared starts are the roots.
 
 The gap cursor caches its current undefined span instead of repeating Listing
 lookups at every candidate. The next known instruction still bounds subroutine
@@ -10474,7 +10550,7 @@ pass the strict valid-subroutine probe. It keeps the entries the Thumb scan and 
 gap walk would have reported (see the ARM reference walks later in §1.6), and when it validates
 no frame at all the Thumb scan runs exactly as with the option off.
 
-**Pointer-referenced entries** (`ptrentry`, on by default, ARM-only; kuna;
+**Pointer-referenced entries** (`ptrentry`, on by default; kuna;
 `decompiler/crates/kuna-analysis/src/analyzers/aif/kuna_ptrentry.rs`) re-admits
 what the second of those throws away. Measurement over the ARM Cortex-M corpus
 found its two shape predicates — a frame prologue, and more than two instructions —
@@ -10492,7 +10568,12 @@ table slot), and none may lie in the same discovered function as the target itse
 terminating-routine check — the same speculative walk, accepting when it reaches a
 clean `RET`/computed jump or a call into discovered code with no undecodable byte,
 no flow out of the image and no escape into another dark region, with no minimum
-instruction count. The word right after an unconditional A32 `add pc,pc,...`
+instruction count. Only a section that can hold a code pointer is scanned
+(`may_hold_code_pointers`): relocation, symbol, string, hash, version, dynamic and
+note tables and uninitialised sections are skipped by section type, so a renamed
+one is skipped too. Their words are offsets, sizes and packed indices, and an
+`R_ARM_GLOB_DAT` `r_info` word `(sym << 8) | 0x15` is odd and can land in `.text`,
+where it made the middle of a Thumb `main` a function. The word right after an unconditional A32 `add pc,pc,...`
 dispatch is refused before that check: the PC reads 8 bytes past the dispatch, so
 no case lands on it. Once the walk reads the dispatch's table, that nop slot is a
 four-byte hole before the first case, and a literal word equal to the slot's
@@ -10510,9 +10591,99 @@ the three scans above, the accepted targets are emitted as an additive entry-fac
 stream and **never** re-seed the walk: measured, re-seeding drops hundreds of
 already-recovered entries through the same tail-call absorption that constrains
 `cortexmvectors` (§1.5), so keeping the pass purely additive makes "never removes
-an entry" a property of the wiring rather than of a heuristic. Output-changing
-(more functions), hence default-off; ARM-only and Listing-tier, so it is a strict
-no-op on every other architecture, with `listing off`, and on the XML datatest path.
+an entry" a property of the wiring rather than of a heuristic (on an ARM object
+file; see the data pointers below for the other inputs). Output-changing (more
+functions); Listing-tier, so it is a strict no-op with `listing off` and on the
+XML datatest path.
+
+(kuna) **Data pointers beyond ARM** (`ptrentry`;
+`decompiler/crates/kuna-analysis/src/analyzers/aif/kuna_ptrentry.rs (data_entry_seeds, region_entry_seeds)`).
+On AArch64, RISC-V and LoongArch the pointers are data words of pointer width.
+These are the architectures whose switch tables hold offsets: an x86, MIPS or
+SPARC jump table is a run of absolute case addresses in read-only data, and the
+containment model cannot tell it from a table of callbacks (measured on
+x86-64, it made the case bodies of a non-PIC switch functions and the lazy
+`.got.plt` slots made the PLT's push stubs functions), so those are left out
+(`data_pointers_read`). Where the image's
+relocations list them all (`loader/kuna_dataptrs.rs`: a PIE, and a
+self-relocating executable such as U-Boot whose allocated `.rela.dyn` holds
+`RELATIVE` entries) the list is used alone, so a PIE target below 0x1024 is
+found too. Otherwise the pointer-width aligned words of the allocated
+non-executable sections that can hold a pointer (`may_hold_code_pointers`), or of
+the non-executable segments of an image without sections, are scanned for an
+entry-aligned address of at least 0x1024 (Ghidra's `AddressTableAnalyzer`
+floor) in the code. A target the relocations name passes the containment model
+with one difference: its flow may leave its gap for code the walk has not
+decoded, which the strict escape policy rejects as the mark of a misread word. A
+relocation names an address, so such a branch is a tail call (U-Boot's command
+wrappers, `mov; b do_x`); measured on a stripped self-relocating U-Boot this
+adds 65 starts, all real, and drops 13 false ones the wrappers' bodies had
+started. In a memory map of ARM32 or of those architectures the words are
+those of the regions without execute permission; on ARM32 bit 0 states the mode, an odd word naming Thumb code
+wherever it points (probed as Thumb in a scope that drops the mode again) and an
+even one A32 code only where the input is A32 already, because a 4-aligned word
+in Thumb code is far more often data than an interworking pointer. Every target
+passes the containment model above. Unlike the ARM object-file scan, the accepted
+targets are roots of the inventory closure: the function a callback
+struct names is walked and its callees listed, and in a memory map raw
+discovery runs again with the targets as roots in the mode their words state,
+round by round until a round adds none. The rounds and the probes decode in
+context scopes that are dropped, so each round reads the input's modes rather
+than the context an earlier walk committed; the last walk runs once more
+outside a scope and keeps its context, unless it left the context as it found
+it (`RawDiscovery::context_clean`: the raw ARM32 path decodes only in scopes it
+drops), when its result stands. The rounds share the ARM32 call-target sweep
+(`decompiler/crates/kuna-analysis/src/listing/kuna_rawdiscover.rs (SweepMemo)`),
+which reads only the input context and the executable ranges. Measured on a mixed A32/Thumb firmware
+map, a probe that left its committed context behind cost the next walk about a
+hundred real starts. Ghidra creates no functions from data
+pointers (`OperandReferenceAnalyzer` and `AddressTableAnalyzer` leave it to
+the disassembly); kuna goes further here on the strength of the containment
+model's measurements.
+
+A table of code labels is no table of callbacks: glibc's `printf` dispatches
+through a computed `goto` whose table holds the addresses of its labels, and a
+switch of absolute case addresses (RISC-V built with `-mcmodel=medany`) does the
+same. A data-pointer target is such a label (`label_tables`) when it lies in the
+region of a function, up to the next function, that holds a computed jump the
+walk could not resolve, and the nearest address at or below its table word that
+code forms (`adr`, `adrp`+`add`, `auipc`+`addi`: the table's base) is formed in
+that region. A callback table next to it in read-only data keeps its targets,
+because the code that takes its base lies elsewhere.
+(kuna) **Addresses code takes** (`ptrentry`;
+`decompiler/crates/kuna-analysis/src/analyzers/aif/kuna_ptrentry.rs (code_taken_entries)`).
+On AArch64 and RISC-V a handler passed to a registration call or stored in a
+global has its address formed by an instruction: `adr`, an `adrp` and the `add`
+right after it, an `auipc` and the `addi` right after it. Each round of the
+inventory closure reads the code it walked for such addresses in the code. A
+target inside the taking function's region, up to the next function, is a label
+of the taker when more of the taker's code follows it or when the region holds a
+computed jump (a jump table's case base); otherwise
+it passes the containment model above with the strict escape policy, and its body
+may not read into a zero word (`udf #0`, `c.unimp`), which is where a data
+object in an executable section stops decoding. Ghidra creates these functions
+from the instruction operand reference (`OperandReferenceAnalyzer`).
+
+(kuna) **Relocated addresses in an i386 PE** (`ptrentry`;
+`decompiler/crates/kuna-analysis/src/analyzers/aif/kuna_ptrentry.rs (i386_pe_data_sites, i386_pe_operand_entries)`).
+An i386 instruction carries absolute addresses, so a scanned word in a PE32 is
+no evidence of a pointer; its base relocations are. With a complete list, each
+relocated word outside the executable sections that holds a code address is a
+data site, admitted without the site checks (a slot outside the code belongs to
+no function) and through the terminating-routine probe, in `fast_funcdisc` as
+well. Two kinds of target are labels instead. A relocated displacement right
+after `ff /4` with an index-only SIB (`jmp [table + index*4]`, decoded or not)
+names a jump table, and the relocated code addresses from its base on are the
+jump's labels. A relocated table some code takes whose records are
+`{enclosing, filter, handler}` (enclosing `-1`, `-2` or an earlier record;
+filter a code address or 0; from the base or after a 16-byte SEH4 header) is
+an SEH scope table, and its filters and handlers run on the frame of the
+function that pushed it. Each round of the inventory closure also reads the
+relocated operands of the code it walked: a `push imm32` (68) naming code is a
+target unless a jump that does not fall through ends right at the address it
+pushes (a return address), and a `mov [mem],imm32` (C7 /0) is one unless it
+stores into the stack frame (`[ebp + disp]`, `[esp + ...]`), where a handler
+label of the function lives. Ghidra creates these from the operand reference.
 
 **Call tables** (`calltable`, on by default; kuna;
 `decompiler/crates/kuna-analysis/src/listing/kuna_calltable.rs (scan)`). A
@@ -10576,7 +10747,7 @@ start, and over 320 generated multi-file non-PIE gcc, clang and i386 programs
 1,944 and none. A table reached only through an unchecked jump is no longer
 found by running into it from the table before.
 
-**Tail-call entries** (`tailcallentry`, on by default, ARM-only; kuna;
+**Tail-call entries** (`tailcallentry`, on by default; kuna;
 `decompiler/crates/kuna-analysis/src/listing/kuna_tailcallentry.rs (tail_call_entries)`)
 closes the walk's other structural blind spot. The recursive-descent walk
 (`decompiler/crates/kuna-analysis/src/listing/walk.rs`) makes a new function entry
@@ -10603,7 +10774,12 @@ between the branch and its target; the target's flow region must reach a `RETURN
 or a computed jump, the same terminating-routine validity `ptrentry` uses and with
 the same absence of a length floor; and the target must not open with a stack
 restore, because a function does not begin by tearing down a frame it never built
-— that shape is the caller's shared epilogue. The region crossing is the
+— that shape is the caller's shared epilogue. Two further guards keep the rule
+off obfuscated flow, where an x86 protector's call fragments made it list false
+starts: the target must not lie inside the bytes of another decoded instruction,
+and it must not lie a few bytes past a call to the function the branch leaves,
+because that callee returns to its caller past an adjusted return address. The
+region crossing is the
 load-bearing one: dropping it costs 43 points of precision and splits over five
 hundred real bodies, while a stack-discipline model (reject a branch taken with an
 unmatched `PUSH`/`SUB SP` still open) was implemented, measured, and dominated by
@@ -10618,9 +10794,11 @@ the full model rejects. So the pass checks for both models up front and yields
 nothing without them. In production the gate that enables the pass is the same
 one that enables the models, so the check is invisible there; it is what keeps a
 later change to either gate from quietly reducing the four guards to the rule
-they replaced. Output-changing (more functions), hence default-off; ARM-only and Listing-tier, so
-it is a strict no-op on every other architecture, with `listing off`, and on the
-XML datatest path.
+they replaced. Output-changing (more functions); Listing-tier, so it is a strict no-op with
+`listing off` and on the XML datatest path. It runs on every architecture: the
+epilogue test knows the frame-restoring openers of AArch64 (`ldp` from the
+stack, `autiasp`), x86 (`pop`, `leave`, `add rsp`), RISC-V, MIPS and PowerPC
+(a positive stack-pointer add, a return-address reload) besides ARM's.
 
 **Literal-pool inference** (`poolentry`, on by default, ARM-only; kuna;
 `decompiler/crates/kuna-analysis/src/analyzers/aif/kuna_poolentry.rs`) is aimed at
@@ -13342,7 +13520,9 @@ the C++ inheritance chain modeled by composition:
   (`CODE` when executable, `NOLOAD` when zero-filled, `READONLY` when
   byte-backed without write access) and one segment; `get_readonly` reports only
   byte-backed regions without write access, so zero-filled regions read as zero
-  bytes without folding into constants.
+  bytes without folding into constants. The live CLI reaches it through
+  `--memory-map`, whose map file
+  `decompiler/crates/kuna-console/src/kuna_mapfile.rs (MapFile)` reads.
 
 (kuna) **Image views for whole-image walks.**
 `decompiler/crates/kuna-analysis/src/kuna_imageview.rs (ImageView)` lets the

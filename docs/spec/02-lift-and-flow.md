@@ -2552,7 +2552,12 @@ at run time, or a branch whose target encoding is unresolved, cannot label a
 switch on the live pointer, so the assertion is rejected when it is installed
 and the site keeps ordinary recovery. Every bootstrap records whether code can
 move; the architecture assumes it can until the loader proves a fixed
-placement or the caller states the base of a raw or XML image. A branch input
+placement or the caller states the base of a raw or XML image. A PE counts
+as placed at its preferred ImageBase (`loadimage_object.rs
+(runtime_code_relocation)`): its base relocations move every absolute
+address with the code, so the labels are the values the jump takes there,
+as every other address kuna prints is; a TE image with base relocations
+still moves. A branch input
 computed by the address space's segment operation is rejected too: the C
 prints it as the offset within its code segment, which a linear label cannot
 match. Every computed branch of a 16-bit x86 language is rejected the same
@@ -2999,6 +3004,19 @@ the case targets.
    names only one. A metadata the function does not get from a local
    accessor (a generic parameter, a value loaded from memory) gives no
    count, and the table falls back to its next table.
+
+   An i386 PE with a complete base-relocation list names its tables too
+   (`kuna-analysis/src/analyzers/aif/kuna_ptrentry.rs (reloc_jump_tables)`,
+   `ArchContext::kuna_reloc_table_rows`). A relocated displacement of a
+   `jmp [table + index*4]` names the table, and the table has as many rows
+   as the relocated code addresses that follow from it, up to the next such
+   table. Every such table is recorded as a count
+   (`ExtentTables::cases`), so the re-bound takes it whatever the extent
+   fold names; MSVC puts the table after the function's code, where the
+   fold decodes it as instructions. A site the re-bound still does not
+   recover, because no single LOAD of the table is on the melded path,
+   switches on the destination with those rows as its cases, as a stated
+   `jumptable` does (`flow.rs (recover_jump_tables)`).
 
    A table that a mask bounds only to its selector's width is the other
    half of the same shape. A Swift enum's string switch masks the case

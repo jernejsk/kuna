@@ -609,6 +609,10 @@ pub struct ConsoleProgram {
     /// (kuna) Half-open byte spans of declared vector tables excluded from
     /// raw linear call-target sweeps so pointer words are not decoded as code.
     raw_excluded_spans: Vec<(u64, u64)>,
+    /// (kuna) The ARM32 decode mode a raw image's or memory map's entry states
+    /// (a stated `arm`/`thumb`, or bit 0), keyed by byte address: the mode its
+    /// discovery walk starts in, over the region's or the load's.
+    pending_entry_isas: BTreeMap<u64, ArmIsa>,
     /// Original-to-synthetic section map for relocatable objects.
     object_sections: Vec<ObjectSectionLocation>,
     /// A human-readable description of the loaded program (C++
@@ -3017,6 +3021,24 @@ impl ConsoleProgram {
     ///
     /// A declaration under which an installed `jumptable` destination would
     /// enter another function is refused before anything changes.
+    /// (kuna) A declared 32-bit ARM function start at an odd address is
+    /// Thumb, as an odd entry or symbol is: paint `TMode` over its `size`
+    /// bytes, or, with no size, from `addr` to the next point the mode is set.
+    /// A no-op on any other target.
+    pub fn declare_thumb_start(&mut self, addr: &Address, size: int4) {
+        if !is_arm32_language(&self.arch().archid) {
+            return;
+        }
+        let Some(space) = addr.get_space().cloned() else { return };
+        let start = self.thumb_normalized(addr.get_offset());
+        let begin = Address::new(Rc::clone(&space), start);
+        let end = u64::try_from(size).ok().filter(|&size| size > 0).and_then(|size| start.checked_add(size));
+        let _ = self.arch().with_context_db_mut(|db| match end {
+            Some(end) => db.set_variable_region(b"TMode", &begin, &Address::new(space, end), 1),
+            None => db.set_variable(b"TMode", &begin, 1),
+        });
+    }
+
     pub fn declare_function(
         &mut self,
         addr: Address,
@@ -3298,6 +3320,9 @@ impl ConsoleProgram {
         for_fid: bool,
         mut assertion_roots: BTreeSet<u64>,
         declared: &[u64],
+        declared_thumb: &BTreeSet<u64>,
+        pointed: &[(u64, Option<u32>)],
+        memo: Option<&kuna_analysis::listing::kuna_rawdiscover::SweepMemo>,
     ) -> RawDiscovery {
         let exec = subtract_spans(
             self.sections()
@@ -3309,12 +3334,43 @@ impl ConsoleProgram {
                 .collect(),
             &self.raw_excluded_spans,
         );
-        let seeds: Vec<u64> =
+        let mut seeds: Vec<u64> =
             self.pending_synthetic_entries.iter().map(|addr| addr.get_offset()).collect();
+        // A memory map's code regions get the prologue-pattern starts an object
+        // image's sections get (`funcstart_patterns`); a raw image keeps its seeds.
+        if self.arch().analysis_funcstart_patterns {
+            if let Some(view) = self.image_view() {
+                let patterns = kuna_analysis::listing::xrefs::discovery_seeds_in(&view, &[], true);
+                seeds.extend(patterns.into_iter().filter(|&vma| {
+                    exec.iter().any(|&(lo, hi)| (lo..hi).contains(&vma))
+                }));
+            }
+        }
         assertion_roots.retain(|&vma| exec.iter().any(|&(lo, hi)| (lo..hi).contains(&vma)));
         let declared: Vec<u64> = declared.iter().copied()
             .filter(|&vma| exec.iter().any(|&(lo, hi)| (lo..hi).contains(&vma)))
             .collect();
+        // (kuna `closure`) A declared start roots the walk like an entry, after
+        // the entries, so the first entry still gives a raw ARM32 image its mode.
+        for &vma in &declared {
+            if !seeds.contains(&vma) {
+                seeds.push(vma);
+            }
+        }
+        // (kuna) Each start's own mode: an entry's stated one, else Thumb for a
+        // declaration at an odd address.
+        let mut stated: BTreeMap<u64, u32> = declared_thumb.iter().map(|&vma| (vma, 1)).collect();
+        stated.extend(self.pending_entry_isas.iter().map(|(&vma, isa)| (vma, isa.context_value())));
+        // (kuna `ptrentry`) A start only a data word points at roots the walk
+        // after the stated ones, in the mode the word states.
+        for &(vma, mode) in pointed {
+            if !seeds.contains(&vma) {
+                seeds.push(vma);
+            }
+            if let Some(mode) = mode {
+                stated.entry(vma).or_insert(mode);
+            }
+        }
         let arch = self.arch();
         let translate = arch.translate();
         // Keep speculative discovery from changing the context used to hash an
@@ -3323,9 +3379,77 @@ impl ConsoleProgram {
         // writable for its candidate walk.
         let _scope = if for_fid { translate.decode_context_scope() } else { None };
         kuna_analysis::listing::kuna_rawdiscover::discover(
-            arch, translate, code_space, &exec, &seeds, assertion_roots, &declared,
-            self.mz_evidence.as_ref(),
+            arch, translate, code_space, &exec, &seeds, &stated, assertion_roots, &declared,
+            self.mz_evidence.as_ref(), memo,
         )
+    }
+
+    /// The loaded regions without execute permission, as `(vma, size)`.
+    fn data_regions(&self) -> Vec<(u64, u64)> {
+        self.sections()
+            .into_iter()
+            .filter(|&(_, size, flags)| {
+                size != 0 && flags & section_flags::CODE == 0 && flags & section_flags::NOLOAD == 0
+            })
+            .map(|(vma, size, _)| (vma, size))
+            .collect()
+    }
+
+    /// (kuna `ptrentry`) Whether raw discovery reads data pointers: a memory map
+    /// with a region without execute permission, of ARM32 or of an architecture
+    /// whose data words are read (`data_pointers_read`).
+    fn data_pointer_regions(&self) -> bool {
+        let arch = self.arch();
+        arch.analysis_listing
+            && arch.analysis_ptrentry
+            && self.mz_evidence.is_none()
+            && (is_arm32_language(&arch.archid)
+                || kuna_analysis::aif::kuna_ptrentry::data_pointers_read(&arch.archid))
+            && !self.data_regions().is_empty()
+    }
+
+    /// (kuna `ptrentry`) The function starts a word in a region without execute
+    /// permission points at, which `found` does not list yet, each with the mode
+    /// it states on ARM32. Only a memory map has such regions; a raw image is
+    /// one executable region, so this finds nothing there.
+    fn data_pointer_entries(&self, code_space: &Rc<AddrSpace>, found: &RawDiscovery) -> Vec<(u64, Option<u32>)> {
+        let arch = self.arch();
+        let Some(listing) = found.listing.as_ref() else {
+            return Vec::new();
+        };
+        let data: Vec<(u64, Vec<u8>)> = self
+            .data_regions()
+            .into_iter()
+            .filter_map(|(vma, size)| Some((vma, self.read_bytes(vma, usize::try_from(size).ok()?)?)))
+            .collect();
+        let arm32 = is_arm32_language(&arch.archid);
+        let mode_at = |vma: u64| {
+            arch.with_context_db(|db| db.get_variable_value(b"TMode", &Address::new(Rc::clone(code_space), vma)).ok())
+                .unwrap_or(0)
+        };
+        let words = kuna_analysis::aif::kuna_ptrentry::RegionWords {
+            data: &data,
+            width: u64::from(code_space.get_addr_size()),
+            big_endian: code_space.is_big_endian(),
+            align: if arm32 { 2 } else { kuna_analysis::aif::kuna_ptrentry::entry_alignment_of(&arch.archid) },
+            arm_mode: if arm32 { Some(&mode_at) } else { None },
+        };
+        let exec = listing.exec_ranges().to_vec();
+        let sites = kuna_analysis::aif::kuna_ptrentry::region_pointer_sites(&words, &exec);
+        // A Thumb word into A32 input is probed as Thumb; discovery then states
+        // it. The probes decode in a scope that drops the paint and the context
+        // the decodes commit, or the next round would read them as input.
+        let thumb: Vec<u64> =
+            sites.iter().filter(|(&vma, (_, mode))| *mode == Some(1) && mode_at(vma) != 1).map(|(&vma, _)| vma).collect();
+        let _scope = arch.translate().context_scope();
+        for &vma in &thumb {
+            let at = Address::new(Rc::clone(code_space), vma);
+            let _ = arch.with_context_db_mut(|db| db.set_variable(b"TMode", &at, 1));
+        }
+        kuna_analysis::aif::kuna_ptrentry::region_entry_seeds(listing, arch.translate(), Rc::clone(code_space), &exec, &sites)
+        .into_iter()
+        .filter(|(vma, _)| found.entries.binary_search(vma).is_err())
+        .collect()
     }
 
     /// Apply raw ARM32 discovery's mode paints in a context scope that drops
@@ -3365,7 +3489,7 @@ impl ConsoleProgram {
         }
         let code_space = self.analysis_code_space.as_ref()
             .ok_or_else(|| KunaError::lowlevel("no pending raw code space"))?;
-        let found = self.raw_discovery(code_space, true, BTreeSet::new(), &[]);
+        let found = self.raw_discovery(code_space, true, BTreeSet::new(), &[], &BTreeSet::new(), &[], None);
         let listing = found.listing
             .ok_or_else(|| KunaError::lowlevel("no pending raw entries to discover"))?;
         Ok((listing, found.mode_paints))
@@ -3386,7 +3510,9 @@ impl ConsoleProgram {
     /// mark once the entries are installed.
     fn discover_raw_entries(
         &mut self,
-        flags: &mut dyn Iterator<Item = (u64, Option<u64>)>,
+        assertion_roots: BTreeSet<u64>,
+        declared: &[u64],
+        declared_thumb: &BTreeSet<u64>,
         mode_paints: &mut Vec<kuna_analysis::pass::ContextPaint>,
     ) -> Vec<kuna_analysis::pass::NoReturnFact> {
         let Some(code_space) = self.analysis_code_space.clone() else {
@@ -3400,18 +3526,39 @@ impl ConsoleProgram {
         } else {
             None
         };
-        let (assertion_roots, declared) = if is_arm32_language(&self.arch().archid) {
-            crate::assertions::raw_extent_roots(self, flags)
-        } else {
-            (BTreeSet::new(), Vec::new())
+        let mut pointed: Vec<(u64, Option<u32>)> = Vec::new();
+        // (kuna `ptrentry`) The starts only a data word points at, and what they
+        // reach, round by round until a round adds none. Discovery writes the
+        // context it decodes in, and a later round must read the input's modes,
+        // so the rounds decode in discarded scopes and the last walk runs again,
+        // unless it left the context as it found it. The rounds share one sweep.
+        let rounds = self.data_pointer_regions();
+        let memo = kuna_analysis::listing::kuna_rawdiscover::SweepMemo::default();
+        let memo = rounds.then_some(&memo);
+        let mut found = {
+            let _scope = if rounds { self.arch().translate().context_scope() } else { None };
+            self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed, memo)
         };
-        let mut found = self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots, &declared);
+        if rounds {
+            for _ in 0..kuna_analysis::listing::kuna_closure::MAX_ROUNDS {
+                let fresh = self.data_pointer_entries(&code_space, &found);
+                if fresh.is_empty() {
+                    break;
+                }
+                pointed.extend(fresh);
+                let _scope = self.arch().translate().context_scope();
+                found = self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed, memo);
+            }
+            if !found.context_clean {
+                found = self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed, memo);
+            }
+        }
         if let Some(path) = fid_db {
             // Entry-only ARM32 declarations consume the partition for their
             // extents; FID then hashes the ordinary partition, as `fid query` does.
             let listing = match found.listing.take() {
                 Some(listing) => Some(listing),
-                None => self.raw_discovery(&code_space, true, BTreeSet::new(), &declared).listing,
+                None => self.raw_discovery(&code_space, true, BTreeSet::new(), declared, declared_thumb, &pointed, None).listing,
             };
             if let Some(listing) = listing {
                 let mut out = {
@@ -3480,6 +3627,15 @@ impl ConsoleProgram {
         if apply_rust_names && (self.rust_profile_image_modified || self.analysis_image.is_none()) {
             return Err(KunaError::lowlevel("Rust signature application requires an unmodified object image before its analysis commit"));
         }
+        // (kuna `closure`) Every function start the caller declared is a root
+        // of discovery, on any input: what it calls is a function too. Only
+        // ARM32 measures entry-only declarations' extents from the partition.
+        let (mut assertion_roots, declared, mut declared_thumb) = crate::assertions::raw_extent_roots(self, flags);
+        if !is_arm32_language(&self.arch().archid) {
+            assertion_roots.clear();
+            declared_thumb.clear();
+        }
+        self.arch_mut().kuna_user_function_seeds.clone_from(&declared);
         let mut raw_mode_paints = Vec::new();
         if !self.pending_synthetic_entries.is_empty() {
             // (kuna `rawdiscover`) A headerless image reaches this point holding
@@ -3488,7 +3644,7 @@ impl ConsoleProgram {
             // `object::File`. Discover the rest first, so the entries it finds
             // are named and installed by the same loop.
             let dos_noreturn = if self.container == ProgramContainer::Raw {
-                self.discover_raw_entries(flags, &mut raw_mode_paints)
+                self.discover_raw_entries(assertion_roots, &declared, &declared_thumb, &mut raw_mode_paints)
             } else {
                 Vec::new()
             };
@@ -4809,6 +4965,16 @@ fn input_isa_paints_for_ranges(
     let Some(isa) = isa else {
         return Ok(Vec::new());
     };
+    if !input_isa_decodes(isa, arch, arch_id)? {
+        return Ok(Vec::new());
+    }
+    let modes: Vec<(u64, u64, ArmIsa)> = ranges.iter().map(|&(addr, size)| (addr, size, isa)).collect();
+    input_mode_paints(&modes, arch, arch_id)
+}
+
+/// Whether the target can take an explicit `isa`: an error for a non-ARM32
+/// target or Thumb without `TMode`, `false` for ARM without `TMode`.
+fn input_isa_decodes(isa: ArmIsa, arch: &Architecture, arch_id: &str) -> KunaResult<bool> {
     if !is_arm32_language(arch_id) {
         return Err(KunaError::lowlevel(format!(
             "--isa {} requires a 32-bit ARM SLEIGH target (resolved {arch_id})",
@@ -4817,16 +4983,32 @@ fn input_isa_paints_for_ranges(
     }
     if !arch.with_context_db_mut(|db| db.get_variable(b"TMode").is_ok()) {
         return match isa {
-            ArmIsa::Arm => Ok(Vec::new()),
+            ArmIsa::Arm => Ok(false),
             ArmIsa::Thumb => Err(KunaError::lowlevel(format!(
                 "ARM SLEIGH target {arch_id} does not support Thumb decoding; select a Thumb-capable --target"
             ))),
         };
     }
+    Ok(true)
+}
 
-    Ok(ranges
+/// The `TMode` paints of executable ranges `(start, size, mode)`, each in its
+/// own mode.
+fn input_mode_paints(
+    modes: &[(u64, u64, ArmIsa)],
+    arch: &Architecture,
+    arch_id: &str,
+) -> KunaResult<Vec<kuna_analysis::pass::ContextPaint>> {
+    let Some(&(_, _, isa)) = modes.iter().find(|m| m.2 == ArmIsa::Thumb).or(modes.first()) else {
+        return Ok(Vec::new());
+    };
+    if !input_isa_decodes(isa, arch, arch_id)? {
+        return Ok(Vec::new());
+    }
+
+    Ok(modes
         .iter()
-        .filter_map(|&(addr, size)| {
+        .filter_map(|&(addr, size, isa)| {
             if size == 0 {
                 return None;
             }
@@ -4912,6 +5094,27 @@ fn install_input_isa(
     explicit: bool,
 ) -> KunaResult<Vec<kuna_analysis::pass::ContextPaint>> {
     let paints = input_isa_paints_for_ranges(ranges, arch, arch_id, isa)?;
+    install_input_paints(arch, code_space, paints, explicit)
+}
+
+/// [`install_input_isa`] with a mode per executable range.
+fn install_input_modes(
+    arch: &mut Architecture,
+    arch_id: &str,
+    code_space: &Rc<AddrSpace>,
+    modes: &[(u64, u64, ArmIsa)],
+    explicit: bool,
+) -> KunaResult<Vec<kuna_analysis::pass::ContextPaint>> {
+    let paints = input_mode_paints(modes, arch, arch_id)?;
+    install_input_paints(arch, code_space, paints, explicit)
+}
+
+fn install_input_paints(
+    arch: &mut Architecture,
+    code_space: &Rc<AddrSpace>,
+    paints: Vec<kuna_analysis::pass::ContextPaint>,
+    explicit: bool,
+) -> KunaResult<Vec<kuna_analysis::pass::ContextPaint>> {
     arch.input_arm_isa_override = explicit;
     for paint in &paints {
         let begin = Address::new(Rc::clone(code_space), paint.addr);
@@ -4974,6 +5177,7 @@ fn empty_program(
         pending_entry_names: BTreeMap::new(),
         pending_table_names: BTreeMap::new(),
         raw_excluded_spans: Vec::new(),
+        pending_entry_isas: BTreeMap::new(),
         object_sections: Vec::new(),
         description,
         container,
@@ -5060,7 +5264,7 @@ pub(crate) fn bootstrap_raw_image(
     path: &str,
     target: &str,
     base: u64,
-    entries: Option<&[u64]>,
+    entries: Option<&[LoadEntry]>,
     isa: Option<ArmIsa>,
     languages: &(impl Languages + ?Sized),
     bytes: Option<Vec<u8>>,
@@ -5136,13 +5340,30 @@ pub(crate) fn bootstrap_raw_image(
         ));
     }
     let mut normalized_entries = Vec::new();
-    for &entry in entries {
+    let mut entry_isas: BTreeMap<u64, ArmIsa> = BTreeMap::new();
+    for load_entry in entries {
+        let entry = load_entry.address;
         let entry_units = if arm32 { entry & !1 } else { entry };
         let normalized = address_to_byte(entry_units, "entry")?;
         if normalized < image_base || normalized >= image_end {
             return Err(KunaError::lowlevel(format!(
                 "raw entry 0x{entry:x} is outside mapped range 0x{display_image_base:x}..0x{display_image_end:x}"
             )));
+        }
+        if !arm32 && load_entry.isa.is_some() {
+            return Err(KunaError::lowlevel(format!(
+                "raw entry 0x{entry:x} states a mode, which only a 32-bit ARM target has"
+            )));
+        }
+        // (kuna) Bit 0 or a stated mode is the entry's own mode: the
+        // strongest statement there is, over `--isa`.
+        if let Some(stated) = arm32.then(|| load_entry.stated_isa()).transpose().map_err(|e| KunaError::lowlevel(format!("raw {e}")))?.flatten() {
+            if entry_isas.insert(normalized, stated).is_some_and(|other| other != stated) {
+                return Err(KunaError::lowlevel(format!(
+                    "raw entry 0x{:x} is stated both arm and thumb",
+                    entry & !1
+                )));
+            }
         }
         if !normalized_entries.contains(&normalized) {
             normalized_entries.push(normalized);
@@ -5186,6 +5407,7 @@ pub(crate) fn bootstrap_raw_image(
 
     let mut prog = empty_program(raw.into_sleigh(), registry, ProgramContainer::Raw, description);
     prog.pending_synthetic_entries = pending_synthetic_entries;
+    prog.pending_entry_isas = entry_isas;
     prog.pending_analysis = input_isa_stash(input_context_paints);
     prog.analysis_code_space = Some(code_space);
     prog.raw_address_units = Some((word_size, arm32));
@@ -5229,28 +5451,37 @@ pub(crate) fn bootstrap_memory_map(
     let word_size = u64::from(code_space.get_word_size());
     let arch_id = raw.sleigh().arch_id().to_string();
     let arm32 = is_arm32_language(&arch_id);
-    let table_isa = (arm32
-        && !map.vector_tables.is_empty()
-        && map
-            .vector_tables
-            .iter()
-            .all(|table| matches!(table, VectorTable::CortexM { .. })))
-    .then_some(ArmIsa::Thumb);
+    // A table implies the mode of its kind when nothing else gives one.
+    let table_isa = if !arm32 || map.vector_tables.is_empty() {
+        None
+    } else if map.vector_tables.iter().all(|table| matches!(table, VectorTable::CortexM { .. })) {
+        Some(ArmIsa::Thumb)
+    } else if map.vector_tables.iter().all(|table| matches!(table, VectorTable::Arm { .. })) {
+        Some(ArmIsa::Arm)
+    } else {
+        None
+    };
     let effective_isa = isa.or(table_isa);
-    if arm32 && effective_isa.is_none() {
+    let regions_state_isa = map.regions.iter().any(|region| region.isa.is_some());
+    if arm32
+        && effective_isa.is_none()
+        && map.regions.iter().any(|region| region.execute && region.isa.is_none())
+    {
         return Err(KunaError::lowlevel(
-            "memory-map ARM32 input requires an ISA, arm or thumb",
+            "memory-map ARM32 input requires an ISA, arm or thumb, for the executable regions that state none",
         ));
     }
-    let data_big_endian =
-        db.descriptions()[raw.sleigh().language_index() as usize].is_big_endian();
+    let description = &db.descriptions()[raw.sleigh().language_index() as usize];
+    let data_big_endian = description.is_big_endian();
+    let instruction_big_endian = description.is_instruction_big_endian();
     let plan = crate::kuna_memorymap::plan(
         map,
         word_size,
         code_space.get_highest(),
         arm32,
-        effective_isa == Some(ArmIsa::Thumb),
+        effective_isa,
         data_big_endian,
+        instruction_big_endian,
     )
     .map_err(|e| KunaError::lowlevel(format!("memory map: {e}")))?;
     let bytes = MappedBytes::new(plan.regions)
@@ -5259,14 +5490,29 @@ pub(crate) fn bootstrap_memory_map(
     image.attach_to_space(Rc::clone(&code_space));
     let mapped = Arc::clone(image.bytes());
 
-    let input_context_paints = install_input_isa(
-        raw.sleigh_mut().base_mut().unwrap(),
-        &arch_id,
-        &code_space,
-        &plan.executable,
-        effective_isa,
-        isa.is_some(),
-    )?;
+    let input_context_paints = if arm32 {
+        install_input_modes(
+            raw.sleigh_mut().base_mut().unwrap(),
+            &arch_id,
+            &code_space,
+            &plan.modes,
+            // A table-implied Thumb load has no discovery of its own unless
+            // something in it states A32.
+            isa.is_some()
+                || regions_state_isa
+                || plan.entry_modes.values().any(|&mode| mode == ArmIsa::Arm)
+                || map.vector_tables.iter().any(|table| matches!(table, VectorTable::Arm { .. })),
+        )?
+    } else {
+        install_input_isa(
+            raw.sleigh_mut().base_mut().unwrap(),
+            &arch_id,
+            &code_space,
+            &plan.executable,
+            effective_isa,
+            isa.is_some(),
+        )?
+    };
     let real_mode: Vec<(u64, u16)> = plan
         .executable
         .iter()
@@ -5328,10 +5574,20 @@ pub(crate) fn bootstrap_memory_map(
     prog.pending_entry_names = plan.names;
     prog.pending_table_names = plan.table_names;
     prog.raw_excluded_spans = plan.vector_table_spans;
+    prog.pending_entry_isas = plan.entry_modes;
     prog.pending_analysis = input_isa_stash(input_context_paints);
     prog.analysis_code_space = Some(code_space);
     prog.raw_address_units = Some((word_size, arm32));
     prog.memory_map = Some(mapped);
+    // (`strings`) The map's regions are scanned as an object's sections are, so
+    // a pointer to a literal prints as the literal.
+    if word_size == 1 {
+        let strings = prog
+            .image_view()
+            .map(|view| kuna_analysis::strings::string_facts_in(&view))
+            .unwrap_or_default();
+        prog.pending_analysis.push(("strings", strings));
+    }
     Ok(prog)
 }
 
@@ -5496,7 +5752,7 @@ pub(crate) fn bootstrap_mz_bytes(
         path,
         target,
         image.base,
-        Some(&[entry]),
+        Some(&[LoadEntry::new(entry)]),
         isa,
         languages,
         Some(image.module.clone()),
@@ -5940,6 +6196,19 @@ pub(crate) fn bootstrap_object(
     // `entrythumbflow` walk, exactly as a TE with that shape does.
     let arch_id = sleigh.arch_id().to_string();
     sleigh.base_mut().unwrap().runtime_code_relocation = loader.runtime_code_relocation;
+    if let Ok(file) = object::File::parse(&*bytes) {
+        let (rows, labels) = kuna_analysis::aif::kuna_ptrentry::reloc_jump_tables(&file, &bytes);
+        let at = |vma: u64| kuna_base::address::Address::new(Rc::clone(&code_space), vma);
+        let base = sleigh.base_mut().unwrap();
+        base.kuna_reloc_table_rows = rows;
+        base.kuna_reloc_jump_labels = labels
+            .into_iter()
+            .map(|(site, targets)| {
+                let targets = targets.into_iter().map(at).collect();
+                (at(site), kuna_decomp::jumptable::StatedJump { targets, selector: kuna_decomp::jumptable::StatedSelector::Address })
+            })
+            .collect();
+    }
     let parsed = is_arm32_language(&arch_id)
         .then(|| kuna_analysis::loadimage_object::parse_object(&*bytes).ok())
         .flatten();

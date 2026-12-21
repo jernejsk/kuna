@@ -145,6 +145,9 @@ pub(crate) fn apply(
             }
         };
         let addr = kuna_base::address::Address::new(std::rc::Rc::clone(&space), start);
+        if decl.start & 1 != 0 {
+            prog.declare_thumb_start(&addr, size);
+        }
         prog.declare_function(addr, decl.name.as_deref(), size)
             .map_err(|e| {
                 format!("--define-function {:#x}: {}", decl.start, e.explain())

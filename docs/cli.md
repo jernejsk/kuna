@@ -1359,8 +1359,10 @@ is unknown. Sites without a directive use ordinary return and jump recovery.
 AArch64 BR uses the lifted
 register value. A switch on a live pointer needs its runtime value, so the
 directive is rejected for code that may run at another address: a PIE, a
-shared object, a relocatable object, a PE or UEFI TE image with base
-relocations, a Mach-O PIE, and an MZ executable, whose segment DOS chooses. A
+shared object, a relocatable object, a UEFI TE image with base relocations,
+a Mach-O PIE, and an MZ executable, whose segment DOS chooses. A PE is read
+at its preferred ImageBase, where its base relocations put every absolute
+address the code computes, so its labels are those addresses. A
 raw image runs at its stated `--base`. It is also rejected for a branch whose
 target Kuna cannot label: any computed branch of a 16-bit x86 language,
 near or far, whose destination prints as an offset in its code segment, a
@@ -1921,7 +1923,24 @@ checked for arithmetic and address-space overflow, and an entry outside its
 half-open range is rejected. Duplicate entries collapse. ARM32 raw input requires
 `--isa arm|thumb`; odd ARM function pointers are normalized to their underlying
 even byte address before validation. Other addresses retain every input bit, so
-an odd ARM data or property address still selects the odd byte.
+an odd ARM data or property address still selects the odd byte. `--isa` is
+the mode of code that nothing else places: a direct `blx` found by discovery
+switches the mode at its target only, and an A32 function's `bl` callee is
+A32, so A32 islands called from Thumb code (or the reverse) decode in their own
+mode.
+
+An ARM32 entry may state its own mode, which beats every other source:
+`--entry 0x4001` (odd) and `--entry 0x4000:thumb` start Thumb code,
+`--entry 0x4000:arm` A32 code, whatever `--isa` says; `0x4001:arm` is refused.
+`--entry` and `--addr` without a suffix keep `--isa` at an even address. An odd
+`--define-function`, `--boundaries` or `--assert function` start is Thumb in
+the same way, on any ARM32 input: the declared extent (or, without one, the code
+from the start up to the next place a mode is set) decodes as Thumb. The order,
+strongest first: a mode stated for an entry or declared start, which holds
+over the code that start reaches until flow switches it; the mode flow
+gives (a `bx`/`blx` target, a vector slot with bit 0, a vector table's A32
+slots, bit 0 of a constant a `bx`/`blx`/`ldr pc` through a register just
+loaded with it jumps to); a memory-map region's `isa=`; `--isa` or the map's `isa`.
 
 An x86 real-mode image (`x86:LE:16:Real Mode`) also needs its code segment, the
 CS that a linear address is CS*16 + IP in. A file that ends inside the first
@@ -1947,9 +1966,13 @@ $ kuna functions fw.bin --json --raw-image \
 `decompile-all` decompiles the discovered inventory, not just the seed. `--addr`
 still does both, so it remains the way to narrow a raw run to named addresses.
 A function no direct call reaches and no seed names is still undiscovered;
-`--define-function` or `--assert function` declares it. Named `--functions`, section-relative selectors,
+`--define-function` or `--assert function` declares it. A declared start is
+walked like an entry on every input, an object file included, and the functions
+it calls are listed. On an object file the inventory closure also lists the
+targets of its tail jumps (`tailcallentry`'s rule), round by round. Named `--functions`, section-relative selectors,
 `--slice`, `--summary`, and `--reachable-from` are rejected. `decompile-graph`,
-`xrefs`, and `strings` still require object metadata. A headerless file used
+`xrefs`, and `strings` still require object metadata. An image made of several
+pieces loads from a memory map instead (`--memory-map`, below). A headerless file used
 without `--raw-image` reports the required raw-image command shape, including when its first byte is
 `<`; only a parsed document containing `<binaryimage>` is treated as XML. Quoted
 console filenames preserve paths containing whitespace; the interactive spelling
@@ -2007,6 +2030,95 @@ still evaluate); the CLI is what turns it into a non-zero exit.
 failed function stays a per-function `error` record and never aborts the batch
 (its text now carries the real panic message instead of `panic with non-string
 payload`).
+
+### Memory maps
+
+`--memory-map` reads the positional input as a memory-map file: a headerless
+image made of several regions, such as code in flash, a data image the code
+copies to RAM, zero-filled RAM and peripheral blocks. `functions`,
+`decompile-all` and `decompile-project` take it; the other commands refuse the
+flag (`--memory-map is not supported by <command> yet`). One directive per
+line, `#` starts a comment at the start of a line or after a blank:
+
+```text
+target  <SLEIGH-language-id>                 # once; --target overrides it
+isa     arm|thumb                            # once, 32-bit ARM only; --isa overrides it
+region  <addr> r--|rw-|r-x|rwx [file=<path> [offset=<off>]] [size=<len>] [volatile] [isa=arm|thumb]
+entry   <addr>[=<name>] [arm|thumb]
+vectors cortex-m <addr> [slots=<n>]
+vectors arm <addr>
+```
+
+```bash
+printf '\3\113\4\112\31\150\1\43\13\100\233\0\230\130\160\107\24\0\0\40\14\0\0\40\0\265\203\260\377\367\360\377\1\220\1\233\376\347\300\106' > flash.bin
+printf '\157\153\0\0\146\141\151\154\0\0\0\0\0\0\0\40\4\0\0\40' > ram.bin
+cat > two.map <<'EOF'
+target ARM:LE:32:v5t:default
+isa thumb
+region 0x0        r-x file=flash.bin
+region 0x20000000 rw- file=ram.bin
+region 0x20000014 rw- size=0x4
+entry 0x0
+EOF
+kuna decompile-all two.map --memory-map --addr 0x0
+#   return *(unsigned int *)((dat_20000014 & 1) * 4 + 0x2000000c);
+```
+
+- Every number is hexadecimal with `0x` (`size=1000` is refused, not read as
+  0x1000). Addresses are in the target's address units, `offset` and `size` in
+  bytes. `file=` paths are relative to the map file's directory; `"..."` quotes
+  a path or language id that holds blanks.
+- A region with `file=` holds that file's bytes from `offset` (default 0) for
+  `size` (default: the rest of the file); one file may back several regions. A
+  region without `file=` is zero-filled and needs `size`; only it may be
+  `volatile`. Regions may not overlap, and at least one must be executable.
+- The permissions are load facts. A byte-backed region without `w` is
+  read-only, so loads from it fold into constants (the literal pool above); a
+  writable or zero-filled one never folds, and a `volatile` one keeps every
+  access. A one-file map is `--raw-image` with stated permissions: with `r-x`
+  its literal pools fold, which `--raw-image` needs `--assert readonly` for.
+- Discovery starts from the entries, every direct call target in the
+  executable regions, and the prologue-pattern starts an object file's code
+  sections get (`funcstart_patterns`). String literals in byte-backed regions
+  get the `char[N]` data an object file's sections get (`strings`), so a
+  pointer to one prints as the literal. Both options turn them off.
+- `entry` seeds discovery and may name the function. On 32-bit ARM, `isa arm`
+  or `isa thumb` is the mode of code nothing else places, and an executable
+  region's `isa=` replaces it inside that region (a map whose executable
+  regions all state `isa=` needs no `isa`). An entry's own mode beats both: an
+  odd entry is Thumb, and `entry 0x8000 arm` or `entry 0x8000=boot thumb`
+  states it; a mode its address contradicts (`entry 0x8001 arm`) is refused.
+  Calls carry modes as on a raw image: a `blx` target switches, a `bl` keeps
+  the caller's. `vectors cortex-m` declares a Cortex-M vector
+  table: its handlers seed discovery under their CMSIS names (`Reset_Handler`,
+  ...), its words are never swept as code, and it implies `isa thumb`. `slots`
+  counts the stack pointer word (0x2 to 0x200). `vectors arm` declares a
+  classic ARM exception table (ARMv4 to ARMv7-A/R): each of its eight slots
+  that holds `B <handler>` or `LDR PC, [PC, #imm]` seeds that handler as
+  `Reset_Handler`, `Undef_Handler`, `SVC_Handler`, `PAbt_Handler`,
+  `DAbt_Handler`, `IRQ_Handler` or `FIQ_Handler` (a handler two slots share
+  keeps a generated name, except reset). The handler starts in A32, or in Thumb
+  when the literal has bit 0 set. FIQ code in place (an unconditional
+  instruction other than a branch in the last slot) is an A32 `FIQ_Handler` at
+  the slot, decoded as A32 past the table. Any other slot (`B .`, a reserved
+  word) is left alone, slot 0 must reach a handler, the slots decode as A32 in any map,
+  and the literal words are never swept as code. Slots are read in the
+  target's instruction byte order and literals in its data order, so a BE8
+  (`ARM:LEBE`) image reads both correctly. The table implies `isa arm` when
+  nothing else gives a default, and may sit in an `isa thumb` map. A map holds
+  Cortex-M or ARM tables, not both.
+- `--target` and `--isa` override the file; `--entry` and `--addr` add numeric
+  entries (`--addr` also selects, as for `--raw-image`), and `--entry
+  ADDR:arm|thumb` states a mode as `entry` does; `--functions` selects
+  by entry or CMSIS name. `--base`, `--raw-image`, `--slice`, `--summary`,
+  `--reachable-from`, and `--jobs N` on `decompile-all` and
+  `decompile-project`, are refused; `--define-function`, `--boundaries`,
+  `--assert` and `--svd` apply as on any input. Omitted `--mode` sizes `auto` by the bytes the
+  map loads, not by the map file.
+- A mistake names its line, for example `fw.map:7: region 0x20000010 overlaps
+  region 0x20000000 on line 4` or `fw.map:3: flash.bin has 0x28 bytes after
+  offset 0x0, not the 0x40 that size= states`. The JSON `binary` field is the
+  map path.
 
 ## `kuna decompile-all` / `kuna functions` — whole binary, machine-readable
 
@@ -2223,7 +2335,7 @@ surfaces may disagree about a call's argument types. A run narrowed by
 decompiles in address order and builds no call graph, unless the option is given by
 name; then it orders the selection and says on stderr that a callee outside it states
 nothing. A whole `--raw-image` run is ordered like an object file: its call graph is
-walked over the bytes loaded at `--base`. An explicit `--option protoorder` is refused alongside
+walked over the bytes loaded at `--base`, and a `--memory-map` run's over its regions. An explicit `--option protoorder` is refused alongside
 `--jobs N` (a statement is per-load state that does not cross a worker process);
 a `--jobs` run that does not ask for it states nothing and says so on stderr, so
 its output can differ from the serial run's (see the `--jobs` contract below).
@@ -2969,7 +3081,9 @@ Behaviors specific to `decompile-all`:
   entry `decompile-all` would decompile (stripped betaflight STM32F405 under
   `--mode reliable`: 1 entry listed before, 5,798 after, against the 5,797
   `decompile-all` decompiles). That costs a whole-program decode there — 0.08 s to
-  5.27 s on that firmware — which is the price of a correct answer. On x86-64
+  5.27 s on that firmware — which is the price of a correct answer. The functions
+  the gap walk accepts are roots of the inventory closure, so a function only
+  they call directly is listed too, as `kuna xrefs` already reports it. On x86-64
   `kuna functions` injects nothing and is unchanged: the Listing is measured
   entry-neutral on that architecture, so it stays the decompiling surfaces'
   default. The interactive console keeps the engine default off; an auto-selected
@@ -3328,7 +3442,8 @@ apply to `kuna functions` — which never spawns a pool — exactly as they do t
   discards nothing. After the lanes start, `lane fault`, `unmapped fetch`,
   `merge collision`, `round limit` and `context moved` each discard the parallel
   result and re-walk serially. `kuna functions --raw-image` reports
-  `a raw image's discovery walk has no lanes`: `rawdiscover` is a serial sweep
+  `a raw image's discovery walk has no lanes` (`--memory-map`: `a memory map's
+  discovery walk has no lanes`): `rawdiscover` is a serial sweep
   and descent, so the flag has nothing to size. Nothing is printed when `--jobs` is
   absent and `KUNA_DECODE_JOBS` is unset.
 - **The two caps are different numbers.** `--jobs auto` gives the pool this

@@ -1654,6 +1654,9 @@ pub struct ArchContext {
     /// its function dispatches through (`option switchextent`,
     /// `p2_lift/kuna_switchextent.rs`), shared from the real architecture.
     pub switch_extent: bool,
+    /// (kuna `switchextent`) The base-relocation rows of an i386 PE's jump
+    /// tables, shared from the real architecture.
+    pub kuna_reloc_table_rows: Rc<std::collections::BTreeMap<u64, u64>>,
     /// (kuna `lazyfuncs`) The entry starts the commit installed as names only,
     /// sorted, so the run-on cut (`kuna_switchrunon`) sees the same functions
     /// with the option on.
@@ -2151,6 +2154,7 @@ impl ArchContext {
             funcptr_align: 0,
             switch_modulo_bound: false, // (kuna) GH-9191 default off (upstream byte-identical)
             switch_extent: false, // (kuna) option switchextent; the real architecture carries the shipped default
+            kuna_reloc_table_rows: Default::default(),
             lazy_entry_starts: Rc::default(),
             const_select_jump: crate::kuna_constselectjump::ConstSelectMode::Off, // (kuna) constant-select indirect branch; reset_defaults sets the shipped default
             highslice_guard: false,

@@ -485,6 +485,10 @@ pub struct Architecture {
     pub kuna_call_returns: Vec<(u64, u64)>,
     /// Decoded raw Thumb calls and their uniquely owned caller instructions.
     pub kuna_raw_thumb_call_returns: crate::kuna_callerreads::RawThumbCallReturns,
+    /// (kuna `closure`) The function starts the caller declared
+    /// (`--define-function`, `--assert function`, `--boundaries`), sorted, for
+    /// the analysis commit to walk like entries. Set by the console before the commit.
+    pub kuna_user_function_seeds: Vec<u64>,
     /// (kuna `boolbyte`) Offer `bool` as a `getLocalType` candidate for a byte
     /// whose every read is a truth test.  Implementation:
     /// [`kuna_boolbyte`](crate::p5_types::kuna_boolbyte).
@@ -2067,6 +2071,12 @@ pub struct Architecture {
     pub kuna_callee_overrides: std::collections::BTreeMap<Address, std::collections::BTreeMap<Address, Address>>,
     /// Complete sets of taken destinations stated for individual computed jumps.
     pub stated_jump_targets: std::collections::BTreeMap<Address, crate::jumptable::StatedJump>,
+    /// (kuna `switchextent`) The rows of each `jmp [table + index*4]` table of
+    /// an i386 PE, from its base relocations: `table -> rows`.
+    pub kuna_reloc_table_rows: std::collections::BTreeMap<u64, u64>,
+    /// The same tables by jump site, labelled with their rows' destinations:
+    /// the switch of a site no model recovers.
+    pub kuna_reloc_jump_labels: std::collections::BTreeMap<Address, crate::jumptable::StatedJump>,
     /// Whether the mapped code can run at another address. A load fact; true
     /// until the loader proves a fixed placement or the caller states the base.
     pub runtime_code_relocation: bool,
@@ -2772,6 +2782,7 @@ impl Architecture {
             kuna_settle_caller_reads: false,
             kuna_call_returns: Vec::new(),
             kuna_raw_thumb_call_returns: Default::default(),
+            kuna_user_function_seeds: Vec::new(),
             bool_byte: true, // (kuna) option boolbyte; reset_defaults sets the shipped default
             arm_constant_shift: crate::p9_emit::kuna_armconstantshift::ConstShiftMode::Off,
             arm_shift_guard: crate::p9_emit::kuna_armshiftguard::ShiftGuardMode::Always, // (kuna) option armshiftguard; reset_defaults sets the shipped default
@@ -3113,6 +3124,8 @@ impl Architecture {
             format_override_callpoints: std::collections::BTreeSet::new(),
             kuna_callee_overrides: std::collections::BTreeMap::new(),
             stated_jump_targets: Default::default(),
+            kuna_reloc_table_rows: Default::default(),
+            kuna_reloc_jump_labels: Default::default(),
             runtime_code_relocation: true,
             format_vararg_abi: None, // (kuna) a load-time fact; set by the console's `load file`
             analysis_listing: false,
@@ -4400,6 +4413,7 @@ impl Architecture {
         // (`option switchmodbound`) so `JumpBasic::recoverModel` reaches it.
         ctx.switch_modulo_bound = self.switch_modulo_bound;
         ctx.switch_extent = self.switch_extent;
+        ctx.kuna_reloc_table_rows = Rc::new(self.kuna_reloc_table_rows.clone());
         ctx.lazy_entry_starts = Rc::clone(&self.lazy_entry_starts);
         // (kuna) carry the constant-select indirect-branch gate
         // (`option constselectjump`) so `JumpTable::recoverModel` reaches it.

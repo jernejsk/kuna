@@ -338,7 +338,7 @@ mod tests;
 /// The application and its scoring must observe the same unmodified linked image.
 pub(crate) fn validate_application(args: &crate::decompile_all::Args) -> Result<(), String> {
     use kuna_console::assertions::Body;
-    if args.raw_image || args.slice.is_some() || args.target.is_some() || args.isa.is_some()
+    if args.headerless() || args.slice.is_some() || args.target.is_some() || args.isa.is_some()
         || args.assertions.iter().any(|directive| matches!(directive.body, Body::Bytes { .. }))
         || args.options.iter().any(|(name, _)| matches!(name.as_str(), "dyldimage" | "kernelcache"))
     {
