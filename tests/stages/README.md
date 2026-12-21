@@ -2121,3 +2121,6 @@ Ghidra. Strict fix with one pass.
 8051 language: an R7 argument and R7 result, an R6:R7 result and a second
 argument in R5, an R7 result beside a scratch R5, and an ACC result from a
 compiler common-code helper. The default 8051 model returns in ACC.
+`kuna-unmapped-tailcall.xml` checks that an 8051 `LJMP` into a ROM the image
+does not hold is a tail call to that address, as the `LCALL` before it is a
+call, rather than a `halt_missing()` path with an unmapped-flow warning.

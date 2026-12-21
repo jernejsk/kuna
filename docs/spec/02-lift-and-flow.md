@@ -1258,6 +1258,18 @@ an indirect GOT jump; jump-table recovery fails on it and the function renders
 a `(*dat_...)(...)` computed call with a `"Treating indirect jump as call"`
 warning. Two datatests (Long double #1/#2) opt out per-test.
 
+**Jumps to code the image does not hold.** A `CPUI_BRANCH` whose direct target
+has no bytes (an address no section, region or chunk maps) is a tail call to
+that address under the same rule, with the same warning, instead of a
+`halt_missing()` path and a `flows into unmapped memory` warning. A firmware
+overlay jumping into a ROM that is not loaded is the common case:
+`ArchFlowEnv::is_tail_call_branch` in `infra/decompile_drive.rs` counts such a
+target as a known function entry. A conditional branch to an unmapped target
+keeps the missing-path halt, and so does any jump on a 32-bit ARM language with
+a Thumb mode: there a jump out of the image is more often code decoded in the
+wrong mode (`kuna-armwalkmode.xml`, `kuna-flowmode.xml` and
+`kuna-armfuncmode.xml` rely on the halt to show it). `tests/stages/kuna-unmapped-tailcall.xml` pins it.
+
 **Explicit call resumes.** An unconditional direct branch immediately after
 `CALL` or `CALLIND` in the same instruction's p-code is followed as the call's
 explicit resume edge, even if its destination is also a known function entry.
