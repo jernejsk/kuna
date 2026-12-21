@@ -3270,12 +3270,14 @@ blocks. It joins two return blocks one loop's exits or guards reach when each
 holds a RETURN with no halt type after nothing but COPYs, both RETURNs read the
 same values (one varnode, or equal constants), each COPY writes storage no
 other COPY of its block writes and is read by no op, the two blocks write the
-same storage, and no block is a predecessor of both. The second block's
-in-edges move to the first (`BlockGraph::switch_edge`), and for each COPY
-whose input differs between the two blocks (heritage's `glob = glob` return
-copies of a global the paths last wrote differently, two versions of one
-storage) a MULTIEQUAL at the head of the kept block merges the inputs, the
-moved edges' slots taking the dropped block's input, and the COPY reads it.
+same storage, and no block is a predecessor of both. One kept block can take
+several dropped blocks, as long as no block is a predecessor of two of them.
+The dropped blocks' in-edges move to the kept one (`BlockGraph::switch_edge`),
+and for each COPY whose input differs in any dropped block (heritage's
+`glob = glob` return copies of a global the paths last wrote differently, two
+versions of one storage) one MULTIEQUAL at the head of the kept block merges
+the inputs over all its in-edges, each moved edge's slot taking its dropped
+block's input, and the COPY reads it.
 A volatile location is never merged this way: the printed C can show the
 merged COPY as a store of the value the global already holds, which only a
 volatile (memory-mapped) location could observe.
@@ -3291,6 +3293,8 @@ whose blocks were joined carries the header slug `exit-joined`.
 for a guard and two latch tests), `walk` (a null test that returns before the
 prologue, joined with a MULTIEQUAL for a global's return copy) and `drain`
 (an epilogue gcc copied for a retry exit) under the default, `keep` and `off`.
+`tests/stages/kuna-exitjoin-three-returns.xml` joins two return blocks into a
+third, one of them with a global's return copy (8051 bytes).
 `kuna-cli/tests/exitjoin_round_trip.rs` compiles the printed C of the same
 three functions under each value with gcc and clang at -O0 and -O2 and checks
 the calls and state they leave against the source. On the decbench corpus,

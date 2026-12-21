@@ -1,7 +1,7 @@
 {
   "data_footer": [
-    7694,
-    7694
+    7697,
+    7697
   ],
   "passing": [
     "data:64-bit logical shift retains unsigned destination",
@@ -4391,6 +4391,9 @@
     "data:The weak address still controls the guard",
     "data:Third aggregate field is published",
     "data:Third array field is published",
+    "data:Three loop returns #1: the function decompiles",
+    "data:Three loop returns #2: both exits join the shared return",
+    "data:Three loop returns #3: the increment of the joined global stays",
     "data:Thumb ADR.W: backward reference reaches the first word",
     "data:Thumb ADR.W: forward reference reaches the third word",
     "data:Thumb JUMP11: backward branch reaches the first function",

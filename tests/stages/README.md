@@ -151,6 +151,11 @@ gcc made of the epilogue; joined, the loop is a `for` over the count. Under
 `option exitjoin keep` only `emit` changes, and under `off` the guards return
 and the loops print as `while( true )` and `do`.
 
+`kuna-exitjoin-three-returns.xml` checks that a loop whose three exits reach
+three return blocks decompiles: two of them join the third, one with a
+MULTIEQUAL for the global the loop increments, and that MULTIEQUAL has an input
+for every edge the return split later clones. Strict fix with one pass.
+
 `kuna-exitthread.xml` checks option `exitthread` (default `on`) on gcc -O2
 x86-64. `fill`'s `len == 0` exit runs `if (insize == 0)` after its loop, but
 gcc sends the `insize < 16` exit past that test. That exit decides the test,
