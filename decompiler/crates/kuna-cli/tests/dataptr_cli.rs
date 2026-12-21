@@ -63,6 +63,20 @@ fn label_tables_are_not_function_pointers() {
     assert_eq!(functions("labeltable_riscv64", &[]), vec![0x1120e, 0x1125a, 0x112d4, 0x11320, 0x1132a]);
 }
 
+/// A handler whose address only an instruction takes is a function, and so is
+/// what it calls; the jump table's `adr` label is not.
+#[test]
+fn a_function_only_code_takes_the_address_of_is_a_function() {
+    let all = vec![0x4000f0, 0x400100, 0x400120, 0x400130, 0x400140, 0x400150, 0x400210];
+    assert_eq!(functions("codetaken_aarch64", &[]), all);
+    let found = functions("codetaken_aarch64", &["--option", "ptrentry", "off"]);
+    for handler in [0x400100, 0x400120, 0x400130] {
+        assert!(!found.contains(&handler), "{handler:#x} listed without ptrentry: {found:x?}");
+    }
+    let all = vec![0x111f0, 0x1124e, 0x11260, 0x11264, 0x11268, 0x112f8, 0x11302, 0x11314];
+    assert_eq!(functions("codetaken_riscv64", &[]), all);
+}
+
 #[test]
 fn x86_64_data_words_are_not_read() {
     let found = functions("dataptr_x86_64", &["--option", "listing", "on"]);
