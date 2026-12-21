@@ -3852,3 +3852,13 @@ branches on it; `wrapb`@`0x40104e` forwards `both`@`0x40103a`, which returns a v
 beside the carry, and `usec`@`0x401057` branches on the carry while `usev`@`0x40106a` stores
 the value. Source and recipe in `calleesets_wrap_pe_i386.s` (clang 23 and lld-link 23).
 Used by `tests/cli/decompile-all-carry-wrapper-returns-the-carry.json`.
+
+## noeh_static_x86_64
+
+`noeh_static_x86_64` (4392 bytes, SHA-256
+`3257e22e9f4ebf7606cfde7c7ecd6d650008b2d840a622879f79be2e931ed91a`) is a stripped static
+x86-64 ELF with no `.eh_frame`, assembled from `noeh_static_x86_64.s` with
+`as --64 -o n.o noeh_static_x86_64.s && ld -static -s --build-id=none -o noeh_static_x86_64 n.o`
+(GNU binutils 2.42). It has neither function symbols nor unwind entries, so the drivers give it the
+discovery bundle (`listing`, `funcstart_patterns`, `aif`) they give non-x86-64 images. Used by
+`kuna-cli/src/decompile.rs` (`an_x86_64_elf_without_symbols_or_unwind_takes_the_bundle`).

@@ -1841,7 +1841,10 @@ impl DriverDefaults {
 /// the code — so it is ON for non-x86-64 on every driver surface, the `functions`
 /// inventory included (DIV-68), unless the caller named it explicitly.  x86-64 keeps
 /// it OFF (oracle 5 + the entry oracles suffice, and the aggressive scan can
-/// over-produce there).  See DIV-20 (`docs/divergences.md`).
+/// over-produce there).  See DIV-20 (`docs/divergences.md`).  A linked x86-64 ELF
+/// with no function symbols, no `.eh_frame` and no Go `.gopclntab` has none of the starts
+/// the entry oracles read and takes the bundle as well
+/// ([`kuna_analysis::loadimage_object::wants_discovery_bundle`]).
 ///
 /// (kuna, decbench ARM) `funcstart_patterns` only seeds a candidate when a matching
 /// EPILOGUE prepattern (Ghidra `<patternpairs>`) sits immediately before it, so ~70% of a
@@ -1867,19 +1870,25 @@ pub(crate) fn driver_default_options(
     // a raw or TE input has none, so it takes no discovery default at all rather
     // than an inert one. (`image_bytes` is deliberately not used here: a TE is
     // an ordinary "no object view" answer, not an error, on this path.)
-    let non_x86_64 = crate::image::inspect(binary, |bytes| {
-            if kuna_analysis::loadimage_te::is_te_image(bytes) { return None }
-            kuna_analysis::loadimage_object::parse_object(bytes)
-                .ok()
-                .map(|file| file.architecture() != object::Architecture::X86_64)
-        })
-        .unwrap_or(false);
+    driver_default_options_for_arch(object_wants_bundle(binary), decompiles, wants_listing, options)
+}
 
-    driver_default_options_for_arch(non_x86_64, decompiles, wants_listing, options)
+/// Whether the object view of `binary` takes the discovery bundle
+/// ([`kuna_analysis::loadimage_object::wants_discovery_bundle`]).
+fn object_wants_bundle(binary: &str) -> bool {
+    crate::image::inspect(binary, |bytes| {
+        if kuna_analysis::loadimage_te::is_te_image(bytes) {
+            return None;
+        }
+        kuna_analysis::loadimage_object::parse_object(bytes)
+            .ok()
+            .map(|file| kuna_analysis::loadimage_object::wants_discovery_bundle(&file))
+    })
+    .unwrap_or(false)
 }
 
 fn driver_default_options_for_arch(
-    non_x86_64: bool,
+    bundle: bool,
     decompiles: bool,
     wants_listing: bool,
     options: &[(String, String)],
@@ -1898,13 +1907,13 @@ fn driver_default_options_for_arch(
     if decompiles && !named("errortoomanyinstructions") {
         injected.push(("errortoomanyinstructions", "off"));
     }
-    if wants_listing && (decompiles || non_x86_64) && !named("listing") {
+    if wants_listing && (decompiles || bundle) && !named("listing") {
         injected.push(("listing", "on"));
     }
-    if non_x86_64 && !named("funcstart_patterns") {
+    if bundle && !named("funcstart_patterns") {
         injected.push(("funcstart_patterns", "on"));
     }
-    if non_x86_64 && !named("aif") {
+    if bundle && !named("aif") {
         injected.push(("aif", "on"));
     }
     injected
@@ -2028,9 +2037,9 @@ fn finish_program_load(
     request: Option<kuna_analysis::flirt::kuna_rustprofiles::Request>,
     binary: &str,
 ) -> Result<ConsoleProgram, String> {
-    let non_x86_64 = !prog.arch().archid.starts_with("x86:LE:64:");
+    let bundle = !prog.arch().archid.starts_with("x86:LE:64:") || object_wants_bundle(binary);
     for (name, value) in driver_default_options_for_arch(
-        non_x86_64,
+        bundle,
         defaults.decompiles() || args.apply_rust_signatures.is_some(),
         defaults.wants_listing(),
         &args.options,

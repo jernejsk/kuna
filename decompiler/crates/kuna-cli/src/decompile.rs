@@ -2506,6 +2506,23 @@ Execution error: Syntax error
         assert_eq!(full, LISTING);
     }
 
+    /// A linked x86-64 ELF that lists neither function symbols nor unwind
+    /// entries has lost both sources of the x86-64 starts, so it takes the
+    /// bundle like any other architecture.
+    #[test]
+    fn an_x86_64_elf_without_symbols_or_unwind_takes_the_bundle() {
+        let full = decompile_all::driver_default_options(&fixture("noeh_static_x86_64"), true, true, &[]);
+        assert_eq!(full, WIDENED);
+    }
+
+    /// A stripped Go binary has no unwind tables either, but its `.gopclntab`
+    /// lists every function start.
+    #[test]
+    fn a_go_binary_keeps_the_x86_64_defaults() {
+        let full = decompile_all::driver_default_options(&fixture("go116_stackabi_x86_64"), true, true, &[]);
+        assert_eq!(full, LISTING);
+    }
+
     /// Naming an option skips its injection on this surface exactly as it does
     /// on the in-process ones, so `--option aif off` is not silently re-enabled
     /// by the retry.

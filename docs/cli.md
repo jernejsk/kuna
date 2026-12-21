@@ -3169,7 +3169,10 @@ Behaviors specific to `decompile-all`:
   they call directly is listed too, as `kuna xrefs` already reports it. On x86-64
   `kuna functions` injects nothing and is unchanged: the Listing is measured
   entry-neutral on that architecture, so it stays the decompiling surfaces'
-  default. The interactive console keeps the engine default off; an auto-selected
+  default. The exception is a linked x86-64 ELF with no `.symtab` function
+  symbol, no `.eh_frame` beyond its terminator and no Go `.gopclntab`, where the
+  starts the x86-64 oracles read are gone: it takes the non-x86-64 bundle on
+  every surface. The interactive console keeps the engine default off; an auto-selected
   `aggressive` preset names all three itself, on either surface.
 
   A processor that guarantees fixed-width instruction slots from the beginning

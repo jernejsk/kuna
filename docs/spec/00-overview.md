@@ -1691,7 +1691,11 @@ default-on no-return propagation is a structural no-op, and a stripped binary's
 unnamed exit wrapper swallows every following function into its caller), and
 `option funcstart_patterns on` plus `option aif on` for non-x86-64 objects only
 (DIV-20 — the prologue-pattern pass and the aggressive gap-walk are the primary
-discovery sources where the x86-64 scan oracle does not apply).
+discovery sources where the x86-64 scan oracle does not apply). A linked x86-64
+ELF with no `.symtab` function symbol, no `.eh_frame` beyond its terminator
+and no Go `.gopclntab` takes them too: the starts that oracle reads are gone (a stripped static
+binary linked without unwind tables listed 36 % of its functions, 81 % with the
+bundle) (`decompiler/crates/kuna-analysis/src/loadimage_object.rs (wants_discovery_bundle)`).
 
 The discovery bundle belongs to every surface, `kuna functions` included
 (DIV-68). Discovery passes exist to add entries, so an inventory command that
@@ -1699,7 +1703,7 @@ declined them reported an entry set the whole-binary command contradicted —
 `decompile-all` decompiled functions `functions` did not list. Because both
 non-x86-64 passes read the Listing's code units and are inert without it, the
 Listing is part of that bundle and not separable from it. The Listing-only
-default remains the decompiling surfaces': on x86-64 it is measured entry-neutral,
+default remains the decompiling surfaces': on x86-64 with unwind tables or symbols it is measured entry-neutral,
 so building it for enumeration would buy nothing and cost a whole-program decode.
 Every injection yields to an explicit caller option — the driver skips it whenever
 the caller (or the resolved preset) names that option at all — and none of them
