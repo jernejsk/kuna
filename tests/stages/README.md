@@ -2112,3 +2112,8 @@ is listed; with `fast_funcdisc off` as well nothing lists them or the helper.
 `dataptr_aarch64`: the targets of a const struct of callbacks, a const array
 and `.init_array` are functions, and so is the helper only one of them calls;
 with `ptrentry off` none of them is.
+`kuna-8051-retaddr-push.xml` checks that an 8051 `LCALL` and `ACALL` print as
+plain calls. Both push the return address onto a stack that grows upward; the
+prototype model takes that direction from the stack space, so the pushed bytes
+are unaliased locals above the stack pointer and their stores are dead, as in
+Ghidra. Strict fix with one pass.

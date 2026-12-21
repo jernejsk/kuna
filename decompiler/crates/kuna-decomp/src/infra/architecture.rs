@@ -7277,9 +7277,8 @@ impl Architecture {
         model: &mut ProtoModel,
         is_input: bool,
     ) -> KunaResult<()> {
-        // C++ ParamListStandard::decode: normalstack = !reverse; the model's
-        // stackgrowsnegative drives it (the default cspec stack convention).
-        let normalstack = true;
+        // C++ ProtoModel::decode passes stackgrowsnegative as normalstack.
+        let normalstack = model.is_stack_grows_negative();
         // numgroup tracks the running group id, exactly as C++
         // `ParamListStandard::numgroup`.  Entries accumulate in `pentries`, which
         // doubles as the running prefix consulted by resolveFirst/resolveJoin/

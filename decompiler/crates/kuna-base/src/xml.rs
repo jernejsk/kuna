@@ -2562,7 +2562,8 @@ mod tests {
         // and kuna-closure-roots / the callee of pointer-table roots is a function (inventory closure)
         // and kuna-thumbdyn / no relocation word is a code pointer and Thumb .dynamic entries decode as Thumb
         // and kuna-dataptr / a function only a data pointer names is listed off ARM (ptrentry)
-        assert_eq!(count, 1193, "corpus file count drifted");
+        // and kuna-8051-retaddr-push / an 8051 call's pushed return address is a dead local (positive stack growth)
+        assert_eq!(count, 1194, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors
