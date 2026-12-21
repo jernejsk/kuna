@@ -96,6 +96,16 @@ impl ModeField {
             .map(|c| (c.value >> self.shift) & self.mask)
     }
 
+    /// Every `(address, TMode)` that `commits` set.
+    pub(super) fn commits(&self, commits: &[ContextCommitRecord]) -> Vec<(u64, u32)> {
+        let bits = self.bits();
+        commits
+            .iter()
+            .filter(|c| usize::try_from(c.word).ok() == Some(self.word) && c.mask & bits == bits)
+            .map(|c| (c.addr.get_offset(), (c.value >> self.shift) & self.mask))
+            .collect()
+    }
+
     pub(super) fn read_override<'t>(&self, translate: &'t dyn Translate) -> ModeOverride<'t> {
         let saved = translate.set_context_read_override(self.word, 0, 0);
         translate.set_context_read_override(self.word, saved.0, saved.1);
