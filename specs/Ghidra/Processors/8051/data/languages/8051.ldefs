@@ -13,6 +13,7 @@
     <description>8051 Microcontroller Family</description>
     <compiler name="default" spec="8051.cspec" id="default"/>
     <compiler name="Archimedes" spec="8051_archimedes.cspec" id="Archimedes"/>
+    <compiler name="Keil" spec="keil-8051.cspec" id="keil"/>
     <external_name tool="IDA-PRO" name="8051"/>
   </language>
   <language processor="80251"

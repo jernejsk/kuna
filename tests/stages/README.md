@@ -2117,3 +2117,7 @@ plain calls. Both push the return address onto a stack that grows upward; the
 prototype model takes that direction from the stack space, so the pushed bytes
 are unaliased locals above the stack pointer and their stores are dead, as in
 Ghidra. Strict fix with one pass.
+`kuna-8051-keil-regs.xml` checks the `keil` compiler model added to the plain
+8051 language: an R7 argument and R7 result, an R6:R7 result and a second
+argument in R5, an R7 result beside a scratch R5, and an ACC result from a
+compiler common-code helper. The default 8051 model returns in ACC.

@@ -1762,6 +1762,11 @@ always wins. Only the text surface defers it; `--json` keeps the preset.
 `--target <SLEIGH-language-id>` selects the decoder while a recognized object
 container continues to own its section mappings and image base. `--target default`
 requests automatic language selection, including the normal compiler-model fallback.
+A fifth field names the compiler model from the language's `.ldefs`, for example
+`8051:BE:16:default:keil` for the Keil C51 register convention (arguments in
+R7/R5/R3, results in R7, R6:R7, R4..R7 or, for compiler helpers, ACC; a call
+clobbers the working registers). Four fields, or a compiler id the
+`.ldefs` does not list, use the language's first compiler, as Ghidra does.
 The decoder's instruction width, architecture and endianness need not match what
 the container's header declares; for example, ELF32 can carry 16-bit x86 code. An
 endian disagreement is reported on stderr and the requested decoder is still used.
