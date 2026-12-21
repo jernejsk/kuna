@@ -3763,3 +3763,16 @@ SHA-256 `8ffcd18e2b9919d9a9b6dd8f4715a8ee241d5654e2f91c06109673e3638a22e9`) are 
 with the tools and `msvcrt.dll` import libraries of `fileptr.c` (the header comment gives the commands). A
 stream object's control call takes one `void *` that is a stream (`_fileno`), the address the caller wants the
 stream written to, or a file name (`fopen`), by command. No symbols. Used by `tests/stages/kuna-fileptr.xml`.
+
+### `ptrentry_pe_i386.exe` — i386 PE functions only relocated addresses reach
+
+`ptrentry_pe_i386.exe` (2,048 bytes, PE32/i386, SHA-256
+`d081ae7cba655bb5dbdb54b4ea6b80f1cb144ab0cc10d7a078ccadae99588584`) is clean-room:
+`start`@`0x401000` calls `h0`@`0x401068`, `h1`@`0x401073` or `h2`@`0x40107b` through a
+`.data` table, stores `cb`@`0x401088` in a structure field, pushes `cbp`@`0x40108f` as an
+argument and pushes `l0`/`l1`'s dispatcher `back`@`0x401038` as a return address;
+`helper`@`0x401083` is called only by `h0`. `back` jumps through a second `.data` table
+to the labels `l0`@`0x401045` and `l1`@`0x40104c`; an SEH scope table `start` pushes names
+the filter `filt`@`0x401054` and handler `hand`@`0x40105a`, and `pad`@`0x401062` is stored
+in a stack-frame slot. Source and recipe in `ptrentry_pe_i386.s` (clang 23 and lld-link 23).
+Used by `tests/stages/kuna-ptrentry-pe-i386.xml`.

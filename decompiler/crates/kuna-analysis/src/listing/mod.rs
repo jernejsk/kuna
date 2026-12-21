@@ -970,7 +970,7 @@ impl Listing {
 
     /// The decoded instruction whose `[addr, addr+len)` byte span contains `vma`
     /// (its start *or* interior), if any (ordered interior lookup).
-    fn instruction_covering(&self, vma: u64) -> Option<&Insn> {
+    pub(crate) fn instruction_covering(&self, vma: u64) -> Option<&Insn> {
         let (_, insn) = self.insns.range(..=vma).next_back()?;
         let end = insn.addr.wrapping_add(insn.len as u64);
         (vma >= insn.addr && vma < end).then_some(insn)

@@ -2574,7 +2574,8 @@ mod tests {
         // and kuna-8051-keil-dptr-result / a Keil pointer helper returns the DPTR it was given, updated
         // and kuna-8051-keil-two-results / a call returns the R7 and ACC, or the carry, its caller reads after it
         // and kuna-8051-pointer-spaces / an 8051 access and global name the code or external RAM space
-        assert_eq!(count, 1203, "corpus file count drifted");
+        // and kuna-ptrentry-pe-i386 / an i386 PE's functions only relocated addresses reach
+        assert_eq!(count, 1204, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors

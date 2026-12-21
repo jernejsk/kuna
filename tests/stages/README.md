@@ -2158,3 +2158,11 @@ commented `// psw`, while the helper's
 own prototype keeps its one R7 result. A helper that leaves ACC and the carry
 keeps its ACC result. A function whose flag updates read PSW still
 forwards R4-R7 to its tail call.
+
+`kuna-ptrentry-pe-i386.xml` checks `ptrentry` on an i386 PE
+(`ptrentry_pe_i386.exe`): the handlers a `.data` table names, a callback
+stored in a structure field and one pushed as an argument are functions, and
+so is the helper only a handler calls; the labels of a `jmp` through a `.data`
+table, an SEH scope table's filter and handler, a label stored in the stack
+frame and a pushed return address are not. With `ptrentry off` only `start`
+is listed.
