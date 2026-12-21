@@ -2893,7 +2893,9 @@ funcsym stream:
   `PeLoader.processImports` analog): PE exports enter the function-symbol
   stream only when their addresses lie in sections classified as code by the
   loader. A data export keeps only a lookup name (§1.2), so an explicit array
-  or other object declaration can claim its address.
+  or other object declaration can claim its address. An export with no name
+  (exported by ordinal only) is `Ordinal_<n>`, as Ghidra names it, so the
+  DLL's functions carry the names an importer's `<DLL>_Ordinal_<n>` refers to.
   The import path walks each import descriptor's INT (names) and
   IAT (slots) in lockstep — the i-th name belongs to the slot at
   `image_base + first_thunk_rva + i*ptr` — naming the slot (the GOT analog, folded

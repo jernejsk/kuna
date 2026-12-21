@@ -75,8 +75,8 @@ pub(crate) fn declared_starts<Pe: ImageNtHeaders>(neutral: &object::File, pe: &P
             }
         }
     }
-    if let Ok(exports) = neutral.exports() {
-        starts.extend(exports.iter().map(|e| e.address()));
+    if let Some(exports) = super::pe_iat::pe_exports(neutral) {
+        starts.extend(exports.iter().map(|&(addr, _)| addr));
     }
     starts
 }

@@ -1020,6 +1020,8 @@ mod usepoint_pointer_constants;
 
 #[path = "pe_data_exports.rs"]
 mod pe_data_exports;
+#[path = "pe_ordinal_exports.rs"]
+mod pe_ordinal_exports;
 
 #[path = "stack_allocations.rs"]
 mod stack_allocations;
