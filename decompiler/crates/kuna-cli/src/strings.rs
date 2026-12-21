@@ -513,7 +513,7 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<StringsArgs, String> {
     if map.memory_map && slice.is_some() {
         return Err("--slice does not apply to --memory-map input".into());
     }
-    let memory_map = map.resolve(&binary, target.as_deref(), isa)?;
+    let memory_map = map.resolve(&binary, target.as_deref(), isa, false)?;
     // `--isa` only reaches the reference walk, which `--no-xrefs` skips: refuse
     // the pair rather than accept a decode-mode selection that cannot apply.
     if no_xrefs && isa.is_some() && memory_map.is_none() {
