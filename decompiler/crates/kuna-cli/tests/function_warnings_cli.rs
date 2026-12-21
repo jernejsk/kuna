@@ -142,13 +142,15 @@ fn a_flow_cut_by_the_budget_or_a_declared_extent_is_a_warning() {
 
 /// Each function's body falls through into the next function at its last
 /// instruction, which is where the drained `funcboundflow` warning is recorded.
-/// The `sub esp,4` inside `register_tm_clones` is declared an entry: discovery
-/// no longer plants one there.
+/// `ordinary_first` runs into `ordinary_next` without a call, so its body is
+/// the tail call and the warning sits on it. The instruction after
+/// `register_tm_clones`' `get_pc_thunk` call is declared an entry: the flow
+/// after that call is cut there, which leaves the body empty.
 #[test]
 fn an_empty_body_s_drained_warning_is_a_body_warning_in_every_language() {
     let cases = [
         ("function_boundary_return_x86_64", "ordinary_first", 0x401016, vec![], vec![]),
-        ("i386_pie_nl", "register_tm_clones", 0x18f0, vec![("injected", 0x18d0)], vec!["--define-function", "0x18f2"]),
+        ("i386_pie_nl", "register_tm_clones", 0x18d0, vec![("injected", 0x18d0)], vec!["--define-function", "0x18d5"]),
     ];
     for (fixture, name, last, header, declare) in &cases {
         let image = common::fixture(fixture);
@@ -175,14 +177,17 @@ fn an_empty_body_s_drained_warning_is_a_body_warning_in_every_language() {
         document(&[&["decompile", &image, name, "--json", "--language", "go"][..], declare].concat())["functions"][0].clone()
     };
     let alone = go("function_boundary_return_x86_64", "ordinary_first", &[]);
-    assert!(alone["code"].as_str().unwrap().starts_with("func ordinary_first() { // warn: funcboundflow: "), "{alone}");
-    let both = go("i386_pie_nl", "register_tm_clones", &["--define-function", "0x18f2"]);
+    assert!(
+        alone["code"].as_str().unwrap().contains("return ordinary_next() // warn: funcboundflow: recovered tail call"),
+        "{alone}"
+    );
+    let both = go("i386_pie_nl", "register_tm_clones", &["--define-function", "0x18d5"]);
     assert!(
         both["code"].as_str().unwrap().starts_with("func register_tm_clones() { // injected // warn: funcboundflow: "),
         "{both}"
     );
     let at: Vec<(Value, Value)> = placed(&both).iter().map(|w| (w["line"].clone(), w["address"].clone())).collect();
-    assert_eq!(at, [(json!(1), json!(0x18d0)), (json!(1), json!(0x18f0))], "{both}");
+    assert_eq!(at, [(json!(1), json!(0x18d0)), (json!(1), json!(0x18d0))], "{both}");
 }
 
 /// `audit_undecodable` opens with `JZ 0x401033`, a branch into the middle of

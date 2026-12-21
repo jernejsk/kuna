@@ -2565,7 +2565,8 @@ mod tests {
         // and kuna-8051-retaddr-push / an 8051 call's pushed return address is a dead local (positive stack growth)
         // and kuna-8051-keil-regs / the Keil compiler model on the 8051 language passes and returns in R7, R6:R7
         // and kuna-unmapped-tailcall / a direct jump to code the image does not hold is a tail call
-        assert_eq!(count, 1196, "corpus file count drifted");
+        // and kuna-8051-fallthru-entry / code running into another entry without a call tail-calls it
+        assert_eq!(count, 1197, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors

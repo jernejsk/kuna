@@ -2124,3 +2124,6 @@ compiler common-code helper. The default 8051 model returns in ACC.
 `kuna-unmapped-tailcall.xml` checks that an 8051 `LJMP` into a ROM the image
 does not hold is a tail call to that address, as the `LCALL` before it is a
 call, rather than a `halt_missing()` path with an unmapped-flow warning.
+`kuna-8051-fallthru-entry.xml` checks that an 8051 multi-entry helper, which
+loads `B` and runs into the next helper's entry without a call, tail-calls
+that entry with `B` as an argument instead of truncating to an empty body.

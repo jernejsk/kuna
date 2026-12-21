@@ -88,7 +88,7 @@ mod open_dispatch;
 use crate::funcdata::Funcdata;
 use crate::jumptable::RecoveryMode;
 use crate::op::pcodeop_flags;
-use crate::context::{BlockId, OpId, TypeOp};
+use crate::context::{BlockId, OpId, TypeOp, VarnodeId};
 
 /// Boolean options for flow following (C++ anonymous `enum` in `class FlowInfo`,
 /// `flow.hh:60-74`).  Verbatim transcription of the bit values.
@@ -2257,6 +2257,7 @@ truncating the fall-through here"
 
         self.overlap_cbranch_target = None; // (kuna overlapbranch) per-instruction
         let mut ends_in_call = false;
+        let mut has_call = false;
         if let Some(firstop) = first_new {
             // (kuna retpushedhalf) The push/pop stack-maintenance shape is only
             // visible here: copy propagation later collapses the store and the
@@ -2274,6 +2275,9 @@ truncating the fall-through here"
                 super::kuna_atomicxadd::observe(&mut self.data, &insn_ops);
             }
             ends_in_call = self.pool_bound && self.ends_in_unconditional_call(&insn_ops);
+            has_call = insn_ops.iter().any(|&op| {
+                self.data.obank().get(op).is_some_and(|o| matches!(o.code(), OpCode::CPUI_CALL | OpCode::CPUI_CALLIND))
+            });
             let seq = self.data.obank().get(firstop).expect("process: stale firstop").get_seq_num().clone();
             if let Some(stat) = self.visited.get_mut(curaddr) {
                 stat.seqnum = seq;
@@ -2314,7 +2318,32 @@ truncating the fall-through here"
                 Some(t) if t > next => Some((next.clone(), t)),
                 _ => None,
             };
-            if self.is_funcbound_fallthru(&next) {
+            if !has_call
+                && !self.is_flow_for_inline()
+                && self.is_funcbound_fallthru(&next)
+                && !self.reaches_from_call(self.data.obank().dead_back())
+            {
+                // (kuna funcboundflow) Code that runs into the next function's
+                // entry without a call (a shared tail, a multi-entry helper) tail
+                // calls it, so whatever this function set up reaches it.
+                let branch = self.data.new_op(1, curaddr.clone());
+                self.data.op_set_opcode_code(branch, OpCode::CPUI_BRANCH);
+                let target = self.data.new_code_ref(&next);
+                self.data.op_set_input(branch, target, 0)?;
+                self.recover_tail_call(branch, &next, "funcboundflow")?;
+                self.op_mark_start_basic(branch);
+                let seq = self.data.obank().get(branch).expect("funcboundflow: stale call").get_seq_num().clone();
+                let needs_call = self
+                    .visited
+                    .get(&next)
+                    .map(|stat| stat.seqnum.get_addr().is_invalid())
+                    .unwrap_or(true);
+                if needs_call {
+                    self.visited.insert(next.clone(), VisitStat { seqnum: seq, size: 1 });
+                }
+                self.funcbound_cutoffs.insert(next);
+                isfallthru = false;
+            } else if self.is_funcbound_fallthru(&next) {
                 // (kuna funcboundflow) Fall-through has reached the entry of the
                 // next function -- the callee just executed (an unnamed static
                 // `exit`/`abort`/`die()` wrapper kuna could not prove no-return)
@@ -2418,6 +2447,41 @@ truncating the fall-through here"
 
     /// (kuna `funcboundflow`) Is the last op of one instruction's `ops` a
     /// `CALL`/`CALLIND` that no `CBRANCH` makes conditional?
+    /// (kuna `funcboundflow`) Does the straight-line run ending at `last` come
+    /// from a call through nothing but padding (`call exit` then `nop`s)? Then the
+    /// call does not return and the next entry is not reached at run time.
+    fn reaches_from_call(&self, mut cur: Option<OpId>) -> bool {
+        let (obank, vbank) = (self.data.obank(), self.data.vbank());
+        let storage = |vn: Option<VarnodeId>| {
+            vn.and_then(|v| vbank.get(v)).map(|v| (v.get_addr().clone(), v.get_size()))
+        };
+        let mut padding = true;
+        while let Some(id) = cur {
+            let Some(op) = obank.get(id) else { return false };
+            match op.code() {
+                OpCode::CPUI_CALL | OpCode::CPUI_CALLIND => return padding,
+                OpCode::CPUI_BRANCH | OpCode::CPUI_CBRANCH | OpCode::CPUI_BRANCHIND | OpCode::CPUI_RETURN => {
+                    return false
+                }
+                code => {
+                    let out = storage(op.get_out());
+                    let temp = out.as_ref().is_some_and(|(a, _)| a.get_space().is_some_and(|s| s.get_type() == kuna_base::space::spacetype::IPTR_INTERNAL));
+                    let same = out.is_some() && out == storage(op.get_in(0));
+                    let zero = op.get_in(1).and_then(|v| vbank.get(v)).is_some_and(|v| v.is_constant() && v.get_offset() == 0);
+                    let idle = temp
+                        || (code == OpCode::CPUI_COPY && same)
+                        || (matches!(code, OpCode::CPUI_INT_ADD | OpCode::CPUI_INT_OR) && same && zero);
+                    padding &= idle;
+                }
+            }
+            if op.get_flags() & pcodeop_flags::startbasic != 0 {
+                return false;
+            }
+            cur = obank.dead_prev(id);
+        }
+        false
+    }
+
     fn ends_in_unconditional_call(&self, ops: &[OpId]) -> bool {
         let mut last = None;
         let mut conditional = false;

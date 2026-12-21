@@ -1647,6 +1647,17 @@ Ghidra both bound decompilation to the function body. The `longdouble` datatest
 functions) and the `ghangr-noreturn_extern` test (which isolates the
 name match) opt out per-test.
 
+**Running into an entry without a call.** The no-return reading only fits a
+fall-through that comes from a call through nothing but padding (no p-code, a
+register copied onto itself, an add or or of zero, temporaries):
+`flow.rs (FlowInfo::reaches_from_call)` walks the straight-line run back to its
+block start. Any other fall-through into a known entry is code that continues
+into the next function, as a Keil 8051 multi-entry helper (`MOV B,#n` and on
+into the shared body) or a shared tail does. It is a tail call to that entry
+(`funcboundflow: recovered tail call`), so the registers this function set
+reach the callee as arguments and its result is returned.
+`tests/stages/kuna-8051-fallthru-entry.xml` pins it.
+
 The foreign entry is also retained as an effective flow cutoff. A branch target
 can have been queued but left unprocessed when another path discovers that
 boundary; `fillin_branch_stubs` may register its artificial halt only when the
