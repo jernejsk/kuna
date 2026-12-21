@@ -1,0 +1,58 @@
+<decompilertest>
+<binaryimage arch="x86:LE:64:default:gcc">
+<!--
+    kuna issue testcase: a hand-written i386 routine returns a status in the
+    carry flag, and its caller branches on it (`calleesets="true"` on the
+    `x86win.cspec` CF output).
+
+    Stage:      P4 calls and prototypes - `p4_calls/kuna_calleesets.rs`
+                (heritage's call guard and the output fill-in).
+    The XML wrapper only provides the harness architecture.  The pass clears
+    it and loads `calleesets_pe_i386.exe` (source `calleesets_pe_i386.s`
+    beside it).  `check` (0x401018) sets the carry with stc or clears it with
+    clc before each ret; `wrap` (0x401027) returns straight after calling
+    `check`; `start` (0x401000) and `twice` (0x401031) branch on the carry
+    after their calls.  `cmpz` (0x401048) ends with `xor eax,eax; ret`, whose
+    carry is no explicit write, so `other` (0x401051) still reads the carry it
+    set before calling it.
+    Before the fix `start` printed `v1 = 0; sub_401018(); if (!v1)`, the
+    carry its own `and` left before the call, and `check` returned nothing.
+-->
+<bytechunk space="ram" offset="0x100000" readonly="true">
+c3
+</bytechunk>
+<symbol space="ram" offset="0x100000" name="harness_stub"/>
+</binaryimage>
+<script>
+  <com>clear architecture</com>
+  <com>load file decompiler/crates/kuna-analysis/tests/fixtures/calleesets_pe_i386.exe</com>
+  <com>read symbols</com>
+  <com>function bounds 0x401000 as start</com>
+  <com>function bounds 0x401018 as check</com>
+  <com>function bounds 0x401027 as wrap</com>
+  <com>function bounds 0x401031 as twice</com>
+  <com>function bounds 0x401048 as cmpz</com>
+  <com>function bounds 0x401051 as other</com>
+  <com>load function start</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>load function check</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>load function wrap</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>load function twice</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>load function other</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>quit</com>
+</script>
+<stringmatch name="KUNA-CALLEESETS #1: start and twice take the carry from their calls" min="2" max="2">^  v\d+ = (\(bool\))?(check|wrap)\(\);$</stringmatch>
+<stringmatch name="KUNA-CALLEESETS #2: no carry set before a call is read after it" min="0" max="0">^  v\d+ = 0;$</stringmatch>
+<stringmatch name="KUNA-CALLEESETS #3: check returns the carry" min="1" max="1">^char check\(void\)</stringmatch>
+<stringmatch name="KUNA-CALLEESETS #4: check returns each value it sets" min="2" max="2">^    return 1;$|^  return 0;$</stringmatch>
+<stringmatch name="KUNA-CALLEESETS #5: an xor's carry is no result, so other keeps its own" min="1" max="1">^  v\d+ = 1;$</stringmatch>
+</decompilertest>

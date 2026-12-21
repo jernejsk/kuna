@@ -773,6 +773,31 @@ R7 of ACC:R7) and a read of PSW alone claims nothing
 PSW:ACC: Keil's common-code helpers leave R7 and ACC, or the carry, for their
 caller, while most functions also leave both registers written.
 
+The kuna `<pentry calleesets="true">` attribute, beside `callsite="true"`,
+makes the entry a result only where the callee's body states it
+(`kuna_calleesets.rs`). The driver walks each direct callee's p-code from its
+entry, following branches and not calls (`kuna_calleesets.rs (seed)`); the
+callee is proven when every path reaches each RETURN with the register last
+written by an instruction that only copies a constant into it (x86 `stc`,
+`clc`), or by a direct call to a function proven the same way, and the walk
+meets no indirect branch, indirect call, user op or undecodable byte. A
+flag an arithmetic or logical instruction leaves (`xor eax,eax` clears the
+carry too) is no such write. Heritage registers the output trial only at a
+call to a proven callee (`heritage.rs (guard_calls)`), so elsewhere the
+register keeps the effect it had. No other query counts the entry as output
+storage (`fspec.rs (characterize_as_param, possible_param)`): compiled code,
+whose callees leave the flag to arithmetic, prints as it did without it; where the caller reads the register after
+the call, the fill-in takes that entry ahead of any wider one
+(`fspec.rs (fillin_map_fallback)`), and the call prints as
+`v1 = (bool)check(); if (!v1) ...`. A function whose own body is proven
+returns the register as well (`kuna_calleesets.rs (own_result)`), and its
+recovered prototype is not parked for its callers, which would re-bind its
+type to the convention's EAX (`kuna_protoorder.rs (park_recovered)`).
+`x86win.cspec` sets it on CF in every model: hand-written i386 routines
+return a status in the carry with `stc`/`clc; ret`, and their callers branch
+on it with `jc`/`jnc`. Before, the caller read the carry it had itself left
+before the call.
+
 Generic R6 O32 and O64 pass structure and union results through a pointer
 in `a0`, including results smaller than one register. The pointer consumes
 the leading integer slot. Following floats use the integer sequence, with

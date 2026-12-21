@@ -1,7 +1,7 @@
 {
   "data_footer": [
-    7434,
-    7434
+    7439,
+    7439
   ],
   "passing": [
     "data:64-bit logical shift retains unsigned destination",
@@ -2081,6 +2081,11 @@
     "data:KUNA-ASSERT #3: kassert list reports the cosmetic P9 assertion as HINT via HARD mechanism",
     "data:KUNA-ASSERT #4: the short prototype leaves the entry RSI value feeding the load",
     "data:KUNA-ASSERT #5: the complete prototype binds the pointer used in the load",
+    "data:KUNA-CALLEESETS #1: start and twice take the carry from their calls",
+    "data:KUNA-CALLEESETS #2: no carry set before a call is read after it",
+    "data:KUNA-CALLEESETS #3: check returns the carry",
+    "data:KUNA-CALLEESETS #4: check returns each value it sets",
+    "data:KUNA-CALLEESETS #5: an xor's carry is no result, so other keeps its own",
     "data:KUNA-CALLPLACEHOLDER #1: strncpy takes its three declared arguments",
     "data:KUNA-CALLPLACEHOLDER #2: strlen takes its one declared argument",
     "data:KUNA-CALLPLACEHOLDER #3: no call reads the return-address slot as an argument",

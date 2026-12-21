@@ -2102,7 +2102,12 @@ impl Heritage {
             // `markIndirectCreation` in0 flag).
             let mut possibleoutput = false;
             if !preserved && fc.is_output_active() && tryregister {
-                let output_character = fc.proto().characterize_as_output(&trans_addr, size);
+                let mut output_character = fc.proto().characterize_as_output(&trans_addr, size);
+                if crate::p4_calls::kuna_calleesets::is_gated(fc.proto(), &trans_addr, size)
+                    && crate::p4_calls::kuna_calleesets::proven(fd, fc.get_entry_address(), &trans_addr, size)
+                {
+                    output_character = Containment::ContainsJustified;
+                }
                 if output_character != Containment::NoContainment {
                     if effecttype != effect_type::KILLEDBYCALL && fc.proto().is_auto_killed_by_call() {
                         effecttype = effect_type::KILLEDBYCALL;
@@ -3134,9 +3139,14 @@ impl Heritage {
             && fd.get_func_proto().has_model()
             && !crate::p4_calls::kuna_passthrough::suppresses_return_trial(fd, addr, size)
             && !crate::p4_calls::kuna_voidret::planted_overlaps(fd, addr, size)
-            && crate::p4_calls::kuna_callsiteout::own_output(fd.get_func_proto(), addr, size)
+            && (crate::p4_calls::kuna_callsiteout::own_output(fd.get_func_proto(), addr, size)
+                || crate::p4_calls::kuna_calleesets::own_result(fd, addr, size))
         {
-            let output_character = fd.get_func_proto().characterize_as_output(addr, size);
+            let output_character = if crate::p4_calls::kuna_calleesets::own_result(fd, addr, size) {
+                crate::fspec::Containment::ContainsJustified
+            } else {
+                fd.get_func_proto().characterize_as_output(addr, size)
+            };
             if output_character == crate::fspec::Containment::ContainedBy {
                 self.guard_returns_overlapping(fd, addr, size);
             } else if output_character != crate::fspec::Containment::NoContainment {

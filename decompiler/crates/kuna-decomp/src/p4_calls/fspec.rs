@@ -181,6 +181,8 @@ pub mod param_entry_flags {
     pub const INPLACE: uint4 = 0x8000;
     /// (kuna) An output a call site reads, never a function's own result (`callsite="true"`).
     pub const CALL_SITE: uint4 = 0x10000;
+    /// (kuna) A `callsite` output only where the callee's body sets it before each return (`calleesets="true"`).
+    pub const CALLEE_SETS: uint4 = 0x20000;
 }
 
 /// Characterization of how a memory range relates to a [`ParamEntry`] (C++
@@ -324,6 +326,10 @@ impl ParamEntry {
     /// (kuna) Is this output only a call's result, never a function's own (`callsite`)?
     pub fn is_call_site(&self) -> bool {
         (self.flags & param_entry_flags::CALL_SITE) != 0
+    }
+    /// (kuna) Is this output a call's result only where the callee sets it (`calleesets`)?
+    pub fn is_callee_sets(&self) -> bool {
+        (self.flags & param_entry_flags::CALLEE_SETS) != 0
     }
     /// Get the address space containing this entry (C++ `getSpace`).
     pub fn get_space(&self) -> &Rc<AddrSpace> {
@@ -2539,6 +2545,11 @@ impl ParamListStandard {
         let mut iter = resolver.find(loc.get_offset());
         for ridx in iter.by_ref() {
             let test_entry = &self.entry[resolver.record(ridx).entry];
+            // (kuna `calleesets`) Such an entry is storage only where a callee
+            // is proven to set it; the callers ask for it explicitly.
+            if test_entry.is_callee_sets() {
+                continue;
+            }
             let off = test_entry.justified_contain(loc, size);
             if off == 0 {
                 return Containment::ContainsJustified;
@@ -2564,7 +2575,7 @@ impl ParamListStandard {
         let mut iter2 = resolver.iter_between(&begin, &end);
         for ridx in iter2.by_ref() {
             let test_entry = &self.entry[resolver.record(ridx).entry];
-            if test_entry.is_exclusion() && test_entry.contained_by(loc, size) {
+            if !test_entry.is_callee_sets() && test_entry.is_exclusion() && test_entry.contained_by(loc, size) {
                 return Containment::ContainedBy;
             }
         }
@@ -2577,7 +2588,7 @@ impl ParamListStandard {
         match self.kind {
             ParamListKind::StandardOut | ParamListKind::RegisterOut => {
                 // ParamListStandardOut::possibleParam
-                self.entry.iter().any(|e| e.justified_contain(loc, size) >= 0)
+                self.entry.iter().any(|e| !e.is_callee_sets() && e.justified_contain(loc, size) >= 0)
             }
             _ => self.find_entry(loc, size, true).is_some(),
         }
@@ -3775,7 +3786,12 @@ impl ParamListStandard {
         let mut bestclass = type_class::TYPECLASS_PTR;
 
         for (ci, curentry) in self.entry.iter().enumerate() {
-            if curentry.is_call_site() && (!active.is_recover_subcall() || active.callsite_blocked) {
+            // A `calleesets` trial exists only where the callee, or this
+            // function itself, is proven to set it.
+            if curentry.is_call_site()
+                && !curentry.is_callee_sets()
+                && (!active.is_recover_subcall() || active.callsite_blocked)
+            {
                 continue;
             }
             if first_only
@@ -3834,6 +3850,11 @@ impl ParamListStandard {
             }
             if offmatch < curentry.get_min_size() {
                 k = 0; // Don't use this entry
+            }
+            // (kuna `calleesets`) A result the callee is proven to set wins.
+            if k == active.get_num_trials() && curentry.is_callee_sets() && offmatch >= curentry.get_min_size() {
+                bestentry = Some(ci);
+                break;
             }
             if k == active.get_num_trials()
                 && (curentry.get_type() < bestclass || offmatch > bestcover)

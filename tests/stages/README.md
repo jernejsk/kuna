@@ -1987,3 +1987,8 @@ commented `// psw`, while the helper's
 own prototype keeps its one R7 result. A helper that leaves ACC and the carry
 keeps its ACC result. A function whose flag updates read PSW still
 forwards R4-R7 to its tail call.
+`kuna-calleesets.xml` checks the `calleesets` CF output of `x86win.cspec`
+on hand-written i386 routines (`calleesets_pe_i386.exe`): two callers take
+the carry a callee sets with `stc`/`clc` before each `ret`, directly or
+through a wrapper that returns straight after its call, the callee returns
+it, and a carry an `xor` leaves is no result. Strict fix with one pass.
