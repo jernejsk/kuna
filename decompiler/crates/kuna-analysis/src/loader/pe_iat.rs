@@ -257,10 +257,11 @@ fn collect<Pe: ImageNtHeaders>(
     out
 }
 
-/// The image's named exports as `(address, name, in_code)`, where `in_code` says
-/// the address lies in a section the loader classifies as code.
+/// The image's exports as `(address, name, in_code)`, where `in_code` says
+/// the address lies in a section the loader classifies as code. An export
+/// without a name is `Ordinal_<n>`, Ghidra's name for it; forwarders are none.
 fn named_exports(neutral: &object::File) -> Vec<(u64, Vec<u8>, bool)> {
-    let Ok(exports) = neutral.exports() else {
+    let Some(exports) = pe_exports(neutral) else {
         return Vec::new();
     };
     let code_ranges: Vec<_> = neutral.sections().filter_map(|section| {
@@ -270,13 +271,37 @@ fn named_exports(neutral: &object::File) -> Vec<(u64, Vec<u8>, bool)> {
     }).collect();
     exports
         .into_iter()
-        .filter(|e| !e.name().is_empty())
-        .map(|e| {
-            let addr = e.address();
+        .map(|(addr, name)| {
             let code = code_ranges.iter().any(|&(start, size)| addr >= start && addr - start < size);
-            (addr, e.name().to_vec(), code)
+            (addr, name, code)
         })
         .collect()
+}
+
+/// Every local export of a PE image as `(address, name)`, ordinal-only ones
+/// named `Ordinal_<n>`. `object`'s `exports()` lists only the named ones.
+pub(crate) fn pe_exports(neutral: &object::File) -> Option<Vec<(u64, Vec<u8>)>> {
+    let (table, base) = match neutral {
+        object::File::Pe32(pe) => (pe.export_table().ok()??, pe.relative_address_base()),
+        object::File::Pe64(pe) => (pe.export_table().ok()??, pe.relative_address_base()),
+        _ => return None,
+    };
+    let exports = table.exports().ok()?;
+    Some(
+        exports
+            .into_iter()
+            .filter_map(|e| match e.target {
+                object::read::pe::ExportTarget::Address(rva) if rva != 0 => {
+                    let name = match e.name {
+                        Some(name) if !name.is_empty() => name.to_vec(),
+                        _ => format!("Ordinal_{}", e.ordinal).into_bytes(),
+                    };
+                    Some((base.wrapping_add(u64::from(rva)), name))
+                }
+                _ => None,
+            })
+            .collect(),
+    )
 }
 
 /// The PE exports that name data rather than code: each named export whose
