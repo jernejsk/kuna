@@ -526,20 +526,11 @@ fn i386_pe_data_sites(
     }
     let in_exec = |vma: u64| exec_ranges.iter().any(|&(lo, hi)| vma >= lo && vma < hi);
     let slots: BTreeMap<u64, u64> = listed.pointers.iter().map(|p| (p.slot, p.target)).collect();
-    let mut bases = BTreeSet::new();
-    let mut labels = BTreeSet::new();
-    for (&slot, &value) in &slots {
-        if in_exec(slot) && !in_exec(value) && slot >= 3 && indexed_jump(image_bytes(file, slot - 3, 3).as_deref()) {
-            bases.insert(value);
-        }
-    }
-    for &base in &bases {
-        let mut at = base;
-        while let Some(&target) = slots.get(&at).filter(|&&t| in_exec(t)) {
-            labels.insert(target);
-            at += 4;
-        }
-    }
+    let mut labels: BTreeSet<u64> = indexed_jump_tables(file, &slots, &in_exec)
+        .into_values()
+        .filter(|(base, _)| !in_exec(*base))
+        .flat_map(|(_, run)| run)
+        .collect();
     let taken: BTreeSet<u64> = slots.iter().filter(|(&slot, &value)| in_exec(slot) && !in_exec(value)).map(|(_, &v)| v).collect();
     labels.extend(seh_scope_labels(file, &slots, &taken, &in_exec));
     let mut out: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
@@ -712,6 +703,73 @@ fn i386_pe_operand_entries(
         }
     }
     accepted
+}
+
+/// The `jmp [table + index*4]` sites of an i386 PE whose table address is
+/// relocated, each with the run of relocated code addresses from the table on,
+/// in table order: `site -> (table, labels)`.
+fn indexed_jump_tables(
+    file: &object::File,
+    slots: &BTreeMap<u64, u64>,
+    in_exec: &dyn Fn(u64) -> bool,
+) -> BTreeMap<u64, (u64, Vec<u64>)> {
+    let mut out = BTreeMap::new();
+    for (&slot, &base) in slots {
+        if !in_exec(slot) || slot < 3 || !indexed_jump(image_bytes(file, slot - 3, 3).as_deref()) {
+            continue;
+        }
+        let mut run = Vec::new();
+        let mut at = base;
+        while let Some(&target) = slots.get(&at).filter(|&&t| in_exec(t)) {
+            run.push(target);
+            at += 4;
+        }
+        if !run.is_empty() {
+            out.insert(slot - 3, (base, run));
+        }
+    }
+    out
+}
+
+/// (`switchextent`) The jump tables of an i386 PE with a complete base
+/// relocation list that [`indexed_jump_tables`] names: the rows of each table,
+/// `table -> rows`, and the destinations of each site, `site -> labels`. A
+/// table ends where its run of relocated code addresses does, or at the next
+/// such table.
+#[allow(clippy::type_complexity)]
+pub fn reloc_jump_tables(file: &object::File, bytes: &[u8]) -> (BTreeMap<u64, u64>, BTreeMap<u64, Vec<u64>>) {
+    use crate::loader::kuna_dataptrs::{data_pointers, Coverage};
+    use object::read::{Object, ObjectSection};
+    if !is_i386_pe(file) {
+        return Default::default();
+    }
+    let listed = data_pointers(file, bytes);
+    if !matches!(listed.coverage, Coverage::Complete(_)) {
+        return Default::default();
+    }
+    let exec: Vec<(u64, u64)> = file
+        .sections()
+        .filter(|s| s.kind() == object::SectionKind::Text)
+        .map(|s| (s.address(), s.address() + s.size()))
+        .collect();
+    let in_exec = |vma: u64| exec.iter().any(|&(lo, hi)| vma >= lo && vma < hi);
+    let slots: BTreeMap<u64, u64> = listed.pointers.iter().map(|p| (p.slot, p.target)).collect();
+    let sites = indexed_jump_tables(file, &slots, &in_exec);
+    let runs: BTreeMap<u64, u64> = sites.values().map(|(base, run)| (*base, run.len() as u64)).collect();
+    let rows: BTreeMap<u64, u64> = runs
+        .iter()
+        .map(|(&base, &rows)| (base, rows.min(runs.range(base + 1..).next().map_or(u64::MAX, |(&n, _)| (n - base) / 4))))
+        .collect();
+    let labels = sites
+        .into_iter()
+        .map(|(site, (base, mut run))| {
+            run.truncate(rows[&base] as usize);
+            run.sort_unstable();
+            run.dedup();
+            (site, run)
+        })
+        .collect();
+    (rows, labels)
 }
 
 /// Whether `code` (the three bytes before a relocated displacement) is the

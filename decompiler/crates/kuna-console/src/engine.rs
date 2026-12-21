@@ -6296,6 +6296,19 @@ pub(crate) fn bootstrap_object(
     // the odd `e_entry` of an ARM ELF whose metadata states no mode.
     let arch_id = sleigh.arch_id().to_string();
     sleigh.base_mut().unwrap().runtime_code_relocation = loader.runtime_code_relocation;
+    if let Ok(file) = object::File::parse(&*bytes) {
+        let (rows, labels) = kuna_analysis::aif::kuna_ptrentry::reloc_jump_tables(&file, &bytes);
+        let at = |vma: u64| kuna_base::address::Address::new(Rc::clone(&code_space), vma);
+        let base = sleigh.base_mut().unwrap();
+        base.kuna_reloc_table_rows = rows;
+        base.kuna_reloc_jump_labels = labels
+            .into_iter()
+            .map(|(site, targets)| {
+                let targets = targets.into_iter().map(at).collect();
+                (at(site), kuna_decomp::jumptable::StatedJump { targets, selector: kuna_decomp::jumptable::StatedSelector::Address })
+            })
+            .collect();
+    }
     let parsed = is_arm32_language(&arch_id)
         .then(|| kuna_analysis::loadimage_object::parse_object(&*bytes).ok())
         .flatten();

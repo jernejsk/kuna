@@ -1370,8 +1370,10 @@ is unknown. Sites without a directive use ordinary return and jump recovery.
 AArch64 BR uses the lifted
 register value. A switch on a live pointer needs its runtime value, so the
 directive is rejected for code that may run at another address: a PIE, a
-shared object, a relocatable object, a PE or UEFI TE image with base
-relocations, a Mach-O PIE, and an MZ executable, whose segment DOS chooses. A
+shared object, a relocatable object, a UEFI TE image with base relocations,
+a Mach-O PIE, and an MZ executable, whose segment DOS chooses. A PE is read
+at its preferred ImageBase, where its base relocations put every absolute
+address the code computes, so its labels are those addresses. A
 raw image runs at its stated `--base`. It is also rejected for a branch whose
 target Kuna cannot label: any computed branch of a 16-bit x86 language,
 near or far, whose destination prints as an offset in its code segment, a

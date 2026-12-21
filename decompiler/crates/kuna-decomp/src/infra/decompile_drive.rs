@@ -599,6 +599,10 @@ impl FlowEnvironment for ArchFlowEnv {
         self.arch().stated_jump_targets.get(site)
     }
 
+    fn reloc_jump_labels(&self, site: &Address) -> Option<&crate::jumptable::StatedJump> {
+        self.arch().kuna_reloc_jump_labels.get(site)
+    }
+
     fn stated_callee_site(&self, fd: &Funcdata, site: &Address) -> bool {
         crate::kuna_calleeoverride::is_stated(self.arch(), fd, site)
     }

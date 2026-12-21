@@ -3787,3 +3787,13 @@ Used by `tests/stages/kuna-ptrentry-pe-i386.xml`.
 `xor eax,eax; ret` and `other`@`0x401051` sets the carry before calling it. Source and
 recipe in `calleesets_pe_i386.s` (clang 23 and lld-link 23). Used by
 `tests/stages/kuna-calleesets.xml`.
+
+### `jumptable_pe_i386.exe` — switches of an i386 PE with base relocations
+
+`jumptable_pe_i386.exe` (2,048 bytes, PE32/i386, SHA-256
+`91adf999f192721143d8e91cd34f226b2f5c837ad0a800fd64cf8bc9aed2365e`) is clean-room:
+`start`@`0x401000` jumps to the address its caller passes (`jmp eax`), the shape a
+stated `jumptable` labels; `pick`@`0x401020` indexes the relocated three-row table after
+its code with no range check. Source and recipe in `jumptable_pe_i386.s` (clang 23 and
+lld-link 23). Used by `kuna-cli/tests/stated_jump_targets.rs` and
+`tests/stages/kuna-pe-reloc-switch.xml`.

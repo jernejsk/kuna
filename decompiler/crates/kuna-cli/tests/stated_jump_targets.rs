@@ -470,6 +470,19 @@ fn loaders_that_can_move_code_reject_destinations() {
 }
 
 #[test]
+fn pe_with_base_relocations_labels_at_its_image_base() {
+    // A PE runs where its base relocations put every absolute address, so the
+    // labels are the addresses its code computes at the preferred ImageBase.
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let binary = root.join("decompiler/crates/kuna-analysis/tests/fixtures/jumptable_pe_i386.exe");
+    let out = kuna("decompile", &binary, &["0x401000", "--addr", "--assert", "jumptable 401004 401006 40100c", "--assert-strict"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let body = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{stderr}");
+    assert!(body.contains("case 0x401006:") && body.contains("case 0x40100c:"), "{body}");
+}
+
+#[test]
 fn segmented_and_compressed_destinations_cannot_label_cases() {
     // Each jump returns 11 or 22: mov ax,11; ret; mov ax,22; ret (eax in 32-bit code).
     let real = "x86:LE:16:Real Mode:default";

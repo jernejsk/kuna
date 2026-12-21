@@ -430,6 +430,12 @@ pub trait FlowEnvironment {
         None
     }
 
+    /// (kuna `switchextent`) The destinations an i386 PE's base relocations
+    /// give the table jump at `site`.
+    fn reloc_jump_labels(&self, _site: &Address) -> Option<&crate::jumptable::StatedJump> {
+        None
+    }
+
     /// (kuna `--assert callee`) Did the caller state where the indirect jump at
     /// `site` goes? See [`kuna_calleeoverride`](crate::kuna_calleeoverride).
     fn stated_callee_site(&self, _fd: &Funcdata, _site: &Address) -> bool {
@@ -4430,13 +4436,17 @@ truncating the fall-through here"
                 let mut bounded = false;
                 if self.data.kuna_extent_tables.is_none() {
                     let arch = self.data.get_arch();
-                    let tables = std::rc::Rc::new(super::kuna_switchextent::function_tables(
+                    let mut tables = super::kuna_switchextent::function_tables(
                         self.env.translate(),
                         self.env.mapped_flow_image(),
                         &entry,
                         end,
                         super::kuna_switchextent::enum_calls(arch, self.env.translate(), &entry).as_ref(),
-                    ));
+                    );
+                    for (&table, &rows) in arch.kuna_reloc_table_rows.iter() {
+                        tables.cases.entry(table).or_insert(rows);
+                    }
+                    let tables = std::rc::Rc::new(tables);
                     if let Some(partial) = shared_partial.as_mut() {
                         partial.kuna_extent_tables = Some(std::rc::Rc::clone(&tables));
                     }
@@ -4471,6 +4481,27 @@ truncating the fall-through here"
                     );
                 }
                 wanted = self.data.kuna_later_wanted.take();
+            }
+            // (kuna `switchextent`) A table no model recovered whose site an i386
+            // PE's base relocations label switches on the destination.
+            if matches!(mode, Ok(None) | Err(RecoveryMode::FailNormal))
+                && plan.is_none()
+                && retried.is_none()
+                && self.data.get_arch().switch_extent
+            {
+                if let Some(fact) = self.env.reloc_jump_labels(&site) {
+                    let table = crate::jumptable::JumpTable::from_stated_targets(op, site.clone(), fact);
+                    let idx = if let Some(idx) = self.data.link_jump_table(op) {
+                        self.data.jumpvec_mut()[idx] = table;
+                        idx
+                    } else {
+                        let idx = self.data.jumpvec_mut().len();
+                        self.data.jumpvec_mut().push(table);
+                        idx
+                    };
+                    new_tables.push(idx);
+                    continue;
+                }
             }
             let mode = match (mode, plan, retried) {
                 (Ok(Some(idx)), _, _) => Ok(Some(idx)),

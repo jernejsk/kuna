@@ -2159,6 +2159,10 @@ own prototype keeps its one R7 result. A helper that leaves ACC and the carry
 keeps its ACC result. A function whose flag updates read PSW still
 forwards R4-R7 to its tail call.
 
+
+`kuna-pe-reloc-switch.xml` checks that an i386 PE's base relocations end
+a jump table no range check bounds: the relocated rows after the table's
+`jmp [table + index*4]` give the switch its cases.
 `kuna-ptrentry-pe-i386.xml` checks `ptrentry` on an i386 PE
 (`ptrentry_pe_i386.exe`): the handlers a `.data` table names, a callback
 stored in a structure field and one pushed as an argument are functions, and
