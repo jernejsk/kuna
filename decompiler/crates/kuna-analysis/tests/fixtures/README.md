@@ -2900,6 +2900,7 @@ decompile as `<*:icffix.Tagged>.requirement#0(void)`,
 `<icffix.Delta:icffix.Tagged>.requirement#0.merged#2(void)` and
 `<icffix.Gamma:icffix.Keyed>.requirement#0(swift.type_metadata *Self, void
 *witness_table, icffix.Gamma *self)`.
+
 ### `swift_call_elf` / `swift_call_syms_elf` — Swift methods, witnesses and a throwing call (`swiftcall`)
 
 `swift_call_elf` (x86-64 ELF, 16 KB, stripped) and `swift_call_syms_elf` (the
@@ -3782,6 +3783,7 @@ stream written to, or a file name (`fopen`), by command. No symbols. Used by `te
 (`stc; ret`) or `no`@`0x401026` (`clc; ret`), and `start`@`0x401000` branches on the carry
 after calling it. Source and recipe in `calleesets_jmptbl_pe_i386.s` (clang 23 and
 lld-link 23). Used by `tests/cli/calleesets-jump-table-destinations-set-the-carry.json`.
+
 ### `ptrentry_pe_i386.exe` — i386 PE functions only relocated addresses reach
 
 `ptrentry_pe_i386.exe` (2,048 bytes, PE32/i386, SHA-256
@@ -3828,6 +3830,7 @@ stated `jumptable` labels; `pick`@`0x401020` indexes the relocated three-row tab
 its code with no range check. Source and recipe in `jumptable_pe_i386.s` (clang 23 and
 lld-link 23). Used by `kuna-cli/tests/stated_jump_targets.rs` and
 `tests/stages/kuna-pe-reloc-switch.xml`.
+
 ## keil_tailwrap_8051.bin
 
 `keil_tailwrap_8051.bin` (37 bytes, SHA-256
