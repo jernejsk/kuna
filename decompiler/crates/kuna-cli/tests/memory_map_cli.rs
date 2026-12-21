@@ -152,6 +152,24 @@ fn a_prologue_after_a_return_is_a_function_start() {
 }
 
 #[test]
+fn a_frame_push_past_an_early_return_is_no_function_start() {
+    let dir = tempfile::tempdir().unwrap();
+    // cbnz r0,6; movs r0,#0; bx lr | 6: push {r4-r8,lr}; sub sp,#0x60; movs r0,#0x33; add sp,#0x60; pop.w {r4-r8,pc}
+    let code = [
+        0x08, 0xb9, 0x00, 0x20, 0x70, 0x47, 0x2d, 0xe9, 0xf0, 0x41, 0x98, 0xb0, 0x33, 0x20, 0x18, 0xb0, 0xbd, 0xe8, 0xf0, 0x81,
+    ];
+    std::fs::write(dir.path().join("flash.bin"), code).unwrap();
+    let map = dir.path().join("m.map");
+    std::fs::write(&map, "target ARM:LE:32:v7:default\nisa thumb\nregion 0x0 r-x file=flash.bin\nentry 0x1\n").unwrap();
+    let map = map.to_str().unwrap();
+    let doc = json(&["functions", map, "--memory-map", "--json"]);
+    let starts: Vec<(u64, u64)> = doc["functions"].as_array().unwrap().iter()
+        .map(|f| (f["address"].as_u64().unwrap(), f["size"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(starts, [(0x0, 20)], "{doc}");
+}
+
+#[test]
 fn a_cortex_m_vector_table_names_its_handlers() {
     let dir = tempfile::tempdir().unwrap();
     let mut flash = Vec::new();
