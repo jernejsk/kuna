@@ -228,7 +228,15 @@ fn walk(arch: &Architecture, entry: &Address, addr: &Address, size: int4) -> Opt
                     let t = target()?;
                     todo.push((t, held));
                 }
-                OpCode::CPUI_BRANCHIND | OpCode::CPUI_CALLIND | OpCode::CPUI_CALLOTHER => return None,
+                OpCode::CPUI_BRANCHIND => {
+                    // A jump whose destinations are stated, or read off a
+                    // relocated table, continues at each of them.
+                    let stated = arch.stated_jump_targets.get(&at).or_else(|| arch.kuna_reloc_jump_labels.get(&at))?;
+                    todo.extend(stated.targets.iter().map(|t| (t.clone(), held)));
+                    falls = false;
+                    break;
+                }
+                OpCode::CPUI_CALLIND | OpCode::CPUI_CALLOTHER => return None,
                 _ => {}
             }
         }

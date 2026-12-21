@@ -792,7 +792,10 @@ entry, following branches and not calls (`kuna_calleesets.rs (seed)`); the
 callee is proven when every path reaches each RETURN with the register last
 written by an instruction that only copies a constant into it (x86 `stc`,
 `clc`), or by a direct call to a function proven the same way, and the walk
-meets no indirect branch, indirect call, user op or undecodable byte. A
+meets no indirect call, user op or undecodable byte. An indirect branch is
+followed to each destination stated for it (`jump_targets`) or, in an i386 PE,
+read off the relocated table it indexes (`kuna_reloc_jump_labels`); any other
+ends the proof. A
 flag an arithmetic or logical instruction leaves (`xor eax,eax` clears the
 carry too) is no such write. Heritage registers the output trial only at a
 call to a proven callee (`heritage.rs (guard_calls)`), so elsewhere the
