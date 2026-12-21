@@ -10665,25 +10665,38 @@ object in an executable section stops decoding. Ghidra creates these functions
 from the instruction operand reference (`OperandReferenceAnalyzer`).
 
 (kuna) **Relocated addresses in an i386 PE** (`ptrentry`;
-`decompiler/crates/kuna-analysis/src/analyzers/aif/kuna_ptrentry.rs (i386_pe_data_sites, i386_pe_operand_entries)`).
+`decompiler/crates/kuna-analysis/src/analyzers/aif/kuna_ptrentry.rs (i386_pe_data_sites, i386_pe_operand_entries, msvc_eh_labels, register_jump_labels)`).
 An i386 instruction carries absolute addresses, so a scanned word in a PE32 is
 no evidence of a pointer; its base relocations are. With a complete list, each
 relocated word outside the executable sections that holds a code address is a
 data site, admitted without the site checks (a slot outside the code belongs to
 no function) and through the terminating-routine probe, in `fast_funcdisc` as
-well. Two kinds of target are labels instead. A relocated displacement right
+well. Four kinds of target are labels instead. A relocated displacement right
 after `ff /4` with an index-only SIB (`jmp [table + index*4]`, decoded or not)
 names a jump table, and the relocated code addresses from its base on are the
 jump's labels. A relocated table some code takes whose records are
 `{enclosing, filter, handler}` (enclosing `-1`, `-2` or an earlier record;
 filter a code address or 0; from the base or after a 16-byte SEH4 header) is
 an SEH scope table, and its filters and handlers run on the frame of the
-function that pushed it. Each round of the inventory closure also reads the
+function that pushed it. A relocated table walked code loads with
+`mov r32, [table + index*4]` (8B) holds labels when an unresolved `jmp`
+reads that register, or an `[ebp + disp]` slot it was stored to, before a
+`call` does (32 instructions in address order); the run ends at the next
+address code takes. An MSVC C++ FuncInfo (magic `0x19930520` to
+`0x19930522`) that a `mov eax, offset FuncInfo; jmp` handler thunk names
+makes the thunk and the unwind actions of its map labels: they run on the
+frame of the function that registered it. An action some `call rel32` names
+stays a function (MSVC also calls a funclet on the normal path), and the
+direct calls and final direct jump of each thunk and action (the frame
+handler, a destructor) are entries; catch blocks are the program's code and
+stay functions. Each round of the inventory closure also reads the
 relocated operands of the code it walked: a `push imm32` (68) naming code is a
 target unless a jump that does not fall through ends right at the address it
 pushes (a return address), and a `mov [mem],imm32` (C7 /0) is one unless it
 stores into the stack frame (`[ebp + disp]`, `[esp + ...]`), where a handler
-label of the function lives. Ghidra creates these from the operand reference.
+label of the function lives; neither counts for an EH handler thunk. Ghidra creates
+these from the operand reference; its exception-handling analyzer names
+unwind funclets `Unwind@` functions where it recognises the frame handler.
 
 **Call tables** (`calltable`, on by default; kuna;
 `decompiler/crates/kuna-analysis/src/listing/kuna_calltable.rs (scan)`). A

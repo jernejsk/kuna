@@ -3604,6 +3604,19 @@ the filter `filt`@`0x401054` and handler `hand`@`0x40105a`, and `pad`@`0x401062`
 in a stack-frame slot. Source and recipe in `ptrentry_pe_i386.s` (clang 23 and lld-link 23).
 Used by `tests/stages/kuna-ptrentry-pe-i386.xml`.
 
+### `ptrentry_pe_eh_i386.exe` — i386 PE code that runs on another function's frame
+
+`ptrentry_pe_eh_i386.exe` (3,072 bytes, PE32/i386, SHA-256
+`81220f1f1de24d18044c466d89244611f8cf12204f48212351605c507c2b2cc8`) is clean-room:
+`start`@`0x401000` registers an MSVC C++ EH frame with the handler thunk `ehthunk`@`0x401080`
+(`mov eax, offset info; jmp frame`); its FuncInfo `info` (magic `0x19930520`) names the
+unwind funclets `unw0`@`0x40106f`, `unw1`@`0x401074` and the catch block `catch0`@`0x401079`.
+`start` jumps through a frame slot loaded from the `.data` table `gotos` to `g0`@`0x401054`
+and `g1`@`0x40105b`, calls `other`@`0x401094`, `frame`@`0x401088` and `dtor`@`0x40108c`, and
+stores `cb`@`0x4010c2` in a structure field; `other` calls `h0`@`0x4010b4` or `h1`@`0x4010bb`
+through the `.data` table `calls`. Source and recipe in `ptrentry_pe_eh_i386.s` (clang 23 and
+lld-link 23). Used by `tests/stages/kuna-ptrentry-pe-eh.xml`.
+
 ### `jumptable_pe_i386.exe` — switches of an i386 PE with base relocations
 
 `jumptable_pe_i386.exe` (2,048 bytes, PE32/i386, SHA-256

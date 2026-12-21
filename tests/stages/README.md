@@ -1998,3 +1998,9 @@ so is the helper only a handler calls; the labels of a `jmp` through a `.data`
 table, an SEH scope table's filter and handler, a label stored in the stack
 frame and a pushed return address are not. With `ptrentry off` only `start`
 is listed.
+`kuna-ptrentry-pe-eh.xml` checks that `ptrentry` on an i386 PE
+(`ptrentry_pe_eh_i386.exe`) lists no code that runs on another function's
+frame: the MSVC C++ EH handler thunk a frame pushes, the unwind funclets its
+FuncInfo names, and the labels of a jump through a frame slot loaded from a
+`.data` table. The callees of a `.data` call table, a stored callback and the
+catch block stay functions.

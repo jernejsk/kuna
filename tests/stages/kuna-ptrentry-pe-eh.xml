@@ -1,0 +1,53 @@
+<decompilertest>
+<binaryimage arch="x86:LE:64:default:gcc">
+<!--
+    kuna issue testcase: code an i386 PE's relocations name that runs on
+    another function's frame is no function (`option ptrentry`, default on).
+
+    Stage:      P1 code/data partition - `aif/kuna_ptrentry.rs`
+                (`msvc_eh_labels`, `label_tables`), walked by the inventory
+                closure.
+    The XML wrapper only provides the harness architecture.  Every pass
+    clears it and loads `ptrentry_pe_eh_i386.exe` (source
+    `ptrentry_pe_eh_i386.s` beside it).  `start` registers an MSVC C++ EH
+    frame: it pushes the handler thunk 0x401080 (`mov eax, offset FuncInfo;
+    jmp frame`), whose FuncInfo names the unwind funclets 0x40106f and
+    0x401074 and the catch block 0x401079 (the program's own code, still a
+    function).  It also jumps through a frame slot
+    it loaded from a `.data` table, to the labels 0x401054 and 0x40105b.
+    `other` calls h0 (0x4010b4) or h1 (0x4010bb) through another `.data`
+    table, and `start` stores cb (0x4010c2) in a structure field.
+    Before the fix the thunk, the funclets and the labels were listed as
+    functions.
+    Pass 1 (`mode fast`) and pass 2 (`mode aggressive`) list h0, h1, cb and
+    the catch block and none of the five; pass 3 (`mode fast`, `option
+    ptrentry off`) lists neither.
+-->
+<bytechunk space="ram" offset="0x100000" readonly="true">
+c3
+</bytechunk>
+<symbol space="ram" offset="0x100000" name="harness_stub"/>
+</binaryimage>
+<script>
+  <com>clear architecture</com>
+  <com>load file decompiler/crates/kuna-analysis/tests/fixtures/ptrentry_pe_eh_i386.exe</com>
+  <com>mode fast</com>
+  <com>read symbols</com>
+  <com>functions</com>
+  <com>clear architecture</com>
+  <com>load file decompiler/crates/kuna-analysis/tests/fixtures/ptrentry_pe_eh_i386.exe</com>
+  <com>mode aggressive</com>
+  <com>read symbols</com>
+  <com>functions</com>
+  <com>clear architecture</com>
+  <com>load file decompiler/crates/kuna-analysis/tests/fixtures/ptrentry_pe_eh_i386.exe</com>
+  <com>mode fast</com>
+  <com>option ptrentry off</com>
+  <com>read symbols</com>
+  <com>functions</com>
+  <com>quit</com>
+</script>
+<stringmatch name="KUNA-PTRENTRY-PE-EH #1: start, frame, dtor and other are functions in every pass" min="12" max="12">0x4010(00|88|8c|94) sub_4010(00|88|8c|94)</stringmatch>
+<stringmatch name="KUNA-PTRENTRY-PE-EH #2: the table callees, the stored callback and the catch block are functions with the option on" min="8" max="8">0x4010(79|b4|bb|c2) sub_4010(79|b4|bb|c2)</stringmatch>
+<stringmatch name="KUNA-PTRENTRY-PE-EH #3: no EH thunk, unwind funclet or computed-jump label is a function" min="0" max="0">sub_4010(54|5b|6f|74|80)</stringmatch>
+</decompilertest>

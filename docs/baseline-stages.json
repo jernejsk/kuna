@@ -1,7 +1,7 @@
 {
   "data_footer": [
-    7437,
-    7437
+    7440,
+    7440
   ],
   "passing": [
     "data:64-bit logical shift retains unsigned destination",
@@ -2205,6 +2205,9 @@
     "data:KUNA-PROTOTYPE-CALLS-WIN64 #3: undeclared, forwarder takes no parameters and passes callee one",
     "data:KUNA-PROTOTYPE-CALLS-WIN64 #4: declared with four, forwarder takes the three registers it hands on",
     "data:KUNA-PROTOTYPE-CALLS-WIN64 #5: and passes them to callee",
+    "data:KUNA-PTRENTRY-PE-EH #1: start, frame, dtor and other are functions in every pass",
+    "data:KUNA-PTRENTRY-PE-EH #2: the table callees, the stored callback and the catch block are functions with the option on",
+    "data:KUNA-PTRENTRY-PE-EH #3: no EH thunk, unwind funclet or computed-jump label is a function",
     "data:KUNA-PTRENTRY-PE-I386 #1: start is a function in every pass",
     "data:KUNA-PTRENTRY-PE-I386 #2: the handlers, callbacks and helper are functions only with the option on",
     "data:KUNA-PTRENTRY-PE-I386 #3: no label, SEH block, frame-stored or return address is a function",

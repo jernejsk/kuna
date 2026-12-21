@@ -2535,7 +2535,8 @@ mod tests {
         // and kuna-dataptr / a function only a data pointer names is listed off ARM (ptrentry)
         // and kuna-ptrentry-pe-i386 / an i386 PE's functions only relocated addresses reach
         // and kuna-pe-reloc-switch / an i386 PE's relocations end an unchecked jump table
-        assert_eq!(count, 1167, "corpus file count drifted");
+        // and kuna-ptrentry-pe-eh / an i386 PE's EH funclets and jump labels are no functions
+        assert_eq!(count, 1168, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors
