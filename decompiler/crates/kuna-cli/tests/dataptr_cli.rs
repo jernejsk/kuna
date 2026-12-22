@@ -109,6 +109,6 @@ fn a_memory_map_data_word_names_a_thumb_function() {
     // word names A32 code in Thumb input, which the pointer cannot be decoded
     // as, so it is no function; 7 is below the scan floor.
     assert_eq!(map_functions(&[]), vec![0x10000, 0x10020, 0x10040, 0x10060]);
-    // The call sweep finds the helper without them.
-    assert_eq!(map_functions(&["--option", "ptrentry", "off"]), vec![0x10000, 0x10060]);
+    // The call sweep finds the helper without them, and the frame scan h1.
+    assert_eq!(map_functions(&["--option", "ptrentry", "off"]), vec![0x10000, 0x10020, 0x10060]);
 }
