@@ -320,7 +320,9 @@ fn boundaries_apply_to_a_map_load() {
         .map(|f| (f["address"].as_u64().unwrap(), f["name"].as_str().unwrap()))
         .collect();
     // The range is one A32 function: the starts discovery finds inside it go.
-    assert_eq!(names, [(0x8000, "sub_8000"), (0x8010, "a_block"), (0x8034, "sub_8034")], "{doc}");
+    // Nothing calls 0x8004 (`t_user`); the frame scan finds it.
+    let all = [(0x8000, "sub_8000"), (0x8004, "sub_8004"), (0x8010, "a_block"), (0x8034, "sub_8034")];
+    assert_eq!(names, all, "{doc}");
     assert_eq!(doc["boundaries"]["dropped_inside"], 2, "{doc}");
 }
 
