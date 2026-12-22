@@ -109,6 +109,14 @@ pub fn callee_moves_stack(arch: &Architecture, entry: &Address) -> bool {
     arch.kuna_calleeargs && crate::p4_calls::kuna_calleepurge::moves_stack(arch, entry)
 }
 
+/// The callee-relative offset above which the callee of `fc` touches nothing of
+/// its caller's stack, by its own code: its return address and [`StackArgs::bound`].
+///
+/// [`StackArgs::bound`]: crate::p4_calls::kuna_calleepurge::StackArgs::bound
+pub(crate) fn proven_caller_frame_floor(fc: &crate::fspec::FuncCallSpecs) -> Option<int4> {
+    fc.callee_stack_arg_bytes().and_then(|args| int4::try_from(args.bound).ok()?.checked_add(4))
+}
+
 /// Would a call in `data` whose callee states no extent take `vn`, the stored
 /// value of a stack trial past the bound of the call `idx`, on some path, from
 /// past what its own callee pops or its caller removes? Such a call keeps the upstream trial

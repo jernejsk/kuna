@@ -200,5 +200,5 @@ f3a55f5ec3909090909090909090909056578b74240cbf0c124000b90300000031c0f3a60f94c05f
 <stringmatch name="stringcalls #20: a wide string stored a character at a time is one array" min="1" max="1">^  wchar2 v1 \[8\];.*
 ^  wchar2 \*v2;.*
 ^  
-^  v1\[0\] = \(wchar2\)a0;</stringmatch>
+^  v1\[0\] = a0;</stringmatch>
 </decompilertest>

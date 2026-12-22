@@ -27,12 +27,11 @@
       "eq": 0
     },
     "stdout_matches": [
-      "(?m)^  v1 = sub_40102f\\(a0\\);$",
-      "(?m)^  sub_401038\\(dat_402000,v1,[^,]+,[^,]+,[^,]+,[^,]+,[^,)]+\\);$"
+      "(?m)^  sub_401038\\(dat_402000,sub_40102f\\(a0\\),a1,-0x8000,-0x8000,-1,a1\\);$"
     ],
     "stdout_absent": [
       "sub_40102f\\(a0,"
     ]
   },
-  "notes": "decompile-all, i386 (`calleeargs`): an inner call takes only the stack argument its callee reads although the outer callee restores a pushed frame pointer before `leave`; the outer call keeps all seven."
+  "notes": "decompile-all, i386 (`calleeargs`): an inner call takes only the stack argument its callee reads although the outer callee restores a pushed frame pointer before `leave`; the outer call keeps all seven, and the values pushed before the inner call print in place."
 }

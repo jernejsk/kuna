@@ -177,7 +177,7 @@ c3
   <com>print C</com>
   <com>quit</com>
 </script>
-<stringmatch name="REPFRAMECOPY #1: fill takes the copied struct and b" min="1" max="1">sub_401070\(v[0-9]+ \+ v[0-9]+,v[0-9]+,v[0-9]+,v[0-9]+,v[0-9]+,v[0-9]+,v[0-9]+,v[0-9]+,v[0-9]+\)</stringmatch>
+<stringmatch name="REPFRAMECOPY #1: fill takes the copied struct and b" min="1" max="1">sub_401070\(v[0-9]+ \+ v[0-9]+,v[0-9]+,v[0-9]+,v[0-9]+,v[0-9]+,v[0-9]+,v[0-9]+,v[0-9]+,a1\)</stringmatch>
 <stringmatch name="REPFRAMECOPY #2: paint keeps its three arguments" min="1" max="1">sub_401050\(a0,a1,3\)</stringmatch>
 <stringmatch name="REPFRAMECOPY #3: no pushed return address is printed as a value" min="0" max="0">= 0x4010(18|85|8e|9b|a8|b2);</stringmatch>
 <stringmatch name="REPFRAMECOPY #4: src's eight dwords and b reach fill8 through a frame pointer" min="1" max="1">v8 = a0\[7\];
