@@ -593,18 +593,61 @@ fn taken_entries(
 /// RISC-V `auipc`+`addi` pair, as `target -> taking instruction VMAs`.
 pub(crate) fn code_taken_sites(listing: &Listing) -> BTreeMap<u64, Vec<u64>> {
     let mut out: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
-    let mut prev: Option<&Insn> = None;
+    let mut halves = HighHalves::default();
     for (&at, insn) in listing.instructions() {
-        let before = prev.filter(|p| p.addr.wrapping_add(u64::from(p.len)) == at);
-        if let Some(target) = materialized(before, insn) {
+        if let Some(target) = halves.step(insn) {
             out.entry(target).or_default().push(at);
         }
-        prev = Some(insn);
     }
     out
 }
 
-/// The address `insn` forms, with `prev` the instruction right before it.
+/// How many instructions may lie between the halves of an address pair.
+const MAX_PAIR_GAP: usize = 8;
+
+/// The `adrp`/`auipc` instructions whose register still holds the high half of
+/// an address: compilers schedule other instructions between the two halves.
+#[derive(Default)]
+struct HighHalves<'a> {
+    open: Vec<(&'a Insn, usize)>,
+    next: u64,
+}
+
+impl<'a> HighHalves<'a> {
+    /// Take the next instruction in address order; the address it forms, if
+    /// any. A gap, a branch or a call closes every open half, any other
+    /// instruction that names a half's register closes that one.
+    fn step(&mut self, insn: &'a Insn) -> Option<u64> {
+        if insn.addr != self.next {
+            self.open.clear();
+        }
+        self.next = insn.addr.wrapping_add(u64::from(insn.len));
+        let formed = materialized(None, insn)
+            .or_else(|| self.open.iter().rev().find_map(|&(high, _)| materialized(Some(high), insn)));
+        if insn.call_count > 0 || !insn.flows.is_empty() || insn.fall_through.is_none() {
+            self.open.clear();
+            return formed;
+        }
+        self.open.retain_mut(|(high, age)| {
+            *age += 1;
+            *age <= MAX_PAIR_GAP && !names_register(insn, high.operands.split(',').next().unwrap_or("").trim())
+        });
+        if ["adrp", "auipc"].iter().any(|m| insn.mnemonic.eq_ignore_ascii_case(m)) {
+            self.open.push((insn, 0));
+        }
+        formed
+    }
+}
+
+/// Whether an operand of `insn` names `register` (or, for an AArch64 `xN`, its
+/// low half `wN`).
+fn names_register(insn: &Insn, register: &str) -> bool {
+    insn.operands.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| {
+        word == register || register.strip_prefix('x').is_some_and(|n| word.strip_prefix('w') == Some(n))
+    })
+}
+
+/// The address `insn` forms, with `prev` the instruction that set the high half.
 fn materialized(prev: Option<&Insn>, insn: &Insn) -> Option<u64> {
     let ops: Vec<&str> = insn.operands.split(',').map(str::trim).collect();
     let pair = |mnemonic: &str| {
@@ -854,6 +897,29 @@ mod tests {
             operands: operands.into(),
             pcode: None,
         }
+    }
+
+    #[test]
+    fn code_forms_addresses_from_separated_pairs() {
+        let formed = |between: &[Insn]| {
+            let mut code = vec![insn(0x40_0200, "adrp", "x1, 0x400000")];
+            code.extend(between.iter().cloned());
+            code.push(insn(0, "add", "x1, x1, #0x100"));
+            for (at, insn) in (0x40_0200u64..).step_by(4).zip(&mut code) {
+                insn.addr = at;
+            }
+            let mut halves = HighHalves::default();
+            code.iter().filter_map(|insn| halves.step(insn)).collect::<Vec<_>>()
+        };
+        let other = || insn(0, "mov", "x2, x20");
+        let mut call = insn(0, "bl", "0x400300");
+        call.call_count = 1;
+        assert_eq!(formed(&[]), [0x40_0100]);
+        assert_eq!(formed(&[other(), insn(0, "str", "x10, [sp, #0x11]")]), [0x40_0100]);
+        assert_eq!(formed(&[insn(0, "ldr", "x1, [x19]")]), []);
+        assert_eq!(formed(&[insn(0, "mov", "w1, #0x0")]), []);
+        assert_eq!(formed(&[other(), call]), []);
+        assert_eq!(formed(&vec![other(); MAX_PAIR_GAP + 1]), []);
     }
 
     #[test]

@@ -10661,8 +10661,9 @@ because the code that takes its base lies elsewhere.
 (kuna) **Addresses code takes** (`ptrentry`;
 `decompiler/crates/kuna-analysis/src/analyzers/aif/kuna_ptrentry.rs (code_taken_entries)`).
 On AArch64 and RISC-V a handler passed to a registration call or stored in a
-global has its address formed by an instruction: `adr`, an `adrp` and the `add`
-right after it, an `auipc` and the `addi` right after it. Each round of the
+global has its address formed by an instruction: `adr`, an `adrp` and an
+`add`, an `auipc` and an `addi`, at most eight instructions apart with no branch,
+call or other use of the register between them. Each round of the
 inventory closure reads the code it walked for such addresses in the code. A
 target inside the taking function's region, up to the next function, is a label
 of the taker when more of the taker's code follows it or when the region holds a
