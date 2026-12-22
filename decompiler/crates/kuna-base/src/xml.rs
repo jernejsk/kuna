@@ -2536,7 +2536,8 @@ mod tests {
         // and kuna-ptrentry-pe-i386 / an i386 PE's functions only relocated addresses reach
         // and kuna-pe-reloc-switch / an i386 PE's relocations end an unchecked jump table
         // and kuna-pe-reloc-switch-word / an unchecked jump table indexed by a loaded value ends at its relocations
-        assert_eq!(count, 1168, "corpus file count drifted");
+        // and kuna-switch-loop-local / a switch in a loop on a local a call fills in
+        assert_eq!(count, 1169, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors

@@ -1,0 +1,46 @@
+<decompilertest>
+<binaryimage arch="x86:LE:32:default:windows">
+<!--
+    kuna issue testcase: a switch in a loop on a local that a call fills in and
+    that a constant sets before the loop.
+
+    Stage:      P2 lift and flow - jump-table recovery
+                (`substrate/funcdata_block.rs (protect_switch_path_indirects)`).
+    While the table is recovered a call has no arguments, so nothing shows that
+    `cmd` escapes and the call's effect on it was dropped: the local was its
+    initial 0 and the switch jumped to one address outside the table.
+
+      void split(int h) {
+        struct { unsigned short id; int size; } cmd;
+        cmd.id = 0;
+        do {
+          if ((r = get(h, &amp;cmd, 8)) || !cmd.size) break;
+          pos(h);
+          switch (cmd.id) { case 0x2223: .. case 0x2227: case 0x3333: case 0x6669: }
+        } while (!r);
+      }
+-->
+<bytechunk space="ram" offset="0x401000" readonly="true">
+83ec2056578b74242c66c744241000008d4424106a085056e8b300000083c40c
+89c785ff0f8590000000837c2414000f848500000056e8b50000000344241889
+44241c8b44241483c40425ffff00003d333300007f3f74502d2322000083f804
+7750ff2485f81040008d4424106a545056e85a00000083c40c89c7eb356a07e8
+6c00000083c404eb296a09e86000000083c404eb1d3d6966000075166a0be84d
+00000083c404eb0a6a0de84100000083c40485ff0f8456ffffff89f85f5e83c4
+20c3662e0f1f8400000000000f1f40008b4424088b4c24048b1189108b510489
+500431c0c3662e0f1f840000000000908b44240483c003c3691040007d104000
+b21040008910400069104000
+</bytechunk>
+<symbol space="ram" offset="0x401000" name="split"/>
+<symbol space="ram" offset="0x4010d0" name="get"/>
+<symbol space="ram" offset="0x4010f0" name="pos"/>
+</binaryimage>
+<script>
+  <com>load function split</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>quit</com>
+</script>
+<stringmatch name="KUNA-SWITCH-LOOP-LOCAL #1: the single rows are cases" min="2" max="2">^ +case 0x222[46]:$</stringmatch>
+<stringmatch name="KUNA-SWITCH-LOOP-LOCAL #2: the rows that share a body are cases of it" min="2" max="2">^ +case 0x222[37]:$</stringmatch>
+</decompilertest>

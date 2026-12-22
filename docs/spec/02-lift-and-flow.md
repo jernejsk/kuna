@@ -2931,6 +2931,16 @@ the case targets.
    does not read them back. The function then decodes its own body only:
    0x14000a040 prints its four cases in 0.7 s.
 
+   **A switch on a local a call fills in.** The partial function a table is
+   recovered in has calls without arguments, so a local whose address is pushed
+   seems not to escape and the call's effect on it collapses. A walk back from
+   the BRANCHIND keeps the earliest effect on a path from a constant
+   (`funcdata_block.rs (protect_switch_path_indirects)`). At a MULTIEQUAL
+   upstream only keeps an effect that feeds it. kuna also keeps the one between
+   the MULTIEQUAL and the switch when a constant, or a `PIECE` with a constant
+   low half, enters it: `cmd = 0; do { read(&cmd); switch (cmd) .. }` was
+   recovered as a jump on 0.
+
    **The function's next table (`kuna_switchextent.rs`, `switchextent`,
    default on).** A table whose selector the compiler knows to be in range
    has no guard and a selector wider than a byte: Swift's `switch` over a

@@ -4311,6 +4311,16 @@ impl Funcdata {
         self.switch_is_copy_constant(i1) && self.switch_is_copy_constant(i0)
     }
 
+    /// (kuna) The low half of a `PIECE`, or `vn` itself.
+    fn piece_low(&self, vn: VarnodeId) -> VarnodeId {
+        self.vbank().get(vn)
+            .and_then(|v| v.get_def())
+            .and_then(|d| self.obank().get(d))
+            .filter(|o| o.code() == OpCode::CPUI_PIECE)
+            .and_then(|o| o.get_in(1))
+            .unwrap_or(vn)
+    }
+
     /// C++ `ActionRestructureVarnode::protectSwitchPathIndirects`
     /// (`coreaction.cc:2264`): backtrack the data-flow path from a BRANCHIND switch
     /// destination; if it originates from a constant but passes through INDIRECT
@@ -4387,6 +4397,20 @@ impl Funcdata {
             } else if code == OpCode::CPUI_MULTIEQUAL {
                 // A path from a constant that splits and rejoins: protect an INDIRECT
                 // input if present, else assume the MULTIEQUAL is unlikely to collapse.
+                //
+                // (kuna) A loop entered with a constant (`cmd = 0; do { read(&cmd);
+                // switch (cmd) .. }`) has none: only the call between the loop head
+                // and the switch changes the value, and once its INDIRECT collapses
+                // the switch is on the constant. A constant low half (`mov word ptr
+                // [cmd],0`) is one: the index is masked out of it.
+                if let Some(li) = last_indirect {
+                    let constant = (0..ninput)
+                        .filter_map(|k| self.obank().get(cur_op).and_then(|o| o.get_in(k)))
+                        .any(|vn| self.switch_is_copy_constant(self.piece_low(vn)));
+                    if let Some(o) = self.obank_mut().get_mut(li).filter(|_| constant) {
+                        o.set_no_indirect_collapse();
+                    }
+                }
                 for k in 0..ninput {
                     let inv = match self.obank().get(cur_op).and_then(|o| o.get_in(k)) {
                         Some(v) => v,
