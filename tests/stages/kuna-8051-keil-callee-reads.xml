@@ -3,7 +3,8 @@
 <!--
     Keil's model clobbers R0-R7 at a call, but a callee that leaves R7 alone
     keeps the loop's R7 live past it, up to the last call. func2 reads only
-    DPTR, so it takes no R7 or ACC argument; func1 reads R7.
+    DPTR, so it takes no R7 or ACC argument, only the DPTR func0 was given; func1
+    reads R7.
 
       0x0000 CLR   A
       0x0001 MOV   0x30,A
@@ -44,5 +45,5 @@ E0F5A022
   <com>quit</com>
 </script>
 <stringmatch name="Keil 8051 callee reads #1: func1 takes the loop's R7" min="1" max="1">func1\(dat_30\);</stringmatch>
-<stringmatch name="Keil 8051 callee reads #2: func2 takes no stale R7 or ACC" min="1" max="1">func2\(\);</stringmatch>
+<stringmatch name="Keil 8051 callee reads #2: func2 takes no stale R7 or ACC" min="1" max="1">func2\([a-z0-9]+\);</stringmatch>
 </decompilertest>

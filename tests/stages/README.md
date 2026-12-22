@@ -2128,6 +2128,8 @@ plain calls. Both push the return address onto a stack that grows upward; the
 prototype model takes that direction from the stack space, so the pushed bytes
 are unaliased locals above the stack pointer and their stores are dead, as in
 Ghidra. Strict fix with one pass.
+
+
 `kuna-8051-keil-regs.xml` checks the `keil` compiler model added to the plain
 8051 language: an R7 argument and R7 result, an R6:R7 result and a second
 argument in R5, an R7 result beside a scratch R5, and an ACC result from a
@@ -2142,6 +2144,7 @@ that entry with `B` as an argument instead of truncating to an empty body.
 `kuna-8051-keil-byte-result.xml` checks that a one-byte call result is found
 when the call has an earlier one-byte output trial: the caller reads R5 before
 the call, the callee writes R5 and returns in R7.
+
 
 `kuna-8051-keil-callee-reads.xml` checks the Keil model's `calleereads`
 input entries: a register a callee leaves alone stays live past the call, so
@@ -2188,3 +2191,8 @@ frame: the MSVC C++ EH handler thunk a frame pushes, the unwind funclets its
 FuncInfo names, and the labels of a jump through a frame slot loaded from a
 `.data` table. The callees of a `.data` call table, a stored callback and the
 catch block stay functions.
+
+`kuna-8051-keil-byte-pairs.xml` checks two-byte arguments a Keil caller sets a
+byte at a time: a call takes the whole pair when its callee reads the high byte,
+also past a call that leaves the pair alone, and a half the callee overwrites
+first is no parameter of the caller.

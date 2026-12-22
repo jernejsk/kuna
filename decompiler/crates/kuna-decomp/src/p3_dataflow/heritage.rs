@@ -2088,6 +2088,16 @@ impl Heritage {
                     }
                 }
             }
+            // (kuna) A pair whose halves the convention kills one by one (Keil's
+            // R6 and R7) has no effect of its own, but as return storage it is
+            // given up below all the same.
+            if effecttype == effect_type::UNKNOWN_EFFECT
+                && fc.proto().is_auto_killed_by_call()
+                && fc.proto().characterize_as_output(&trans_addr, size) != Containment::NoContainment
+                && crate::p4_calls::kuna_argkeep::keeps_for_reader(fd, fc, &trans_addr, size)
+            {
+                preserved = true;
+            }
             if preserved {
                 effecttype = effect_type::UNAFFECTED;
             }

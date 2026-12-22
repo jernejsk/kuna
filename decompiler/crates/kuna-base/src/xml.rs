@@ -2580,7 +2580,10 @@ mod tests {
         // and kuna-prototype-storage / a prototype places its parameters and result in stated storage
         // and kuna-pe-reloc-switch / an i386 PE's relocations end an unchecked jump table
         // and kuna-ptrentry-pe-eh / an i386 PE's EH funclets and jump labels are no functions
-        assert_eq!(count, 1209, "corpus file count drifted");
+        // and kuna-8051-keil-regs / the Keil compiler model on the 8051 language passes and returns in R7, R6:R7
+        // and kuna-8051-keil-callee-reads / the Keil callee's body decides which registers a call passes
+        // and kuna-8051-keil-byte-pairs / a Keil int argument set a byte at a time keeps its high byte
+        assert_eq!(count, 1210, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors

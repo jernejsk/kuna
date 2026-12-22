@@ -243,6 +243,7 @@ pub fn check_input_trial_use(
                 trial.set_ancestor_realistic();
                 trial.set_ancestor_solid();
                 trial.mark_active();
+                crate::p4_calls::kuna_calleereads::clear_dead_half(data, idx, i);
             } else {
                 trial.mark_no_use();
             }
