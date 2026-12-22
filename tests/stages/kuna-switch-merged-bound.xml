@@ -1,0 +1,35 @@
+<decompilertest>
+<binaryimage arch="ARM:LE:32:v7:default">
+<!--
+    kuna issue testcase: a switch index merged from a masked value and a constant
+    less a masked value is bounded.
+
+    Stage:      P2 lift and flow - jump-table recovery
+                (`p2_lift/kuna_phibound.rs`).
+    ARM's memcpy enters its row of loads with `ip = r0 &amp; 31` or with
+    `ip = 32 - (r2 &amp; 28)`, and jumps on into the row of stores with whichever it
+    came with. That last jump had no bound and printed as an indirect call.
+
+      ands ip, r0, #31; ..; add pc, r4, ip
+      ands ip, r2, #28; rsb ip, ip, #32; addne pc, pc, ip; ..
+      ldr r3, [r1], #4; ..; ldr lr, [r1], #4; add pc, pc, ip; nop; nop
+      str r3, [r0], #4; ..; str lr, [r0], #4
+-->
+<bytechunk space="ram" offset="0x8000" readonly="true">
+11402de9202052e2e0012de90a0000ba1fc010e220306ce20240d3100200002a
+24408fe2032052e00cf084e0f851b1e8202052e2f851a0e8fbffffaa1cc012e2
+20c06ce20cf08f10120000ea00f020e3043091e4044091e4045091e4046091e4
+047091e4048091e404e091e40cf08fe000f020e300f020e3043080e4044080e4
+045080e4046080e4047080e4048080e404e080e4e4ffff2ae001bde81180bde8
+</bytechunk>
+<symbol space="ram" offset="0x8000" name="copy"/>
+</binaryimage>
+<script>
+  <com>load function copy</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>quit</com>
+</script>
+<stringmatch name="KUNA-SWITCH-MERGED-BOUND #1: all three jumps are switches" min="3" max="3">^ *switch\(</stringmatch>
+<stringmatch name="KUNA-SWITCH-MERGED-BOUND #2: none is an indirect call" min="0" max="0">jump-as-call</stringmatch>
+</decompilertest>

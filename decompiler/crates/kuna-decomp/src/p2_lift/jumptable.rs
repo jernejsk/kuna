@@ -1939,7 +1939,7 @@ impl JumpBasic {
                 max_value = max_value.wadd(1)
                     & kuna_base::address::calc_mask(fd.vbank().get(vn).unwrap().get_size());
             } else {
-                max_value = 0;
+                max_value = crate::p2_lift::kuna_phibound::merged_bound(fd, vn).map_or(0, |top| top + 1);
             }
         }
         max_value

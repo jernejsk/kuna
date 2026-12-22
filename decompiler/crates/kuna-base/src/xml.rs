@@ -2553,7 +2553,8 @@ mod tests {
         // and kuna-guimain / WinMain and DllMain named from the arguments an old MSVC startup passes them
         // and kuna-switch-xor-index / a byte-map index loaded into a cleared register is a switch
         // and kuna-a32-row-step / an A32 jump into a row of instructions steps by four
-        assert_eq!(count, 1186, "corpus file count drifted");
+        // and kuna-switch-merged-bound / an index merged from a masked value and a constant less one is bounded
+        assert_eq!(count, 1187, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors

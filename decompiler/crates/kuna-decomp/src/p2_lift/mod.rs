@@ -17,6 +17,7 @@ pub mod kuna_v850indbranch;
 pub mod kuna_switchmodbound;
 pub mod kuna_switchguardbound;
 pub mod kuna_switchguardrange;
+pub(crate) mod kuna_phibound; // (kuna) bound a switch index merged from masked values and constants less them
 pub(crate) mod kuna_a32rowstep; // (kuna) an A32 jump into a row of instructions steps by four
 pub mod kuna_switchsharedcase;
 pub mod kuna_switchrunon; // (kuna) an unguarded jump table stops where its rows leave the function

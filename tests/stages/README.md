@@ -2075,3 +2075,6 @@ call, so it keeps the slot of the variable it copies, `stack - 0x8` (#6).
 `kuna-a32-row-step.xml` checks ARM's memcpy dispatch, `add pc, r4, ip` with
 `ip = r0 & 31`: A32 instructions are 4-aligned, so the switch steps by four and no
 case lies inside an instruction.
+
+`kuna-switch-merged-bound.xml` checks the last jump of ARM's memcpy, whose index is
+`r0 & 31` or `32 - (r2 & 28)` depending on how the loads before it were entered.
