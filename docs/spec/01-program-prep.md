@@ -10720,7 +10720,9 @@ and ends at one. On 32-bit ARM a run that ends with `bx lr` (`pG`) is kept as co
 The dropped candidate still claims its body, so the inventory only loses entries.
 On ARM32 an entry on the NUL right before such a run is dropped as well: the
 address of a string at an odd address reads as a Thumb pointer to it. The pointer
-scan of a memory map's code (`kuna_mapgaps.rs (MapGaps::pointer_starts)`) drops both.
+scan of a memory map's code (`kuna_mapgaps.rs (MapGaps::pointer_starts)`) drops both,
+and a target whose instructions run through a string of at least 16 bytes: a byte
+table at an odd address decodes as shifts on into the text behind it.
 
 (kuna, GH-299) No gap entry starts on a literal-pool word: `aifpoolslide`
 (default-on; `decompiler/crates/kuna-analysis/src/analyzers/aif/kuna_aifpoolslide.rs`).
