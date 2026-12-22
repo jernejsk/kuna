@@ -379,13 +379,13 @@ fn rows(doc: &Value) -> Vec<(u64, &str)> {
 #[test]
 fn a32_islands_in_thumb_code_decode_in_their_own_mode_through_a_map() {
     let dir = tempfile::tempdir().unwrap();
-    let starts = [0x8000, 0x8010, 0x8024, 0x802c, 0x8034];
+    let starts = [0x8000, 0x8004, 0x8010, 0x8024, 0x802c, 0x8034];
     let check = |doc: &Value| {
         let rows = rows(doc);
         assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), starts, "{doc}");
-        assert!(rows[1].1.contains("+ a0"), "{doc}");
-        assert!(rows[2].1.contains("* 5"), "{doc}");
-        assert!(rows[3].1.contains("Wait_for_interrupt"), "{doc}");
+        assert!(rows[2].1.contains("+ a0"), "{doc}");
+        assert!(rows[3].1.contains("* 5"), "{doc}");
+        assert!(rows[4].1.contains("Wait_for_interrupt"), "{doc}");
     };
     // A BLX switches the mode at its target only; isa thumb is the default.
     let map = island(dir.path(), false, "isa thumb\nentry 0x8001\n");
