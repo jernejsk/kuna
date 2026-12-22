@@ -753,6 +753,9 @@ becomes a parameter or a result. A pair whose halves the convention kills one by
 one has no effect record of its own; as return storage it is kept across a call
 under the evidence `argkeep` asks for one register (`heritage.rs
 (Heritage::guard_calls)`).
+R0, the count of Keil's `long` shifts, is the last input entry. A register the
+callee reads but the caller holds only an earlier call's clobber of is no argument
+where the convention returns nothing in it (`left_by_a_call`).
 
 The kuna `<pentry inplace="true">` attribute on an output entry keeps the
 entry as a call's result but holds a function's own return value there only
@@ -12387,6 +12390,11 @@ to a value. Every one whose source signature could be read returns a value
 there (152 and 15), but one at O0: coreutils `factor_insert_multiplicity`, whose
 only reader returns its result and is itself a `void` function recovered
 returning a value. No function lost its return.
+A model whose argument registers the callee's body settles (`calleereads`, Keil's
+8051) is not asked (`settled_by_bytes`): its `long` lives in four byte registers
+that a loop updates one by one, so each always merges on its own. There the high
+byte of a pair also counts as a parameter's register, and the walk back to the
+value may go as many times deeper as the result has bytes.
 
 The trial is returned no wider than the callers read and than every path sets
 (`kuna_voidret.rs (defined_width)`). Heritage sizes the trial by the range the

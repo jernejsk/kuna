@@ -9,7 +9,8 @@
     not folded into its use. The
     helpers' own prototypes keep one result, and a carry a helper leaves
     behind does not cost it the ACC result (func4). A flag write is no read
-    of a variadic count either: func5 forwards R4-R7 to func6 (passthrough).
+    of a variadic count either: func5 forwards R4-R7 to func6 (passthrough),
+    with the pointer it leaves in R0.
 
       0x0000 LCALL 0x0014
       0x0003 MOV   R6,A
@@ -99,6 +100,6 @@ ECF608EDF608EEF608EFF622
 <stringmatch name="Keil 8051 two results #2: the carry result is a named variable" min="1" max="1">^  v\d+ = func2\(\);$</stringmatch>
 <stringmatch name="Keil 8051 two results #3: the helper itself returns one value" min="1" max="1">^char func1\(void\)</stringmatch>
 <stringmatch name="Keil 8051 two results #4: a helper that also sets the carry keeps its ACC result" min="1" max="1">^char func4\(</stringmatch>
-<stringmatch name="Keil 8051 two results #5: a function forwards its arguments to a tail call" min="1" max="1">func6\(a0,a1\); // tail-call</stringmatch>
+<stringmatch name="Keil 8051 two results #5: a function forwards its arguments to a tail call" min="1" max="1">func6\(a0,a1,dat_5f\); // tail-call</stringmatch>
 <stringmatch name="Keil 8051 two results #6: the variable says the call left PSW" min="1" max="1">^  char v\d+; // psw$</stringmatch>
 </decompilertest>

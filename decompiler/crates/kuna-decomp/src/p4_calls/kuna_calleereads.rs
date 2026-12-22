@@ -22,7 +22,8 @@
 //! ([`link_pairs`]), as a declared parameter's call does.
 
 use super::fspec::param_entry_flags::CALLEE_READS;
-use crate::fspec::FuncCallSpecs;
+use crate::context::VarnodeId;
+use crate::fspec::{Containment, FuncCallSpecs};
 use crate::funcdata::Funcdata;
 use kuna_base::address::Address;
 use kuna_base::error::{KunaError, KunaResult};
@@ -100,6 +101,17 @@ pub fn settles(data: &Funcdata, idx: int4, addr: &Address, size: int4) -> Option
     } else {
         None
     }
+}
+
+/// Is `vn`, read by call `idx` in the argument register `[addr, addr+size)`,
+/// only what an earlier call left there, where the convention returns nothing in
+/// that register (Keil's R0)?  It is then no value the caller passes, though the
+/// callee reads the register.
+pub fn left_by_a_call(data: &Funcdata, idx: int4, vn: VarnodeId, addr: &Address, size: int4) -> bool {
+    let created = data.vbank().get(vn).and_then(|v| v.get_def()).and_then(|d| data.obank().get(d))
+        .is_some_and(|o| o.is_indirect_creation());
+    let proto = data.get_call_specs(idx).proto();
+    created && proto.has_model() && proto.model().characterize_as_output(addr, size) == Containment::NoContainment
 }
 
 /// Pass zero for the byte of the active two-byte trial `trial` of call `idx`

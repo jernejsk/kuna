@@ -7,7 +7,8 @@
      DPTR must be the DPTR it was given, updated). A call whose caller reads
      R7 and ACC, or the carry in PSW, after it returns them together
      (callsite: never a function's own result).
-     DPTR, ACC and B follow the arguments for library helpers. A call
+     DPTR, ACC, B and R0 (the count of the long shifts) follow the arguments
+     for library helpers. A call
      clobbers every working register, as without global register
      optimisation. A callee that leaves a register alone keeps it live
      across the call, so the callee's body (calleereads) decides which
@@ -44,6 +45,9 @@
         </pentry>
         <pentry minsize="1" maxsize="1" calleereads="true">
           <register name="B"/>
+        </pentry>
+        <pentry minsize="1" maxsize="1" calleereads="true">
+          <register name="R0"/>
         </pentry>
       </input>
       <output>
