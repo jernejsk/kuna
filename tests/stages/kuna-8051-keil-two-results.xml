@@ -1,0 +1,104 @@
+<decompilertest>
+<binaryimage arch="8051:BE:16:default:keil">
+<!--
+    Keil's common-code helpers can leave two results: func1 sets R7 and ACC,
+    func2 leaves its comparison in the carry. The caller reads both values
+    of func1 and branches on func2's carry, so each call returns what the
+    caller reads instead of leaving the second value uninitialised. A result
+    the callee's prototype does not state is a variable named by its storage,
+    not folded into its use. The
+    helpers' own prototypes keep one result, and a carry a helper leaves
+    behind does not cost it the ACC result (func4). A flag write is no read
+    of a variadic count either: func5 forwards R4-R7 to func6 (passthrough).
+
+      0x0000 LCALL 0x0014
+      0x0003 MOV   R6,A
+      0x0004 MOV   A,R7
+      0x0005 ADD   A,R6
+      0x0006 MOV   0x30,A
+      0x0008 LCALL 0x0019
+      0x000b JNC   0x0010
+      0x000d MOV   0x31,#0x1
+      0x0010 RET
+      0x0014 MOV   R7,0x40      func1
+      0x0016 MOV   A,0x41
+      0x0018 RET
+      0x0019 MOV   A,0x42       func2
+      0x001b CLR   C
+      0x001c SUBB  A,#0x10
+      0x001e RET
+      0x0040 MOV   R7,#0x3      func3: DPH = func4(3, 5)
+      0x0042 MOV   B,#0x5
+      0x0045 MOV   A,#0x3
+      0x0047 LCALL 0x0060
+      0x004a MOV   DPH,A
+      0x004c RET
+      0x0060 MUL   AB           func4: DPL and ACC from A * B, carry set
+      0x0061 ADD   A,#0x3e
+      0x0063 MOV   DPL,A
+      0x0065 MOV   A,B
+      0x0067 ADDC  A,#0x36
+      0x0069 RET
+      0x0080 MOV   A,0x5f       func5: adjust a pointer, forward R4-R7
+      0x0082 ADD   A,#0xfc
+      0x0084 MOV   0x5f,A
+      0x0086 MOV   R0,A
+      0x0087 LJMP  0x0090
+      0x0090 MOV   A,R4         func6: store R4-R7 at @R0
+      0x0091 MOV   @R0,A
+      0x0092 INC   R0
+      0x0093 MOV   A,R5
+      0x0094 MOV   @R0,A
+      0x0095 INC   R0
+      0x0096 MOV   A,R6
+      0x0097 MOV   @R0,A
+      0x0098 INC   R0
+      0x0099 MOV   A,R7
+      0x009a MOV   @R0,A
+      0x009b RET
+-->
+<bytechunk space="CODE" offset="0x0">
+120014FEEF2EF5301200195003753101 22000000 AF40E54122 E542C3941022
+</bytechunk>
+<bytechunk space="CODE" offset="0x40">
+7F0375F0057403120060F58322
+</bytechunk>
+<bytechunk space="CODE" offset="0x60">
+A4243EF582E5F0343622
+</bytechunk>
+<bytechunk space="CODE" offset="0x80">
+E55F24FCF55FF8020090
+</bytechunk>
+<bytechunk space="CODE" offset="0x90">
+ECF608EDF608EEF608EFF622
+</bytechunk>
+<symbol space="CODE" offset="0x0" name="func0"/>
+<symbol space="CODE" offset="0x14" name="func1"/>
+<symbol space="CODE" offset="0x19" name="func2"/>
+<symbol space="CODE" offset="0x40" name="func3"/>
+<symbol space="CODE" offset="0x60" name="func4"/>
+<symbol space="CODE" offset="0x80" name="func5"/>
+<symbol space="CODE" offset="0x90" name="func6"/>
+</binaryimage>
+<script>
+  <com>lo fu func0</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>lo fu func1</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>lo fu func4</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>lo fu func5</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>quit</com>
+</script>
+<stringmatch name="Keil 8051 two results #1: the caller takes R7 and ACC from one call" min="1" max="1">^  uint2 v\d+; // acc:r7$</stringmatch>
+<stringmatch name="Keil 8051 two results #2: the carry result is a named variable" min="1" max="1">^  v\d+ = func2\(\);$</stringmatch>
+<stringmatch name="Keil 8051 two results #3: the helper itself returns one value" min="1" max="1">^char func1\(void\)</stringmatch>
+<stringmatch name="Keil 8051 two results #4: a helper that also sets the carry keeps its ACC result" min="1" max="1">^char func4\(</stringmatch>
+<stringmatch name="Keil 8051 two results #5: a function forwards its arguments to a tail call" min="1" max="1">func6\(a0,a1\); // tail-call</stringmatch>
+<stringmatch name="Keil 8051 two results #6: the variable says the call left PSW" min="1" max="1">^  char v\d+; // psw$</stringmatch>
+</decompilertest>

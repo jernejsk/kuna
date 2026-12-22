@@ -7443,6 +7443,8 @@ impl Architecture {
         }
         flags |= crate::p4_calls::kuna_stackparamalign::decode(pentry, &space, alignment, size)?;
         flags |= crate::p4_calls::kuna_calleereads::decode(pentry)?;
+        flags |= crate::p4_calls::kuna_inplaceret::decode(pentry)?;
+        flags |= crate::p4_calls::kuna_callsiteout::decode(pentry)?;
         let mut entry = crate::fspec::ParamEntry::seed(
             group, type_, space, addressbase, size, minsize, alignment, flags, normalstack,
             grouped, prev, self.manage(),

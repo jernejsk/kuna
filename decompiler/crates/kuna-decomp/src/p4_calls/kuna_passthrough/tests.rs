@@ -333,7 +333,7 @@ fn a_claimed_whole_register_result_finds_its_trial_behind_the_rest() {
     let mut active = ParamActive::new(false);
     active.register_trial(&at(RAX), 7);
     active.register_trial(&at(RAX + 7), 1);
-    assert_eq!(active.which_trial(&at(RAX + 7), 1), -1, "the upstream lookup stops at the first trial");
+    assert_eq!(active.which_trial(&at(RAX + 7), 1), 1, "a one-byte lookup reaches a later trial");
     let mut c = claim(&sp, RAX + 7, 1, &[], &[5]);
     c.whole = true;
     let find = |c: &PassThroughClaim, call: u64, off: u64, size: int4| {

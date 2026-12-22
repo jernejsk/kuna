@@ -459,10 +459,19 @@ fn which_trial_finds_overlap() {
     active.register_trial(&addr(&reg, 0x20), 4);
     // A direct overlap with the first trial is found immediately.
     assert_eq!(active.which_trial(&addr(&reg, 0x12), 1), 0);
-    // For sz > 1, the endpoint scan reaches the second trial.  (With sz <= 1
-    // the C++ loop returns after probing only the first trial.)
+    // For sz > 1, the endpoint scan reaches the second trial.
     assert_eq!(active.which_trial(&addr(&reg, 0x20), 4), 1);
     assert_eq!(active.which_trial(&addr(&reg, 0x40), 4), -1);
+}
+
+#[test]
+fn which_trial_finds_later_byte_trial() {
+    let reg = reg_space_le();
+    let mut active = ParamActive::new(true);
+    active.register_trial(&addr(&reg, 0x5), 1);
+    active.register_trial(&addr(&reg, 0x7), 1);
+    assert_eq!(active.which_trial(&addr(&reg, 0x7), 1), 1);
+    assert_eq!(active.which_trial(&addr(&reg, 0x6), 1), -1);
 }
 
 // =========================================================================

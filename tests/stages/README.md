@@ -2085,3 +2085,18 @@ DPTR takes no stale R7 or ACC argument.
 byte at a time: a call takes the whole pair when its callee reads the high byte,
 also past a call that leaves the pair alone, and a half the callee overwrites
 first is no parameter of the caller.
+
+`kuna-8051-keil-byte-result.xml` checks that a one-byte call result is found
+when the call has an earlier one-byte output trial: the caller reads R5 before
+the call, the callee writes R5 and returns in R7.
+`kuna-8051-keil-dptr-result.xml` checks the Keil model's `inplace` DPTR
+output: a pointer helper returns the DPTR it was given, updated, and its
+caller reads it, while a function that only leaves DPTR pointing somewhere
+returns nothing there.
+`kuna-8051-keil-two-results.xml` checks the Keil model's `callsite` outputs:
+a caller that reads R7 and ACC after a call takes both from the call, and one
+that branches on the carry after a call takes PSW from it into a variable
+commented `// psw`, while the helper's
+own prototype keeps its one R7 result. A helper that leaves ACC and the carry
+keeps its ACC result. A function whose flag updates read PSW still
+forwards R4-R7 to its tail call.

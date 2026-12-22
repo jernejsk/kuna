@@ -1,0 +1,34 @@
+<decompilertest>
+<binaryimage arch="8051:BE:16:default:keil">
+<!--
+    A one-byte call result is found among several one-byte output trials.
+    func0 reads R5 before the call, so the call gets an R5 output trial
+    before the R7 one; func1 writes both and returns in R7.
+
+      0x0000 MOV   A,R5
+      0x0001 MOV   P1,A
+      0x0003 LCALL 0x0018
+      0x0006 MOV   P1,R7
+      0x0008 RET
+      0x0018 MOV   R5,#0x1      func1: return 3 (R5 is scratch)
+      0x001a MOV   R7,#0x3
+      0x001c RET
+-->
+<bytechunk space="CODE" offset="0x0">
+EDF5901200188F9022
+</bytechunk>
+<bytechunk space="CODE" offset="0x18">
+7D017F0322
+</bytechunk>
+<symbol space="CODE" offset="0x0" name="func0"/>
+<symbol space="CODE" offset="0x18" name="func1"/>
+</binaryimage>
+<script>
+  <com>lo fu func0</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>quit</com>
+</script>
+<stringmatch name="Keil 8051 byte result #1: R7 result read after the call" min="1" max="1">P1 = func1\(\w*\);</stringmatch>
+<stringmatch name="Keil 8051 byte result #2: no stale R7" min="0" max="0">P1 = v\d+;</stringmatch>
+</decompilertest>

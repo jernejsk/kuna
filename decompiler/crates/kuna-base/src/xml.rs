@@ -2554,7 +2554,10 @@ mod tests {
         // and kuna-8051-keil-regs / the Keil compiler model on the 8051 language passes and returns in R7, R6:R7
         // and kuna-8051-keil-callee-reads / the Keil callee's body decides which registers a call passes
         // and kuna-8051-keil-byte-pairs / a Keil int argument set a byte at a time keeps its high byte
-        assert_eq!(count, 1187, "corpus file count drifted");
+        // and kuna-8051-keil-byte-result / a one-byte call result is found among several one-byte output trials
+        // and kuna-8051-keil-dptr-result / a Keil pointer helper returns the DPTR it was given, updated
+        // and kuna-8051-keil-two-results / a call returns the R7 and ACC, or the carry, its caller reads after it
+        assert_eq!(count, 1190, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors

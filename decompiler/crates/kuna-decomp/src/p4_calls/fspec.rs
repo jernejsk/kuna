@@ -179,6 +179,10 @@ pub mod param_entry_flags {
     pub const FLOAT_LEFT: uint4 = 0x2000;
     /// (kuna) The callee's body settles whether a trial here is an argument (`calleereads="true"`).
     pub const CALLEE_READS: uint4 = 0x4000;
+    /// (kuna) An output that holds a result only as its incoming value, updated (`inplace="true"`).
+    pub const INPLACE: uint4 = 0x8000;
+    /// (kuna) An output a call site reads, never a function's own result (`callsite="true"`).
+    pub const CALL_SITE: uint4 = 0x10000;
 }
 
 /// Characterization of how a memory range relates to a [`ParamEntry`] (C++
@@ -318,6 +322,14 @@ impl ParamEntry {
     /// (kuna) Does the callee's body settle a trial in this entry (`calleereads`)?
     pub fn is_callee_reads(&self) -> bool {
         (self.flags & param_entry_flags::CALLEE_READS) != 0
+    }
+    /// (kuna) Does a function's own result here have to be its incoming value, updated (`inplace`)?
+    pub fn is_inplace(&self) -> bool {
+        (self.flags & param_entry_flags::INPLACE) != 0
+    }
+    /// (kuna) Is this output only a call's result, never a function's own (`callsite`)?
+    pub fn is_call_site(&self) -> bool {
+        (self.flags & param_entry_flags::CALL_SITE) != 0
     }
     /// Get the address space containing this entry (C++ `getSpace`).
     pub fn get_space(&self) -> &Rc<AddrSpace> {
@@ -1379,6 +1391,9 @@ pub struct ParamActive {
     /// recovery, with the register-gap tolerance enabled?  Set by
     /// `ActionInputPrototype`; see [`crate::p4_calls::kuna_inputparamgap`].
     own_input_gap: bool,
+    /// (kuna) A call output trial only a RETURN reads: no `callsite` entry
+    /// for this call. See [`crate::p4_calls::kuna_callsiteout`].
+    callsite_blocked: bool,
     /// (kuna) `stackarggap`: may an UNREFERENCED argument register end this CALL
     /// SITE's argument list when the next slot is on the stack?  Set by
     /// `ActionActiveParam`; see [`crate::p4_calls::kuna_stackarggap`].
@@ -1428,6 +1443,7 @@ impl ParamActive {
             join_reverse: false,
             vararg_stack_split: false, // (kuna) varargstackargs
             own_input_gap: false,      // (kuna) inputparamgap
+            callsite_blocked: false,   // (kuna) callsiteout
             stack_arg_gap: false,      // (kuna) stackarggap
             callee_reads_registers: false, // (kuna) calleereginputs
             forwarded_stack: false,    // (kuna) passthrough
@@ -1500,8 +1516,10 @@ impl ParamActive {
             if addr.overlap(0, t.get_address(), t.get_size()) >= 0 {
                 return i as i32;
             }
+            // (kuna) C++ returns -1 here, so a 1-byte lookup only ever probes
+            // the first trial (fspec.cc:1987).
             if sz <= 1 {
-                return -1;
+                continue;
             }
             let endaddr = addr + ((sz - 1) as i64);
             if endaddr.overlap(0, t.get_address(), t.get_size()) >= 0 {
@@ -1563,6 +1581,11 @@ impl ParamActive {
     /// site's trials keep the upstream chain rule.
     pub fn set_own_input_gap(&mut self, val: bool) {
         self.own_input_gap = val;
+    }
+
+    /// (kuna) Keep `callsite` output entries out of this call's fill-in.
+    pub fn set_callsite_blocked(&mut self, val: bool) {
+        self.callsite_blocked = val;
     }
 
     /// (kuna) `stackarggap`: may an unreferenced argument register end this call
@@ -2852,6 +2875,9 @@ impl ParamListStandard {
         manager: &AddrSpaceManager,
     ) -> KunaResult<AssignActionResponse> {
         for cur_entry in self.entry.iter() {
+            if cur_entry.is_call_site() {
+                continue;
+            }
             let grp = cur_entry.get_group();
             if status[grp as usize] < 0 {
                 continue;
@@ -3755,6 +3781,9 @@ impl ParamListStandard {
         let mut bestclass = type_class::TYPECLASS_PTR;
 
         for (ci, curentry) in self.entry.iter().enumerate() {
+            if curentry.is_call_site() && (!active.is_recover_subcall() || active.callsite_blocked) {
+                continue;
+            }
             if first_only
                 && !curentry.is_first_in_class()
                 && curentry.is_exclusion()

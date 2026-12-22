@@ -570,6 +570,7 @@ fn stated_registers(data: &Funcdata, proto: &crate::fspec::FuncProto, entry: &Ad
 fn return_only(proto: &crate::fspec::FuncProto, addr: &Address, size: int4) -> bool {
     is_register(addr)
         && proto.characterize_as_output(addr, size) != crate::fspec::Containment::NoContainment
+        && crate::p4_calls::kuna_callsiteout::own_output(proto, addr, size)
         && !proto.possible_input_param(addr, size)
 }
 
@@ -2140,10 +2141,9 @@ pub fn tail_return_type(data: &Funcdata, op: OpId, size: int4) -> Option<std::rc
 /// rest and gives the call an output trial for each in address order. Upstream's
 /// `whichTrial` compares a one-byte range with the first trial only, so on a
 /// big-endian target, where the rest of the register stands before the result
-/// byte, the result matched no trial and the call lost its output. Only a
-/// claim whose producing calls were given the whole register
-/// ([`whole_register`]) is looked up here: other code relies on the upstream
-/// lookup as it is (`kuna_callretpair`).
+/// byte, the result matched no trial and the call lost its output. Kuna's
+/// `which_trial` now scans every trial, so this only covers the claims whose
+/// producing calls were given the whole register ([`whole_register`]).
 pub fn claimed_result_trial(data: &Funcdata, call: OpId, active: &crate::fspec::ParamActive, addr: &Address, size: int4) -> int4 {
     if !data
         .kuna_passthrough_claims()
