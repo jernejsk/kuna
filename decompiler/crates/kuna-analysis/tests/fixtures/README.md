@@ -3894,3 +3894,9 @@ pushes the seven arguments of `outer`@`0x401038`, calls `get`@`0x40102f` (one ar
 `add esp,4`) in between, then calls `outer`, which pushes its frame pointer, reuses EBP, pops it and
 leaves through `leave; ret 28`. Source and recipe in `calleeargs_savedframe_pe_i386.s` (clang 23 and
 lld-link 23). Used by `tests/cli/decompile-all-inner-call-args-past-saved-frame.json`.
+
+`jumptable_word_pe_i386.exe` (2,560 bytes, PE32/i386, SHA-256
+`ba60a627dc76682f5dc40e5fda159ed0e19130023173dbfef53c397f186d0d15`) is its sibling whose
+index is loaded: `kind`@`0x401010` reads a halfword of the record it is given and
+indexes the relocated four-row table with it, with no range check. Source and recipe in
+`jumptable_word_pe_i386.s`. Used by `tests/stages/kuna-pe-reloc-switch-word.xml`.

@@ -3005,7 +3005,8 @@ the case targets.
    two or more tables named, the recovery runs once more: when the basic
    model finds the range unbounded and every other fallback
    declines, `jumptable.rs (JumpBasicModel::kuna_try_extent_bound_table)`
-   takes the melded path's one LOAD, reads its address as a constant table
+   takes the melded path's LOAD nearest the branch (one further back reads the
+   index itself), reads its address as a constant table
    plus an index scaled by the entry width (`kuna_switchextent.rs
    (table_read)`), and re-bounds the range to `[0, N)` on that index with
    `N` the entries that fit before the next table, at least two and at most

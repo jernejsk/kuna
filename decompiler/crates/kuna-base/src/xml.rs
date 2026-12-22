@@ -2584,7 +2584,8 @@ mod tests {
         // and kuna-8051-keil-callee-reads / the Keil callee's body decides which registers a call passes
         // and kuna-8051-keil-byte-pairs / a Keil int argument set a byte at a time keeps its high byte
         // and kuna-switch-xor-index / a byte-map index loaded into a cleared register is a switch
-        assert_eq!(count, 1211, "corpus file count drifted");
+        // and kuna-pe-reloc-switch-word / an unchecked jump table indexed by a loaded value ends at its relocations
+        assert_eq!(count, 1212, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors
