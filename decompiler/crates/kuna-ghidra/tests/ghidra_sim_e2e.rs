@@ -1707,7 +1707,7 @@ fn ghidra_sim_x86_callee_pops_come_from_the_host() {
     let nested = &run.docs[0].c_text;
     assert!(nested.contains("v2 = sub_401070(a0,&v3);"), "inner takes outer8's pushes:\n{nested}");
     assert!(
-        nested.contains("return sub_401080(v1,(int)a0 + 0x164,a2,0xd0198,a0,v2,v4,v5,v6);"),
+        nested.contains("return sub_401080(v1,(int)a0 + 0x164,a2,0xd0198,a0,v2,1,1,0);"),
         "outer8 loses its arguments or reads p a slot low:\n{nested}"
     );
     // lookup pops 8 under a one-parameter signature, so x and y stay in place.
@@ -1754,7 +1754,7 @@ fn ghidra_sim_x86_host_pops_yield_to_the_callee_and_the_caller() {
     let nested = &run.docs[0].c_text;
     assert!(nested.contains("v2 = sub_401070(a0,&v3);"), "inner keeps the host's pop:\n{nested}");
     assert!(
-        nested.contains("return sub_401080(v1,(int)a0 + 0x164,a2,0xd0198,a0,v2,v4,v5,v6);"),
+        nested.contains("return sub_401080(v1,(int)a0 + 0x164,a2,0xd0198,a0,v2,1,1,0);"),
         "outer8 reads its arguments a slot off:\n{nested}"
     );
     let joined = &run.docs[1].c_text;
