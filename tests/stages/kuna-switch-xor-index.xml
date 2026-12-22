@@ -1,0 +1,44 @@
+<decompilertest>
+<binaryimage arch="x86:LE:32:default:windows">
+<!--
+    Older MSVC loads the byte map of a sparse switch into a cleared register
+    (xor ecx,ecx; mov cl,[map+eax]) where newer ones use movzx. The cleared
+    bytes were a second unknown beside the byte, so no switch was recovered.
+
+      0x401020 mov eax,DWORD PTR [esp+0x4]
+      0x401024 add eax,0xfffffff6
+      0x401027 cmp eax,0x28
+      0x40102a ja 0x401053
+      0x40102c xor ecx,ecx
+      0x40102e mov cl,BYTE PTR [eax+0x401068]
+      0x401034 jmp DWORD PTR [ecx*4+0x401058]
+      0x40103b mov eax,0x5
+      0x401040 ret 0x4
+      0x401043 mov eax,0x7
+      0x401048 ret 0x4
+      0x40104b mov eax,0x9
+      0x401050 ret 0x4
+      0x401053 xor eax,eax
+      0x401055 ret 0x4
+      0x401058 .long 0x40103b,0x401043,0x40104b,0x401053
+      0x401068 the byte map, 41 rows
+-->
+<bytechunk space="ram" offset="0x401020" readonly="true">
+8b44240483c0f683f828772731c98a8868104000ff248d58104000b805000000
+c20400b807000000c20400b809000000c2040031c0c204003b10400043104000
+4b10400053104000000303010303030303030203030303030303030301030303
+0303030303030303030303030303030300
+</bytechunk>
+<symbol space="ram" offset="0x401020" name="pick"/>
+</binaryimage>
+<script>
+  <com>lo fu pick</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>quit</com>
+</script>
+<stringmatch name="Switch index in a cleared register #1: the switch is on the argument" min="1" max="1">switch\(a0\) \{</stringmatch>
+<stringmatch name="Switch index in a cleared register #2: the map gives its case values" min="1" max="1">case 0x14:
+^ *return 9;</stringmatch>
+<stringmatch name="Switch index in a cleared register #3: no jump through the table is left" min="0" max="0">\* 4</stringmatch>
+</decompilertest>

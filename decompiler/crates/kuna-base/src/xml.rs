@@ -2583,7 +2583,8 @@ mod tests {
         // and kuna-8051-keil-regs / the Keil compiler model on the 8051 language passes and returns in R7, R6:R7
         // and kuna-8051-keil-callee-reads / the Keil callee's body decides which registers a call passes
         // and kuna-8051-keil-byte-pairs / a Keil int argument set a byte at a time keeps its high byte
-        assert_eq!(count, 1210, "corpus file count drifted");
+        // and kuna-switch-xor-index / a byte-map index loaded into a cleared register is a switch
+        assert_eq!(count, 1211, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors
