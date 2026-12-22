@@ -2074,7 +2074,9 @@ kuna decompile-all two.map --memory-map --addr 0x0
   executable regions, and the prologue-pattern starts an object file's code
   sections get (`funcstart_patterns`); a prologue start that the code of the
   function before it branches to or runs into is that function's code, not a
-  start (`cbnz r0,1f; bx lr; 1: push {..,lr}`). String literals in byte-backed regions
+  start (`cbnz r0,1f; bx lr; 1: push {..,lr}`). In Thumb code it then adds, from the
+  bytes still undecoded, the functions that open with `push {..,lr}` and those an odd
+  code-pointer word there names (`ptrentry`). String literals in byte-backed regions
   get the `char[N]` data an object file's sections get (`strings`), so a
   pointer to one prints as the literal. Both options turn them off.
 - `entry` seeds discovery and may name the function. On 32-bit ARM, `isa arm`

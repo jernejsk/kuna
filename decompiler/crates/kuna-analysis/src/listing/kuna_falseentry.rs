@@ -363,14 +363,19 @@ pub(crate) fn scan(
     interior_entries(candidates, &pointed, attested, step)
 }
 
-/// [`scan`] over a headerless image's partition, which keeps no disassembly
-/// text and no references: only the instructions it decoded are read, no
-/// switch case or code pointer is known, and `vouched` names the attested
-/// candidates.
+/// [`scan`] over a headerless image's partition: only the instructions it
+/// decoded are read, no code pointer is known, the switch cases are those of a
+/// partition that keeps references, and `vouched` names the attested candidates.
 pub fn scan_partition(listing: &Listing, wide: bool, candidates: &BTreeSet<u64>, vouched: impl Fn(u64) -> bool) -> Verdict {
     let returns = super::kuna_poolextents::returning_entries_with(listing, true);
     let step = |at: u64| -> Option<Step> {
         let insn = listing.instruction_at(at)?;
+        let mut cases = Vec::new();
+        if listing.has_refs() && insn.flow.is_computed && insn.flow.is_jump && !insn.flow.is_call {
+            cases.extend(listing.refs_from(at).iter()
+                .filter(|r| r.kind == RefKind::Code && Some(r.to) != insn.fall_through && !insn.flows.contains(&r.to))
+                .map(|r| r.to));
+        }
         Some(Step {
             len: insn.len,
             kind: insn.flow.kind,
@@ -380,7 +385,7 @@ pub fn scan_partition(listing: &Listing, wide: bool, candidates: &BTreeSet<u64>,
             call_count: insn.call_count as usize,
             continues: super::kuna_poolextents::falls_through_with(insn, &returns, true),
             filler: !insn.mnemonic.is_empty() && filler(insn.mnemonic.as_str(), &insn.operands, wide),
-            cases: Vec::new(),
+            cases,
         })
     };
     interior_entries(candidates, &BTreeSet::new(), vouched, step)

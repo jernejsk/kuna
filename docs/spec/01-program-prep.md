@@ -10636,7 +10636,14 @@ drops), when its result stands. The rounds share the ARM32 call-target sweep
 (`decompiler/crates/kuna-analysis/src/listing/kuna_rawdiscover.rs (SweepMemo)`),
 which reads only the input context and the executable ranges. Measured on a mixed A32/Thumb firmware
 map, a probe that left its committed context behind cost the next walk about a
-hundred real starts. Ghidra creates no functions from data
+hundred real starts. Once a round of a memory map finds no such target, its Thumb code gets two of an
+object image's scans (`decompiler/crates/kuna-analysis/src/analyzers/aif/kuna_mapgaps.rs`):
+the `push {..,lr}` frame scan (`funcstart_patterns`), then, when that adds nothing,
+the odd words in the undecoded bytes of the code regions (`ptrentry`), under the
+containment model. Both read a partition that follows `tbb`/`tbh` cases, so a case
+body is no gap. The frame starts are as speculative as the prologue-pattern ones. The
+gap walk (`aif`) does not run on a map: on armcc code nearly all it added was
+literal pools. Ghidra creates no functions from data
 pointers (`OperandReferenceAnalyzer` and `AddressTableAnalyzer` leave it to
 the disassembly); kuna goes further here on the strength of the containment
 model's measurements.
@@ -10892,7 +10899,8 @@ ARM decbench binaries against their unstripped twins (34,019 symbol starts), ent
 at no symbol fall from 1,616 to 708, no symbol start is dropped and the ten entries
 added are symbol starts. A memory map runs the same test on its raw partition
 (`scan_partition`) with the prologue-pattern starts as the only unattested
-candidates; it knows no switch case, no code pointer and no disassembly text, and
+candidates; it knows no code pointer and no disassembly text, and switch cases only
+where the Thumb gap scans below built their partition, and
 discovery runs again without the interior starts, in the rounds the data-pointer
 entries already take. On the fixture `cortexm_falseentry_le32` the push after a
 predicated return, the push after a `cbz` past the return and the push inside a

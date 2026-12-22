@@ -677,7 +677,7 @@ impl Listing {
         seeds: &[u64],
         detail: ListingDetail,
     ) -> Listing {
-        Self::build_raw_resuming(arch, translate, code_space, exec_ranges, seeds, detail, None, None)
+        Self::build_raw_resuming(arch, translate, code_space, exec_ranges, seeds, detail, None, None, None)
     }
 
     /// [`Listing::build_raw`]'s partition, sharing decodes through `memo`.
@@ -690,7 +690,27 @@ impl Listing {
         memo: &kuna_decodememo::DecodeMemo,
     ) -> Listing {
         let detail = ListingDetail::PARTITION_ONLY;
-        Self::build_raw_resuming(arch, translate, code_space, exec_ranges, seeds, detail, None, Some(memo))
+        Self::build_raw_resuming(arch, translate, code_space, exec_ranges, seeds, detail, None, Some(memo), None)
+    }
+
+    /// [`Listing::build_raw`] with references, reading the Thumb switch tables of
+    /// `view` as the object walk does.
+    pub(crate) fn build_raw_with_tables(
+        arch: &Architecture,
+        view: &dyn crate::kuna_imageview::ImageView,
+        translate: &dyn Translate,
+        code_space: &Rc<AddrSpace>,
+        exec_ranges: &[(u64, u64)],
+        seeds: &[u64],
+        memo: &kuna_decodememo::DecodeMemo,
+    ) -> Listing {
+        let tables = kuna_thumbswitch::HalfwordTables::new_in(
+            view, arch.manage().get_default_data_space().cloned(), arch.max_jumptable_size as usize, code_space.get_addr_size(),
+        );
+        let detail = ListingDetail { assembly: false, refs: true };
+        Self::build_raw_resuming(
+            arch, translate, code_space, exec_ranges, seeds, detail, None, Some(memo), tables.as_ref(),
+        )
     }
 
     /// Continue a raw partition for private evidence. Previously decoded
@@ -705,6 +725,7 @@ impl Listing {
         detail: ListingDetail,
         resumed: Option<walk::WalkState>,
         memo: Option<&kuna_decodememo::DecodeMemo>,
+        tables: Option<&kuna_thumbswitch::HalfwordTables<'_>>,
     ) -> Listing {
         let coverage = ExecutableCoverage::from_ranges(exec_ranges.to_vec());
         let seed_funcs: BTreeMap<u64, DiscoveredFunction> = seeds
@@ -740,7 +761,7 @@ impl Listing {
             &WalkPlan::serial(),
             None,
             resumed,
-            None,
+            tables,
             None,
             None,
             None,

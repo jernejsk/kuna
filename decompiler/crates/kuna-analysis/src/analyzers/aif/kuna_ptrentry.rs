@@ -351,7 +351,7 @@ pub fn pointer_entry_seeds(
 
 /// Ghidra's `AddressTableAnalyzer` default minimum pointer value: a smaller
 /// word is a count or an offset far more often than a code address.
-const MIN_SCANNED_POINTER: u64 = 0x1024;
+pub(super) const MIN_SCANNED_POINTER: u64 = 0x1024;
 
 /// The instruction alignment a function entry has on `arch`.
 fn entry_alignment(arch: object::Architecture) -> u64 {
