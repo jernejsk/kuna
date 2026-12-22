@@ -3539,7 +3539,7 @@ impl ConsoleProgram {
         self.memory_map.is_none()
             && self.container == ProgramContainer::Raw
             && self.analysis_code_space.as_ref().is_some_and(|space| space.get_addr_size() == 8)
-            && self.sections().iter().all(|&(vma, _, _)| vma >= 0x1_0000)
+            && self.sections().iter().all(|&(vma, _, _)| vma >= kuna_analysis::aif::kuna_ptrentry::MIN_WIDE_POINTER)
     }
 
     /// (kuna `ptrentry`) The function starts a word in a region without execute

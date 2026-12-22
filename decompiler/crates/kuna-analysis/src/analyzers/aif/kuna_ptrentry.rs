@@ -357,6 +357,9 @@ pub fn pointer_entry_seeds(
 /// word is a count or an offset far more often than a code address.
 pub(super) const MIN_SCANNED_POINTER: u64 = 0x1024;
 
+/// From here on a 64-bit word that holds a code address is no count or size.
+pub const MIN_WIDE_POINTER: u64 = 0x1_0000;
+
 /// The instruction alignment a function entry has on `arch`.
 fn entry_alignment(arch: object::Architecture) -> u64 {
     use object::Architecture as A;
@@ -1163,7 +1166,10 @@ pub fn region_pointer_sites(
 /// (kuna `ptrentry`) The function entries only a word in a data region of a
 /// raw image or memory map reaches ([`region_pointer_sites`]), with the mode
 /// each states on ARM32. Each target passes [`probe_target`], decoded in the
-/// context the caller set up (on ARM32, the mode its word states).
+/// context the caller set up (on ARM32, the mode its word states). A 64-bit
+/// word that holds a code address of at least [`MIN_WIDE_POINTER`] is a pointer
+/// as surely as one a relocation names, so its target may end in a branch to
+/// code not walked yet (`mov w3, #1; b do_ls`).
 pub fn region_entry_seeds(
     listing: &Listing,
     translate: &dyn Translate,
@@ -1171,11 +1177,13 @@ pub fn region_entry_seeds(
     exec_ranges: &[(u64, u64)],
     sites: &BTreeMap<u64, (Vec<u64>, Option<u32>)>,
 ) -> Vec<(u64, Option<u32>)> {
+    let wide = code_space.get_addr_size() == 8;
     let mut decoder = GapDecoder::new(translate, code_space, exec_ranges);
     let mut accepted = Vec::new();
     let mut claimed: BTreeSet<u64> = BTreeSet::new();
     for (&target, (slots, mode)) in sites {
-        if let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, slots, false, false) {
+        let escape_ok = wide && target >= MIN_WIDE_POINTER;
+        if let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, slots, escape_ok, false) {
             accepted.push((target, *mode));
             claimed.extend(body);
         }

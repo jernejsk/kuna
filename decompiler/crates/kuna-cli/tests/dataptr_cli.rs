@@ -112,6 +112,22 @@ fn raw_functions(bytes: &[u8], base: &str) -> Vec<u64> {
     doc["functions"].as_array().unwrap().iter().map(|f| f["address"].as_u64().unwrap()).collect()
 }
 
+/// The stub at 0x10, named only by the word at 0x30, ends in a branch to code
+/// nothing else reaches (0x28), past the walked 0x20: both are functions.
+#[test]
+fn a_raw_aarch64_pointer_names_a_stub_that_tail_calls_unwalked_code() {
+    let mut bytes: Vec<u8> = [
+        0xa9bf7bfdu32, 0x94000007, 0xa8c17bfd, 0xd65f03c0, // stp; bl 0x20; ldp; ret
+        0x52800023, 0x14000005, // mov w3, #1; b 0x28
+        0xd65f03c0, 0xd65f03c0, // ret; ret
+        0x52800060, 0xd65f03c0, // mov w0, #3; ret
+        0x0b030000, 0xd65f03c0, // add w0, w0, w3; ret
+    ].iter().flat_map(|word| word.to_le_bytes()).collect();
+    bytes.extend(u64::to_le_bytes(0x40_0010));
+    let found = raw_functions(&bytes, "0x400000");
+    assert!(found.contains(&0x40_0010) && found.contains(&0x40_0028), "{found:x?}");
+}
+
 /// A raw image is one region, so its pointer tables lie among its code. Two
 /// callbacks (0x10, 0x18) are named only by the table at 0x28, which also holds
 /// an address inside the entry (0x8), a misaligned one, a count and the address
