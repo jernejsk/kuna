@@ -13,13 +13,25 @@ pub(super) fn seeds(
     if file.architecture() != object::Architecture::Arm {
         return Vec::new();
     }
+    let sections = crate::entry::executable_sections(file);
+    seeds_in(sections.iter().map(|(vma, _, data)| (*vma, &data[..])), listing, translate, code_space, exec_ranges)
+}
+
+/// [`seeds`] over the bytes of `regions`, each at its address.
+pub(super) fn seeds_in<'d>(
+    regions: impl IntoIterator<Item = (u64, &'d [u8])>,
+    listing: &Listing,
+    translate: &dyn Translate,
+    code_space: Rc<AddrSpace>,
+    exec_ranges: &[(u64, u64)],
+) -> Vec<u64> {
     let mut decoder = GapDecoder::new(translate, code_space, exec_ranges);
     let mut accepted = BTreeSet::new();
     let mut claimed = BTreeSet::new();
-    for (sec_addr, _, data) in crate::entry::executable_sections(file) {
+    for (sec_addr, data) in regions {
         let mut off = (sec_addr as usize) & 1;
         while off + 1 < data.len() {
-            if is_thumb_lr_prologue(&data, off) {
+            if is_thumb_lr_prologue(data, off) {
                 let vma = sec_addr + off as u64;
                 if listing.is_undefined(vma) && !claimed.contains(&vma) {
                     let gap_hi = listing.next_instruction_start_after(vma).unwrap_or(u64::MAX);

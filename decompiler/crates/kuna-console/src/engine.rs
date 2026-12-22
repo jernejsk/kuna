@@ -65,6 +65,7 @@ use kuna_num::pcoderaw::VarnodeData;
 
 use kuna_sleigh::kuna_mappedimage::{MappedBytes, MappedLoadImage};
 use kuna_sleigh::loadimage::{section_flags, LoadImage, LoadImageFunc, LoadImageSection};
+use kuna_analysis::aif::kuna_mapgaps::MapGaps;
 use kuna_analysis::kuna_imageview::{object_architecture, MappedView};
 use kuna_analysis::loadimage_object::{is_arm32_language, ObjectLoadImage, PE_MACHINES};
 use kuna_analysis::loadimage_mz::{is_mz_dos_image, MzImage, MZ_LANGUAGE};
@@ -3424,19 +3425,19 @@ impl ConsoleProgram {
             .unwrap_or_default()
     }
 
-    /// (kuna `falseentry`) The prologue-pattern starts of `found` that the code
+    /// (kuna `falseentry`) The prologue-pattern starts of `entries` that the code
     /// of the entry before them runs into or branches to locally: the middle of
     /// a shrink-wrapped function (`cbnz r0,1f; bx lr; 1: push {..,lr}`). Every
     /// start another source names (an entry, a declaration, a pointer, a call)
     /// is attested.
     fn interior_pattern_starts(
         &self,
-        found: &RawDiscovery,
+        listing: &Listing,
+        entries: &[u64],
         patterns: &[u64],
         declared: &[u64],
         pointed: &[(u64, Option<u32>)],
     ) -> Vec<u64> {
-        let Some(listing) = found.listing.as_ref() else { return Vec::new() };
         let mut speculative: BTreeSet<u64> = patterns.iter().copied().collect();
         for addr in &self.pending_synthetic_entries {
             speculative.remove(&addr.get_offset());
@@ -3447,12 +3448,62 @@ impl ConsoleProgram {
         if speculative.is_empty() {
             return Vec::new();
         }
-        let candidates: BTreeSet<u64> = found.entries.iter().copied().collect();
+        let candidates: BTreeSet<u64> = entries.iter().copied().collect();
         let wide = self.analysis_code_space.as_ref().is_some_and(|s| s.get_addr_size() > 4);
         kuna_analysis::listing::kuna_falseentry::scan_partition(listing, wide, &candidates, |e| !speculative.contains(&e))
             .interior
             .into_keys()
             .collect()
+    }
+
+    /// The partition the Thumb gap scans of a memory map read, unless both are off.
+    fn map_gaps<'a>(
+        &'a self,
+        view: &dyn kuna_analysis::kuna_imageview::ImageView,
+        code_space: &'a Rc<AddrSpace>,
+        found: &RawDiscovery,
+        memo: &kuna_analysis::listing::kuna_rawdiscover::SweepMemo,
+    ) -> Option<MapGaps<'a>> {
+        let arch = self.arch();
+        if self.memory_map.is_none() || !arch.analysis_listing || !is_arm32_language(&arch.archid)
+            || !(arch.analysis_funcstart_patterns || arch.analysis_ptrentry)
+        {
+            return None;
+        }
+        let exec = found.listing.as_ref()?.exec_ranges();
+        let _modes = self.raw_mode_scope(&found.mode_paints);
+        Some(MapGaps::new(arch, view, code_space, exec, &found.entries, memo))
+    }
+
+    /// The starts the gap scans find in what `gaps` leaves undecoded, outside
+    /// the refuted `dropped`: the frame pushes, or once there are none the
+    /// targets of pointer words (second).
+    fn map_gap_starts(
+        &self,
+        code_space: &Rc<AddrSpace>,
+        found: &RawDiscovery,
+        gaps: &MapGaps<'_>,
+        dropped: &BTreeSet<u64>,
+    ) -> (Vec<u64>, Vec<u64>) {
+        let arch = self.arch();
+        let _modes = self.raw_mode_scope(&found.mode_paints);
+        let thumb = |vma: u64| {
+            arch.with_context_db(|db| db.get_variable_value(b"TMode", &Address::new(Rc::clone(code_space), vma)).ok())
+                == Some(1)
+        };
+        let fresh = |mut starts: Vec<u64>| {
+            starts.retain(|vma| !dropped.contains(vma) && found.entries.binary_search(vma).is_err());
+            starts
+        };
+        let regions: Vec<(u64, Vec<u8>)> = gaps.listing().exec_ranges().iter()
+            .filter_map(|&(lo, hi)| Some((lo, self.read_bytes(lo, usize::try_from(hi - lo).ok()?)?)))
+            .collect();
+        let frames =
+            if arch.analysis_funcstart_patterns { fresh(gaps.frame_starts(&regions, thumb)) } else { Vec::new() };
+        if !frames.is_empty() || !arch.analysis_ptrentry {
+            return (frames, Vec::new());
+        }
+        (frames, fresh(gaps.pointer_starts(&regions, thumb)))
     }
 
     /// The loaded regions without execute permission, as `(vma, size)`.
@@ -3610,24 +3661,45 @@ impl ConsoleProgram {
         let rounds = self.data_pointer_regions();
         let mut patterns = self.map_pattern_starts();
         let memo = kuna_analysis::listing::kuna_rawdiscover::SweepMemo::default();
-        let memo = (rounds || !patterns.is_empty()).then_some(&memo);
+        let several = rounds || !patterns.is_empty() || self.memory_map.is_some();
+        let memo = several.then_some(&memo);
+        // Measuring an assertion root consumes the partition the rounds read, so
+        // only the last discovery measures them.
+        let roots = if several { BTreeSet::new() } else { assertion_roots.clone() };
         let mut found = {
             let _scope = if rounds { self.arch().translate().context_scope() } else { None };
-            self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed, &patterns, memo)
+            self.raw_discovery(&code_space, fid_db.is_some(), roots.clone(), declared, declared_thumb, &pointed, &patterns, memo)
         };
+        // The gap scans' starts join the pattern starts once a round adds none.
+        let mut dropped: BTreeSet<u64> = BTreeSet::new();
         if rounds || found.context_clean {
-            for _ in 0..kuna_analysis::listing::kuna_closure::MAX_ROUNDS {
+            for _ in 0..2 * kuna_analysis::listing::kuna_closure::MAX_ROUNDS {
                 let fresh = if rounds { self.data_pointer_entries(&code_space, &found) } else { Vec::new() };
-                let interior = self.interior_pattern_starts(&found, &patterns, declared, &pointed);
-                if fresh.is_empty() && interior.is_empty() {
-                    break;
+                let mut interior = Vec::new();
+                if fresh.is_empty() {
+                    let view = self.image_view();
+                    let gaps = view.as_ref().zip(memo).and_then(|(view, memo)| self.map_gaps(view, &code_space, &found, memo));
+                    let (frames, targets) = gaps.as_ref()
+                        .map_or_else(Default::default, |gaps| self.map_gap_starts(&code_space, &found, gaps, &dropped));
+                    if frames.is_empty() && targets.is_empty() {
+                        interior = gaps.as_ref().map(MapGaps::listing).or(found.listing.as_ref())
+                            .map_or_else(Vec::new, |listing| {
+                                self.interior_pattern_starts(listing, &found.entries, &patterns, declared, &pointed)
+                            });
+                        if interior.is_empty() {
+                            break;
+                        }
+                    }
+                    patterns.extend(frames);
+                    pointed.extend(targets.into_iter().map(|vma| (vma, None)));
                 }
                 pointed.extend(fresh);
                 patterns.retain(|vma| !interior.contains(vma));
+                dropped.extend(interior);
                 let _scope = if rounds { self.arch().translate().context_scope() } else { None };
-                found = self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed, &patterns, memo);
+                found = self.raw_discovery(&code_space, fid_db.is_some(), roots.clone(), declared, declared_thumb, &pointed, &patterns, memo);
             }
-            if rounds && !found.context_clean {
+            if rounds && !found.context_clean || several && !assertion_roots.is_empty() {
                 found = self.raw_discovery(&code_space, fid_db.is_some(), assertion_roots.clone(), declared, declared_thumb, &pointed, &patterns, memo);
             }
         }

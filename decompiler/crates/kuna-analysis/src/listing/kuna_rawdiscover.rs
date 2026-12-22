@@ -98,7 +98,7 @@ impl SweepMemo {
     }
 
     /// The decodes kept over `ranges`.
-    pub(super) fn decodes(&self, ranges: &[(u64, u64)]) -> Rc<DecodeMemo> {
+    pub(crate) fn decodes(&self, ranges: &[(u64, u64)]) -> Rc<DecodeMemo> {
         let mut decodes = self.decodes.borrow_mut();
         if let Some((_, memo)) = decodes.as_ref().filter(|(kept, _)| kept == ranges) {
             return Rc::clone(memo);
@@ -270,7 +270,7 @@ pub(super) fn measure_declared_roots(
     };
     let evidence = Listing::build_raw_resuming(
         arch, translate, code_space, exec_ranges, &declared,
-        ListingDetail::PARTITION_ONLY, Some(resumed), None,
+        ListingDetail::PARTITION_ONLY, Some(resumed), None, None,
     );
     let mut bounds = entries.to_vec();
     bounds.extend(&declared);
