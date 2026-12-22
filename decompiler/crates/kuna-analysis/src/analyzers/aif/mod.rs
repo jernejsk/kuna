@@ -114,6 +114,7 @@ pub mod kuna_aifcorroborate;
 pub mod kuna_aifnoppad;
 mod kuna_aifpoolslide;
 pub mod kuna_aifstrict;
+pub(crate) mod kuna_aifstring;
 pub mod kuna_poolentry;
 pub(crate) mod kuna_entrychecks;
 pub(crate) mod kuna_frameretain;

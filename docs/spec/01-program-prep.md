@@ -10618,6 +10618,15 @@ Resumption through these branches stays available to the regular
 recursive walk; it does not justify claiming the next gap in a speculative
 body. A branch that can bypass the call continues to validate in AIF.
 
+(kuna) No gap entry starts inside a string
+(`decompiler/crates/kuna-analysis/src/analyzers/aif/kuna_aifstring.rs`, always on with
+`aif`). Firmware linkers place read-only strings between the functions of `.text`,
+and text decodes as Thumb, so a tail of a string can match a common prologue and
+validate. An accepted entry is dropped when it lies in a run of at least five
+printable bytes that starts after a NUL, or at the start of the executable range,
+and ends at one. On 32-bit ARM a run that ends with `bx lr` (`pG`) is kept as code.
+The dropped candidate still claims its body, so the inventory only loses entries.
+
 (kuna, GH-299) No gap entry starts on a literal-pool word: `aifpoolslide`
 (default-on; `decompiler/crates/kuna-analysis/src/analyzers/aif/kuna_aifpoolslide.rs`).
 ARM code keeps its constants in pools right after the code that loads them, so a

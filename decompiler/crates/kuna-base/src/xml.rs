@@ -2073,6 +2073,7 @@ mod tests {
         // table (GH-299)
         // and kuna-aifpoolslide / no AIF entry starts on a literal-pool word
         // (GH-299)
+        // and kuna-aifstring / no AIF entry starts inside a string
         // and kuna-pushpadread / a register a callee only pushes above a call's
         // stack arguments is no argument it reads
         // and kuna-declorder / locals print in natural number order
@@ -2551,7 +2552,7 @@ mod tests {
         // and kuna-sdkrecord / a Windows record keeps its slot through the merge's copies and a call taking it twice
         // and kuna-fileptr / a PE's msvcrt.dll stream slots are FILE * with that runtime's members (option libctypes)
         // and kuna-guimain / WinMain and DllMain named from the arguments an old MSVC startup passes them
-        assert_eq!(count, 1184, "corpus file count drifted");
+        assert_eq!(count, 1185, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors

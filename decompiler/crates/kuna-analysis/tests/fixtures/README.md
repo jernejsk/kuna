@@ -2709,6 +2709,15 @@ get, and keeps `h3`, whose address `adr` takes, at `0x8214`. Regenerate from thi
 with `python3 poolslide_le32.py` (no cross toolchain). Used by
 `tests/stages/kuna-aifpoolslide.xml`.
 
+`aifstring_le32` (684 bytes, ELF32/ARM, stripped, SHA-256
+`e357af1fd44a22f46aecfe1fb4bfc930c0b4aed7dfa3d1d1de8ae53348656d19`) has a string between its
+Thumb functions. `_start`@`0x8110` calls 22 leaves (`movs r3,#n; adds r0,r0,r3; bx lr`) and
+`namer`@`0x81f4`, which loads the address of `"mode  B A0(G) on"`@`0x81fc`. From `0x8202` the
+string reads as `movs r0,#0x42; adds r0,#0x41; bx r5`, the leaves' prologue and a return. Two
+functions nothing calls follow: `0x8210`, whose bytes are the printable `B A0pG` between zeros,
+and `0x8218`. The gap walk lists those two and not `0x8202`. Regenerate from this directory with
+`python3 aifstring_le32.py` (no cross toolchain). Used by `tests/stages/kuna-aifstring.xml`.
+
 ### Return values a caller reads
 
 `callerreads_x86_64_gcc_O2` (16,280 bytes, PIE x86-64, not stripped) is built from
