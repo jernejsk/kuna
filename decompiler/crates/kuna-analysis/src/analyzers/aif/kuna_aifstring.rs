@@ -11,6 +11,10 @@
 //! (`movs r0,#0x42; adds r0,#0x41; bx lr` is `B A0pG`), so on ARM32 a run that
 //! ends with `bx lr` stays code. Only the entry goes: the gap walk has claimed
 //! its body, so no other candidate takes its place.
+//!
+//! A string at an odd address is a Thumb code pointer to the byte before it,
+//! the NUL of the string before. An ARM32 entry on such a NUL is dropped too,
+//! and so are those a memory map's words name ([`super::kuna_mapgaps`]).
 
 use std::rc::Rc;
 
@@ -38,7 +42,8 @@ pub(crate) fn drop_string_entries(
     };
     entries.retain(|&entry| {
         let Some(&range) = exec_ranges.iter().find(|&&(lo, hi)| lo <= entry && entry < hi) else { return true };
-        !in_string(read, range, entry, arm32)
+        !(in_string(read, range, entry, arm32)
+            || arm32 && read(entry) == Some(0) && in_string(read, range, entry + 1, true))
     });
 }
 

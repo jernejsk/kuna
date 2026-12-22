@@ -86,9 +86,12 @@ impl<'a> MapGaps<'a> {
                 }
             }
         }
-        super::kuna_ptrentry::region_entry_seeds(&self.listing, translate, Rc::clone(self.code_space), exec, &sites)
-            .into_iter()
-            .map(|(target, _)| target)
-            .collect()
+        let mut starts: Vec<u64> =
+            super::kuna_ptrentry::region_entry_seeds(&self.listing, translate, Rc::clone(self.code_space), exec, &sites)
+                .into_iter()
+                .map(|(target, _)| target)
+                .collect();
+        super::kuna_aifstring::drop_string_entries(&mut starts, self.arch, self.code_space, exec);
+        starts
     }
 }
