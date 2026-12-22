@@ -3,12 +3,17 @@
 //! through the same DPTR, so `*p` alone does not say which. A LOAD or STORE
 //! prints `*(xdata char *)p`, and a global in code or external memory is
 //! named `code_<addr>` or `xdata_<addr>`; internal RAM stays `dat_<addr>`.
+//! A project header declares those globals too ([`global_objects`]).
 
-use kuna_base::space::AddrSpace;
+use std::collections::BTreeSet;
+
+use kuna_base::address::Address;
+use kuna_base::space::{spacetype, AddrSpace};
 use kuna_num::opcodes::OpCode;
 
 use crate::architecture::Architecture;
 use crate::context::OpId;
+use crate::decompile_drive::GlobalInfo;
 use crate::funcdata::Funcdata;
 
 /// On for the 8051 family only.
@@ -52,4 +57,50 @@ pub fn prefix(space: &AddrSpace) -> Option<&'static str> {
         "EXTMEM" => Some("xdata"),
         _ => None,
     }
+}
+
+/// The unnamed globals that `code`, the C just printed for `fd`, names and
+/// `known` lacks: [`crate::kuna_globalref`] covers the default data space only,
+/// and that one only where the image reports data sections.
+/// `GlobalInfo::address` only orders and separates globals, so it holds the
+/// space above the offset: one offset is a different object in each space.
+pub fn global_objects(fd: &Funcdata, arch: &Architecture, code: &str, known: &[GlobalInfo]) -> Vec<GlobalInfo> {
+    let mut out: Vec<GlobalInfo> = Vec::new();
+    if !enabled(arch) {
+        return out;
+    }
+    let printed: BTreeSet<&str> =
+        code.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter(|word| word.contains('_')).collect();
+    let rt = crate::printc::RealTypeCtx::from_arch(arch, arch.print().out_lang());
+    for vn in fd.vbank().iter_loc() {
+        let Some(v) = fd.vbank().get(vn).filter(|v| !v.is_annotation()) else { continue };
+        let Some(space) = v.get_addr().get_space().filter(|s| s.get_type() == spacetype::IPTR_PROCESSOR) else { continue };
+        if space.get_name() == "register" {
+            continue;
+        }
+        let name = crate::printc::space_global_name(arch, space, v.get_offset());
+        if !printed.contains(name.as_str())
+            || known.iter().any(|g| g.name == name)
+            || fd.get_arch().query_container_global(v.get_addr(), v.get_size(), &Address::new_invalid()).is_some()
+        {
+            continue;
+        }
+        let ty = v.get_type();
+        use crate::dtype::type_metatype::{TYPE_STRUCT, TYPE_UNION};
+        let object = GlobalInfo {
+            address: ((space.get_index() as u64 + 1) << 48) | v.get_offset(),
+            declaration: crate::printc::declaration_text(ty, &name, rt.clone()),
+            name,
+            size: i64::from(ty.get_size()),
+            unknown: false,
+            direct: true,
+            aggregate: matches!(ty.get_metatype(), TYPE_STRUCT | TYPE_UNION),
+            elem: false,
+            integer: crate::kuna_namedglobals::is_integer(ty),
+        };
+        if !out.contains(&object) {
+            out.push(object);
+        }
+    }
+    out
 }

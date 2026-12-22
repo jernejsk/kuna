@@ -1063,7 +1063,8 @@ pub fn decompile_pulled(
                         return Err(err.explain().to_string());
                     }
                     let code = untrimmed.trim_matches('\n').to_string();
-                    let globals = kuna_decomp::decompile_drive::extract_global_objects(prog.arch());
+                    let mut globals = kuna_decomp::decompile_drive::extract_global_objects(prog.arch());
+                    globals.extend(kuna_decomp::kuna_ptrspace::global_objects(&fd, prog.arch(), &code, &globals));
                     let calls = if want_proto && prog.arch().print().out_lang() == kuna_decomp::kuna_lang::OutLang::C {
                         kuna_decomp::kuna_callprototypes::declarations(prog.arch(), &fd)?
                     } else { Default::default() };

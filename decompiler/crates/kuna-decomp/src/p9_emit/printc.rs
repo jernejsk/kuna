@@ -15091,6 +15091,11 @@ pub fn declaration_text(ct: &std::rc::Rc<crate::dtype::Datatype>, name: &str, rt
     field_decl_text(ct, name, rt.clone())
 }
 
+/// (kuna) The name the printer gives the unnamed global at `off` in `space`.
+pub(crate) fn space_global_name(arch: &Architecture, space: &AddrSpace, off: u64) -> String {
+    kuna_space_global_name(arch, space, off)
+}
+
 /// (kuna `globalref`) The name the printer gives the unnamed global at `addr`.
 pub fn global_data_name(arch: &Architecture, addr: u64) -> String {
     kuna_global_data_name(arch.kuna_name_style(), addr)
