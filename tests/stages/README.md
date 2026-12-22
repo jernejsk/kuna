@@ -2070,3 +2070,13 @@ kept in `[ebp-0xd]` and named `stack - 0x11` (#1); main named the buffer's slot,
 (hand-written i386) the copy's only own location is the argument pushed for a
 call, so it keeps the slot of the variable it copies, `stack - 0x8` (#6).
 `option varhomes all` lists every location for both (#4, #7).
+
+`kuna-8051-keil-regs.xml` checks the `keil` compiler model added to the plain
+8051 language: an R7 argument and R7 result, an R6:R7 result and a second
+argument in R5, an R7 result beside a scratch R5, and an ACC result from a
+compiler common-code helper. The default 8051 model returns in ACC.
+
+`kuna-8051-keil-callee-reads.xml` checks the Keil model's `calleereads`
+input entries: a register a callee leaves alone stays live past the call, so
+the callee's body decides whether a call passes it. A callee that reads only
+DPTR takes no stale R7 or ACC argument.

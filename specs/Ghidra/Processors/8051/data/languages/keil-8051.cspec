@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Keil C51 register convention on the plain 8051 language (kuna).
+     Arguments: 1st R7 / R6:R7, 2nd R5 / R4:R5, 3rd R3 / R2:R3, generic
+     pointers R1:R2:R3. Return: R7, R6:R7, R4..R7 (most significant byte in
+     the lower register), then ACC for the compiler's common-code helpers.
+     DPTR, ACC and B follow the arguments for library helpers. A call
+     clobbers every working register, as without global register
+     optimisation. A callee that leaves a register alone keeps it live
+     across the call, so the callee's body (calleereads) decides which
+     registers a call passes. -->
+<compiler_spec>
+  <global>
+    <range space="CODE"/>
+    <range space="INTMEM"/>
+    <range space="SFR"/>
+    <range space="EXTMEM"/>
+    <range space="BITS"/>
+  </global>
+  <stackpointer register="SP" space="INTMEM" growth="positive"/>
+  <default_proto>
+    <prototype name="__keil" extrapop="-2" stackshift="-2" strategy="register">
+      <input>
+        <pentry minsize="1" maxsize="2" calleereads="true">
+          <register name="R6R7"/>
+        </pentry>
+        <pentry minsize="1" maxsize="2" calleereads="true">
+          <register name="R4R5"/>
+        </pentry>
+        <pentry minsize="1" maxsize="2" calleereads="true">
+          <register name="R2R3"/>
+        </pentry>
+        <pentry minsize="1" maxsize="1" calleereads="true">
+          <register name="R1"/>
+        </pentry>
+        <pentry minsize="1" maxsize="2" calleereads="true">
+          <register name="DPTR"/>
+        </pentry>
+        <pentry minsize="1" maxsize="1" calleereads="true">
+          <register name="ACC"/>
+        </pentry>
+        <pentry minsize="1" maxsize="1" calleereads="true">
+          <register name="B"/>
+        </pentry>
+      </input>
+      <output>
+        <pentry minsize="1" maxsize="1">
+          <register name="R7"/>
+        </pentry>
+        <pentry minsize="2" maxsize="2">
+          <register name="R6R7"/>
+        </pentry>
+        <pentry minsize="4" maxsize="4">
+          <register name="R4R5R6R7"/>
+        </pentry>
+        <pentry minsize="1" maxsize="1">
+          <register name="ACC"/>
+        </pentry>
+      </output>
+      <unaffected>
+        <register name="SP"/>
+      </unaffected>
+      <killedbycall>
+        <register name="ACC"/>
+        <register name="B"/>
+        <register name="DPTR"/>
+        <register name="PSW"/>
+        <register name="R0"/>
+        <register name="R1"/>
+        <register name="R2"/>
+        <register name="R3"/>
+        <register name="R4"/>
+        <register name="R5"/>
+        <register name="R6"/>
+        <register name="R7"/>
+      </killedbycall>
+      <localrange>
+        <range space="stack" first="0x0" last="0xf"/>
+      </localrange>
+    </prototype>
+  </default_proto>
+
+  <callfixup name="switch_override_ACC">
+    <pcode>
+      <body><![CDATA[
+			PC = inst_next + zext(ACC) * 3;
+            goto [PC];
+      ]]></body>
+    </pcode>
+  </callfixup>
+
+</compiler_spec>

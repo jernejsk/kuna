@@ -12,6 +12,7 @@ mod kuna_aggregateabi;
 pub mod kuna_riscvfloatabi; // (kuna) a soft- or single-float RISC-V image drops the direct-field structure rules
 pub mod coreaction_protos;
 pub mod kuna_calleedeadarg;
+pub(crate) mod kuna_calleereads;
 pub mod kuna_hiddenretarg; // (kuna) a value left in the hidden-return register is no argument a callee cannot take
 pub mod kuna_calleereadarg; // (kuna) keep a refused argument the callee's own body reads
 pub mod kuna_calleefloatreads; // (kuna) pass a float argument register an unstated callee's body reads
