@@ -10952,7 +10952,12 @@ started. In a memory map of ARM32 or of those architectures the words are
 those of the regions without execute permission; on ARM32 bit 0 states the mode, an odd word naming Thumb code
 wherever it points (probed as Thumb in a scope that drops the mode again) and an
 even one A32 code only where the input is A32 already, because a 4-aligned word
-in Thumb code is far more often data than an interworking pointer. Every target
+in Thumb code is far more often data than an interworking pointer. A raw image is
+one executable region with its data in it, so a 64-bit one based at 0x10000 or
+above is read whole (`engine.rs (raw_words_name_code)`): an aligned 64-bit word
+that holds one of its addresses is a pointer, where a 32-bit word or a smaller
+address may be two fields or a size. There a target that itself holds such a word
+is data, a table one entry of which points at another. Every target
 passes the containment model above. Unlike the ARM object-file scan, the accepted
 targets are roots of the inventory closure: the function a callback
 struct names is walked and its callees listed, and in a memory map raw
