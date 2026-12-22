@@ -2170,6 +2170,8 @@ a jump table no range check bounds: the relocated rows after the table's
 `jmp [table + index*4]` give the switch its cases.
 `kuna-pe-reloc-switch-word.xml` checks the same table indexed by a loaded
 halfword: the switch is on the halfword, not on the code address it selects.
+`kuna-switch-loop-local.xml` checks a switch in a loop on a local that a
+constant sets before the loop and a call fills in through its address.
 `kuna-ptrentry-pe-i386.xml` checks `ptrentry` on an i386 PE
 (`ptrentry_pe_i386.exe`): the handlers a `.data` table names, a callback
 stored in a structure field and one pushed as an argument are functions, and
