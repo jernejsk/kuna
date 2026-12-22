@@ -94,18 +94,46 @@ fn aarch64_vector_table_slots_are_functions() {
     use object::{Object, ObjectSection};
     let bytes = std::fs::read(common::fixture("a64vectors_aarch64")).unwrap();
     let text = object::File::parse(&*bytes).unwrap().section_by_name(".text").unwrap().data().unwrap().to_vec();
+    assert_eq!(raw_functions(&text, "0x400000"), all);
+}
+
+/// The functions of `bytes` as a raw AArch64 image at `base`, entered there.
+fn raw_functions(bytes: &[u8], base: &str) -> Vec<u64> {
     let dir = tempfile::tempdir().unwrap();
     let raw = dir.path().join("text.bin");
-    std::fs::write(&raw, text).unwrap();
+    std::fs::write(&raw, bytes).unwrap();
     let specs = common::repo_root().join("specs");
     let (stdout, stderr, status) = common::run_kuna(&[
         "functions", raw.to_str().unwrap(), "--raw-image", "--target", "AARCH64:LE:64:v8A:default",
-        "--base", "0x400000", "--entry", "0x400000", "--json", "--sleighpath", specs.to_str().unwrap(),
+        "--base", base, "--entry", base, "--json", "--sleighpath", specs.to_str().unwrap(),
     ]);
     assert_eq!(status, 0, "{stderr}");
     let doc: Value = serde_json::from_str(&stdout).expect("JSON document");
-    let found: Vec<u64> = doc["functions"].as_array().unwrap().iter().map(|f| f["address"].as_u64().unwrap()).collect();
-    assert_eq!(found, all);
+    doc["functions"].as_array().unwrap().iter().map(|f| f["address"].as_u64().unwrap()).collect()
+}
+
+/// A raw image is one region, so its pointer tables lie among its code. Two
+/// callbacks (0x10, 0x18) are named only by the table at 0x28, which also holds
+/// an address inside the entry (0x8), a misaligned one, a count and the address
+/// of its own first word.
+#[test]
+fn a_raw_aarch64_image_lists_the_functions_its_own_pointers_name() {
+    let image = |base: u64| {
+        let mut bytes: Vec<u8> = [
+            0xa9bf7bfdu32, 0x94000007, 0xa8c17bfd, 0xd65f03c0, // stp; bl 0x20; ldp; ret
+            0x52800020, 0xd65f03c0, // mov w0, #1; ret
+            0x52800040, 0xd65f03c0, // mov w0, #2; ret
+            0x52800060, 0xd65f03c0, // mov w0, #3; ret
+        ].iter().flat_map(|word| word.to_le_bytes()).collect();
+        for word in [base + 0x10, base + 0x18, base + 8, base + 0x12, 0x20, base + 0x28] {
+            bytes.extend(u64::to_le_bytes(word));
+        }
+        bytes
+    };
+    let at = |base: u64, offsets: &[u64]| offsets.iter().map(|o| base + o).collect::<Vec<_>>();
+    assert_eq!(raw_functions(&image(0x40_0000), "0x400000"), at(0x40_0000, &[0, 0x10, 0x18, 0x20]));
+    // So low that the same words could be counts or sizes.
+    assert_eq!(raw_functions(&image(0x2000), "0x2000"), at(0x2000, &[0, 0x20]));
 }
 
 #[test]

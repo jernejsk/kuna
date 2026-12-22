@@ -676,8 +676,12 @@ pub fn entry_alignment_of(archid: &str) -> u64 {
 
 /// How [`region_pointer_sites`] reads the words of a raw image or memory map.
 pub struct RegionWords<'a> {
-    /// The non-executable regions with their bytes.
+    /// The regions to read, with their bytes.
     pub data: &'a [(u64, Vec<u8>)],
+    /// Read slots inside the code too: a raw image is one executable region,
+    /// data included. [`region_entry_seeds`] refuses the slots that turn out to
+    /// be instructions, and a target that is itself such a slot is data.
+    pub slots_in_code: bool,
     /// The pointer width in bytes.
     pub width: u64,
     pub big_endian: bool,
@@ -689,7 +693,8 @@ pub struct RegionWords<'a> {
 
 /// The code addresses the words in the data regions of a raw image or memory
 /// map hold, as `target -> (slot VMAs, mode)`. A word is pointer-width and
-/// pointer-aligned, in a region without execute permission, and holds an
+/// pointer-aligned, in a region without execute permission (or in any, with
+/// [`RegionWords::slots_in_code`]), and holds an
 /// entry-aligned address of at least [`MIN_SCANNED_POINTER`] in the code. On
 /// ARM32 bit 0 states the mode: an odd word names Thumb code wherever it
 /// points, an even one A32 code only where the input is A32 already (a
@@ -702,6 +707,7 @@ pub fn region_pointer_sites(
     let in_exec = |vma: u64| exec_ranges.iter().any(|&(lo, hi)| vma >= lo && vma < hi);
     let width = words.width as usize;
     let mut sites: BTreeMap<u64, (Vec<u64>, Option<u32>)> = BTreeMap::new();
+    let mut code_slots = BTreeSet::new();
     for (base, bytes) in words.data {
         let mut off = ((words.width - base % words.width) % words.width) as usize;
         while off + width <= bytes.len() {
@@ -712,6 +718,9 @@ pub fn region_pointer_sites(
             });
             let slot = base + off as u64;
             off += width;
+            if words.slots_in_code && value >= MIN_SCANNED_POINTER && in_exec(value) {
+                code_slots.insert(slot);
+            }
             let (target, mode) = match words.arm_mode {
                 Some(mode_at) => {
                     let target = value & !1;
@@ -723,12 +732,13 @@ pub fn region_pointer_sites(
                 }
                 None => (value, None),
             };
-            if target < MIN_SCANNED_POINTER || target % words.align != 0 || !in_exec(target) || in_exec(slot) {
+            if target < MIN_SCANNED_POINTER || target % words.align != 0 || !in_exec(target) || (in_exec(slot) && !words.slots_in_code) {
                 continue;
             }
             sites.entry(target).or_insert_with(|| (Vec::new(), mode)).0.push(slot);
         }
     }
+    sites.retain(|target, _| !code_slots.contains(target));
     sites
 }
 

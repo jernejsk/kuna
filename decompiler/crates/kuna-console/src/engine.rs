@@ -3405,20 +3405,38 @@ impl ConsoleProgram {
             && self.mz_evidence.is_none()
             && (is_arm32_language(&arch.archid)
                 || kuna_analysis::aif::kuna_ptrentry::data_pointers_read(&arch.archid))
-            && !self.data_regions().is_empty()
+            && (!self.data_regions().is_empty() || self.raw_words_name_code())
+    }
+
+    /// (kuna `ptrentry`) Whether the words of a raw image itself are read as
+    /// pointers: it is one region that states no permission, so its data lies in
+    /// the code. Only 64-bit words of an image based at 64 KiB or above are strong
+    /// enough for that: a smaller address, or a 32-bit word, is often a count, a
+    /// size or two packed fields.
+    fn raw_words_name_code(&self) -> bool {
+        self.memory_map.is_none()
+            && self.container == ProgramContainer::Raw
+            && self.analysis_code_space.as_ref().is_some_and(|space| space.get_addr_size() == 8)
+            && self.sections().iter().all(|&(vma, _, _)| vma >= 0x1_0000)
     }
 
     /// (kuna `ptrentry`) The function starts a word in a region without execute
     /// permission points at, which `found` does not list yet, each with the mode
     /// it states on ARM32. Only a memory map has such regions; a raw image is
-    /// one executable region, so this finds nothing there.
+    /// one executable region, whose own words are read where
+    /// [`Self::raw_words_name_code`].
     fn data_pointer_entries(&self, code_space: &Rc<AddrSpace>, found: &RawDiscovery) -> Vec<(u64, Option<u32>)> {
         let arch = self.arch();
         let Some(listing) = found.listing.as_ref() else {
             return Vec::new();
         };
-        let data: Vec<(u64, Vec<u8>)> = self
-            .data_regions()
+        let raw = self.raw_words_name_code();
+        let regions = if raw {
+            listing.exec_ranges().iter().map(|&(lo, hi)| (lo, hi - lo)).collect()
+        } else {
+            self.data_regions()
+        };
+        let data: Vec<(u64, Vec<u8>)> = regions
             .into_iter()
             .filter_map(|(vma, size)| Some((vma, self.read_bytes(vma, usize::try_from(size).ok()?)?)))
             .collect();
@@ -3429,6 +3447,7 @@ impl ConsoleProgram {
         };
         let words = kuna_analysis::aif::kuna_ptrentry::RegionWords {
             data: &data,
+            slots_in_code: raw,
             width: u64::from(code_space.get_addr_size()),
             big_endian: code_space.is_big_endian(),
             align: if arm32 { 2 } else { kuna_analysis::aif::kuna_ptrentry::entry_alignment_of(&arch.archid) },
