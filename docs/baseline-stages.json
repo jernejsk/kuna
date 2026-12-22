@@ -1,7 +1,7 @@
 {
   "data_footer": [
-    7791,
-    7791
+    7794,
+    7794
   ],
   "passing": [
     "data:64-bit logical shift retains unsigned destination",
@@ -2307,6 +2307,9 @@
     "data:KUNA-PE-RELOC-SWITCH #1: the relocated rows bound the switch",
     "data:KUNA-PE-RELOC-SWITCH #2: one case per row",
     "data:KUNA-PE-RELOC-SWITCH #3: switchextent off keeps the computed jump",
+    "data:KUNA-PE-RELOC-SWITCH-WORD #1: the switch is on the halfword",
+    "data:KUNA-PE-RELOC-SWITCH-WORD #2: the single rows are cases",
+    "data:KUNA-PE-RELOC-SWITCH-WORD #3: no case is a code address",
     "data:KUNA-PICBASE #1: the XML path renders the source form x <= 8",
     "data:KUNA-PIPELINE #1: pipeline list names the variants with decompile current",
     "data:KUNA-PIPELINE #2: reduced normalize variant produces no structuring",
