@@ -3464,16 +3464,16 @@ impl JumpBasicModel {
     /// `N` is the case count of the Swift enum whose case indexes it, else
     /// the entries before the function's next jump table in the same
     /// load-image section (`p2_lift/kuna_switchextent.rs`).
-    /// The melded path must hold one LOAD whose address is a constant table
-    /// plus an index scaled by the entry width; that index becomes the
-    /// range's start.
+    /// The LOAD nearest the branch must read a constant table plus an index
+    /// scaled by the entry width; that index, which may be loaded too, becomes
+    /// the range's start.
     fn kuna_try_extent_bound_table(&mut self, fd: &Funcdata, maxtablesize: uint4) -> bool {
         let Some(tables) = fd.kuna_extent_tables.as_ref() else { return false };
-        let loads: Vec<OpId> = (0..self.path_meld.num_ops())
+        // The path runs back from the branch: a later LOAD reads the index itself.
+        let load = (0..self.path_meld.num_ops())
             .filter_map(|i| self.path_meld.get_op(i))
-            .filter(|&op| fd.obank().get(op).is_some_and(|o| o.code() == OpCode::CPUI_LOAD))
-            .collect();
-        let [load] = loads[..] else { return false };
+            .find(|&op| fd.obank().get(op).is_some_and(|o| o.code() == OpCode::CPUI_LOAD));
+        let Some(load) = load else { return false };
         let Some((table, stride, index)) = crate::kuna_switchextent::table_read(fd, load) else { return false };
         let width = fd.obank().get(load).and_then(|o| o.get_out()).and_then(|vn| fd.vbank().get(vn)).map(|v| v.get_size());
         if width != Some(stride as int4) {

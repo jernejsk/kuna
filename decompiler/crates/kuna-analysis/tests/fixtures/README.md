@@ -3613,3 +3613,9 @@ stated `jumptable` labels; `pick`@`0x401020` indexes the relocated three-row tab
 its code with no range check. Source and recipe in `jumptable_pe_i386.s` (clang 23 and
 lld-link 23). Used by `kuna-cli/tests/stated_jump_targets.rs` and
 `tests/stages/kuna-pe-reloc-switch.xml`.
+
+`jumptable_word_pe_i386.exe` (2,560 bytes, PE32/i386, SHA-256
+`ba60a627dc76682f5dc40e5fda159ed0e19130023173dbfef53c397f186d0d15`) is its sibling whose
+index is loaded: `kind`@`0x401010` reads a halfword of the record it is given and
+indexes the relocated four-row table with it, with no range check. Source and recipe in
+`jumptable_word_pe_i386.s`. Used by `tests/stages/kuna-pe-reloc-switch-word.xml`.
