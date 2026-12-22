@@ -2073,6 +2073,7 @@ mod tests {
         // table (GH-299)
         // and kuna-aifpoolslide / no AIF entry starts on a literal-pool word
         // (GH-299)
+        // and kuna-aifstring / no AIF entry starts inside a string
         // and kuna-pushpadread / a register a callee only pushes above a call's
         // stack arguments is no argument it reads
         // and kuna-declorder / locals print in natural number order
@@ -2579,7 +2580,7 @@ mod tests {
         // and kuna-prototype-storage / a prototype places its parameters and result in stated storage
         // and kuna-pe-reloc-switch / an i386 PE's relocations end an unchecked jump table
         // and kuna-ptrentry-pe-eh / an i386 PE's EH funclets and jump labels are no functions
-        assert_eq!(count, 1208, "corpus file count drifted");
+        assert_eq!(count, 1209, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors
