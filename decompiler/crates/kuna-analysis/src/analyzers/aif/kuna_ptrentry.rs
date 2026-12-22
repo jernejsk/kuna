@@ -522,7 +522,37 @@ pub fn code_taken_entries(
     if !matches!(file.architecture(), A::Aarch64 | A::Aarch64_Ilp32 | A::Riscv32 | A::Riscv64) {
         return Vec::new();
     }
-    let align = entry_alignment(file.architecture());
+    let aarch64 = matches!(file.architecture(), A::Aarch64 | A::Aarch64_Ilp32);
+    taken_entries(listing, translate, code_space, entry_alignment(file.architecture()), aarch64)
+}
+
+/// [`code_taken_entries`] of a raw image or memory map of the language `archid`.
+pub(crate) fn raw_code_taken_entries(
+    archid: &str,
+    listing: &Listing,
+    translate: &dyn Translate,
+    code_space: Rc<AddrSpace>,
+) -> Vec<u64> {
+    if !raw_code_taken(archid) {
+        return Vec::new();
+    }
+    let aarch64 = archid.to_ascii_lowercase().starts_with("aarch64:");
+    taken_entries(listing, translate, code_space, entry_alignment_of(archid), aarch64)
+}
+
+/// Does [`raw_code_taken_entries`] read images of `archid`?
+pub(crate) fn raw_code_taken(archid: &str) -> bool {
+    let processor = archid.split(':').next().unwrap_or("").to_ascii_lowercase();
+    matches!(processor.as_str(), "aarch64" | "risc-v" | "riscv")
+}
+
+fn taken_entries(
+    listing: &Listing,
+    translate: &dyn Translate,
+    code_space: Rc<AddrSpace>,
+    align: u64,
+    aarch64: bool,
+) -> Vec<u64> {
     let mut decoder = GapDecoder::new(translate, code_space, listing.exec_ranges());
     let mut accepted = Vec::new();
     let mut claimed: BTreeSet<u64> = BTreeSet::new();
@@ -544,7 +574,7 @@ pub fn code_taken_entries(
         accepted.push(target);
         claimed.extend(body);
     }
-    if matches!(file.architecture(), A::Aarch64 | A::Aarch64_Ilp32) {
+    if aarch64 {
         let padding = |mnemonic: &str| ["nop", "udf"].iter().any(|p| mnemonic.eq_ignore_ascii_case(p));
         let slots = super::kuna_a64vectors::vector_slots(listing, &sites, |at| {
             decoder.probe(at).is_some_and(|insn| insn.fall_through.is_some() && !padding(&insn.mnemonic))

@@ -170,14 +170,23 @@ pub fn discover(
     // Preserve the ordinary seed/sweep descent. The partition listing retains
     // length and flow records without disassembly text or cross-references,
     // unless the inventory closure needs them to find tail-call targets.
-    let closure = arch.analysis_listing && arch.analysis_tailcallentry;
+    let taken = arch.analysis_ptrentry && crate::aif::kuna_ptrentry::raw_code_taken(&arch.archid);
+    let closure = arch.analysis_listing && (arch.analysis_tailcallentry || taken);
     let detail = if closure { ListingDetail::FULL } else { ListingDetail::PARTITION_ONLY };
     let mut listing = Listing::build_raw(arch, translate, code_space, exec_ranges, &roots, detail);
-    // (kuna `closure`) The tail-call targets of everything walked are walked
-    // too, round by round, as on an object file (`passes::close_inventory`).
+    // (kuna `closure`) The tail-call targets and code-taken addresses of
+    // everything walked are walked too, round by round, as on an object file (`passes::close_inventory`).
     if closure {
         for _ in 0..super::kuna_closure::MAX_ROUNDS {
-            let targets = super::kuna_tailcallentry::tail_call_targets(&listing);
+            let mut targets = Vec::new();
+            if arch.analysis_tailcallentry {
+                targets.extend(super::kuna_tailcallentry::tail_call_targets(&listing));
+            }
+            if taken {
+                targets.extend(crate::aif::kuna_ptrentry::raw_code_taken_entries(
+                    &arch.archid, &listing, translate, Rc::clone(code_space),
+                ));
+            }
             let fresh = super::kuna_closure::unwalked(&listing, &roots, targets);
             if fresh.is_empty() {
                 break;
