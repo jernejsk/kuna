@@ -1789,7 +1789,9 @@ impl Funcdata {
         while idx < list.len() {
             let (h1, op1) = list[idx - 1];
             let (h2, op2) = list[idx];
-            if h1 == h2 {
+            // (kuna) `x s>> x` reads `x` twice, so the list holds it twice. Merged
+            // with itself it would count as a change on every pass.
+            if h1 == h2 && op1 != op2 {
                 let dead1 = self.obank().get(op1).expect("cse_eliminate_list: stale op1").is_dead();
                 let dead2 = self.obank().get(op2).expect("cse_eliminate_list: stale op2").is_dead();
                 if !dead1 && !dead2 && self.op_is_cse_match(op1, op2) {

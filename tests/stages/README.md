@@ -2201,3 +2201,8 @@ catch block stay functions.
 byte at a time: a call takes the whole pair when its callee reads the high byte,
 also past a call that leaves the pair alone, and a half the callee overwrites
 first is no parameter of the caller.
+
+
+`kuna-cse-self-match.xml` checks that a signed shift of a value by itself
+decompiles: the shift reads one value twice and was merged with itself, a change
+that never ended.
