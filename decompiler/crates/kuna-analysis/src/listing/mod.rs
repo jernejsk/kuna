@@ -677,7 +677,20 @@ impl Listing {
         seeds: &[u64],
         detail: ListingDetail,
     ) -> Listing {
-        Self::build_raw_resuming(arch, translate, code_space, exec_ranges, seeds, detail, None)
+        Self::build_raw_resuming(arch, translate, code_space, exec_ranges, seeds, detail, None, None)
+    }
+
+    /// [`Listing::build_raw`]'s partition, sharing decodes through `memo`.
+    fn build_raw_reusing(
+        arch: &Architecture,
+        translate: &dyn Translate,
+        code_space: &Rc<AddrSpace>,
+        exec_ranges: &[(u64, u64)],
+        seeds: &[u64],
+        memo: &kuna_decodememo::DecodeMemo,
+    ) -> Listing {
+        let detail = ListingDetail::PARTITION_ONLY;
+        Self::build_raw_resuming(arch, translate, code_space, exec_ranges, seeds, detail, None, Some(memo))
     }
 
     /// Continue a raw partition for private evidence. Previously decoded
@@ -691,6 +704,7 @@ impl Listing {
         seeds: &[u64],
         detail: ListingDetail,
         resumed: Option<walk::WalkState>,
+        memo: Option<&kuna_decodememo::DecodeMemo>,
     ) -> Listing {
         let coverage = ExecutableCoverage::from_ranges(exec_ranges.to_vec());
         let seed_funcs: BTreeMap<u64, DiscoveredFunction> = seeds
@@ -730,7 +744,7 @@ impl Listing {
             None,
             None,
             None,
-            None,
+            memo,
         );
         let refs = kuna_compactrefs::ReferenceIndex::new(st.refs);
         Listing {

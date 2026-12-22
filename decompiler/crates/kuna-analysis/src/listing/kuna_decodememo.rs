@@ -10,19 +10,24 @@
 //! commits either. Records are fixed-size slots, one per halfword of executable
 //! code, with their text and flow targets in shared arenas, because a whole
 //! image's worth of them is alive at once.
+//!
+//! Raw ARM32 discovery keeps its decodes the same way, without text
+//! ([`DecodeMemo::flows_only`]): the call-target sweep, the two mode walks and
+//! the partition build of every data-pointer round decode mostly the same code.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use kuna_base::address::Address;
+use kuna_base::error::KunaResult;
 use kuna_base::space::AddrSpace;
 use kuna_sleigh::translate::Translate;
 
-use super::classify::Classified;
-use super::decode::{decode_one_listing, DecodedListing};
+use super::classify::{classify, Classified};
+use super::decode::{decode_one_listing, decode_ops_keyed, DecodedListing};
 use super::kuna_decodereuse::ReusableDecode;
-use super::model::{FlowKind, FlowType, Mnemonic};
+use super::model::{FlowKind, FlowType, Mnemonic, RawOp};
 use super::walk::StepCtx;
 
 /// The decodes one frame recovery has certified, in one slot per halfword of
@@ -34,6 +39,7 @@ pub(crate) struct DecodeMemo {
     flows: RefCell<Vec<u64>>,
     contexts: RefCell<Contexts>,
     reused: Cell<bool>,
+    has_text: bool,
 }
 
 /// The distinct decode contexts, which a whole image shares a handful of.
@@ -67,6 +73,14 @@ pub(crate) struct Recalled<'a> {
     pub(crate) mnemonic: &'a str,
     pub(crate) operands: &'a str,
     pub(crate) reusable: &'a Rc<ReusableDecode>,
+}
+
+impl Recalled<'_> {
+    fn classified(&self) -> Classified {
+        Classified {
+            flow: self.flow, flows: self.flows.to_vec(), call_count: self.call_count, fall_through: self.fall_through,
+        }
+    }
 }
 
 const KINDS: [FlowKind; 9] = [
@@ -116,6 +130,44 @@ impl DecodeMemo {
             flows: RefCell::default(),
             contexts: RefCell::default(),
             reused: Cell::new(false),
+            has_text: true,
+        }
+    }
+
+    /// A memo of decodes without text, for walks that read only the flow.
+    pub(crate) fn flows_only(ranges: &[(u64, u64)]) -> Self {
+        DecodeMemo { has_text: false, ..DecodeMemo::new(ranges) }
+    }
+
+    /// The length and flow of the instruction at `vma`, whether it was reused,
+    /// and in `ops` its p-code, empty for a reused one. A reused decode
+    /// committed no context.
+    pub(super) fn flow(
+        &self,
+        translate: &dyn Translate,
+        space: &Rc<AddrSpace>,
+        vma: u64,
+        ops: &mut Vec<RawOp>,
+    ) -> KunaResult<(u32, Classified, bool)> {
+        ops.clear();
+        let recalled = self.recall(translate, space, vma, |m| (m.len, m.classified()));
+        if let Some((len, flow)) = recalled {
+            return Ok((len, flow, true));
+        }
+        let mut key = None;
+        let len = decode_ops_keyed(translate, vma, space, ops, Some(&mut key))?;
+        let flow = classify(ops, vma, len);
+        if let Some(context) = key {
+            self.keep_flow(vma, &context, len, &flow);
+        }
+        Ok((len, flow, false))
+    }
+
+    /// Keep a decode without text. A predicated call is not kept: its reader
+    /// needs the skip [`classify`] drops from its flows.
+    fn keep_flow(&self, vma: u64, context: &[u32], len: u32, c: &Classified) {
+        if c.call_count == 0 || !c.flow.is_conditional {
+            self.keep(vma, context, len, c.flow, c.fall_through, &c.flows, c.call_count, "", "");
         }
     }
 
@@ -239,7 +291,7 @@ pub(super) fn decode(
     vma: u64,
     intern: &mut impl FnMut(&str) -> Mnemonic,
 ) -> Option<(DecodedListing, Classified)> {
-    let memo = ctx.memo.filter(|_| ctx.detail.assembly && !ctx.policy.stack_callbacks);
+    let memo = ctx.memo.filter(|memo| ctx.detail.assembly == memo.has_text && !ctx.policy.stack_callbacks);
     let Some(memo) = memo else {
         return decode_one_listing(
             ctx.translate, vma, ctx.code_space, ctx.detail.assembly, ctx.policy.stack_callbacks, intern, None,
@@ -251,13 +303,11 @@ pub(super) fn decode(
     let recalled = memo.recall(ctx.translate, ctx.code_space, vma, |m| {
         let decoded = DecodedListing {
             len: m.len,
-            mnemonic: intern(m.mnemonic),
+            mnemonic: if memo.has_text { intern(m.mnemonic) } else { Mnemonic::default() },
             operands: m.operands.to_string(),
             stored_scalar_values: Vec::new(),
         };
-        (decoded, Classified {
-            flow: m.flow, flows: m.flows.to_vec(), call_count: m.call_count, fall_through: m.fall_through,
-        })
+        (decoded, m.classified())
     });
     if recalled.is_some() {
         memo.reused.set(true);
@@ -265,10 +315,12 @@ pub(super) fn decode(
     }
     let mut key = None;
     let (decoded, c) =
-        decode_one_listing(ctx.translate, vma, ctx.code_space, true, false, intern, Some(&mut key))
+        decode_one_listing(ctx.translate, vma, ctx.code_space, memo.has_text, false, intern, Some(&mut key))
             .ok()
             .filter(|(d, _)| d.len != 0)?;
-    if let Some(context) = key {
+    if let Some(context) = key.as_ref().filter(|_| !memo.has_text) {
+        memo.keep_flow(vma, context, decoded.len, &c);
+    } else if let Some(context) = key {
         memo.keep(vma, &context, decoded.len, c.flow, c.fall_through, &c.flows,
                   c.call_count, &decoded.mnemonic, &decoded.operands);
     }

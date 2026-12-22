@@ -28,14 +28,14 @@ use kuna_num::opcodes::OpCode;
 use kuna_sleigh::translate::Translate;
 use smallvec::SmallVec;
 
-use super::classify::{Classified, absolute_branch_target, classify};
-use super::decode::decode_ops;
+use super::classify::{Classified, absolute_branch_target};
 use super::kuna_armwalkmode::{ModeField, RETURN_SEARCH_LIMIT, ReturnSearch, return_evidence};
 use super::kuna_constjump::ConstJumps;
+use super::kuna_decodememo::DecodeMemo;
 use super::kuna_rawdiscover::{RawDiscovery, measure_declared_roots, sweep_call_targets};
 use super::model::RawOp;
 use super::walk::in_exec;
-use super::{Listing, ListingDetail, kuna_callerreads, kuna_rawextent};
+use super::{Listing, kuna_callerreads, kuna_rawextent};
 use crate::pass::ContextPaint;
 
 /// The input mode at each address: the `TMode` the load painted (the
@@ -75,6 +75,7 @@ pub(super) fn discover(
     let stated_alternate = stated.iter().any(|(&addr, &mode)| in_exec(ranges, addr) && mode != hints.at(addr));
     let scratch = translate.context_scope()?;
     scratch.protect_variable(b"TMode").ok()?;
+    let decodes = memo.map_or_else(|| Rc::new(DecodeMemo::flows_only(ranges)), |memo| memo.decodes(ranges));
     let mut changed_context = false;
     let mut swept_modes: Vec<(u64, u32)> = Vec::new();
     let mut entries = match memo.and_then(|memo| memo.get(ranges)) {
@@ -84,7 +85,10 @@ pub(super) fn discover(
             sweep.targets
         }
         None => {
-            let targets = sweep_call_targets(translate, space, ranges, None, || {
+            let targets = sweep_call_targets(translate, space, ranges, None, Some(&decodes), |reused| {
+                if reused {
+                    return;
+                }
                 let commits = translate.last_context_commits();
                 if !commits.is_empty() {
                     changed_context = true;
@@ -126,7 +130,7 @@ pub(super) fn discover(
         })
         .collect();
     let mut walk = Walk {
-        translate, space, field: &field, hints,
+        translate, space, field: &field, hints, decodes: &decodes,
         ops: Vec::new(), functions: Vec::new(), pending: Vec::new(),
         visited: FxHashSet::default(), visited_functions: FxHashSet::default(), call_modes: Vec::new(),
         jumps: ConstJumps::new(arch, translate),
@@ -210,7 +214,7 @@ pub(super) fn discover(
     let thumb_input = ranges.iter().any(|&(lo, _)| hints.at(lo) == 1);
     let (flow_ends, call_returns, listing) = listing_evidence(
         arch, translate, space, ranges, &entries, &mode_paints, &entry_modes, thumb_input,
-        std::mem::take(assertion_roots),
+        std::mem::take(assertion_roots), &decodes,
     );
     // The decompiler reads the same modes: an entry's point paint fills its
     // body up to the next entry stop, so it goes after the bounded paints.
@@ -243,6 +247,7 @@ fn listing_evidence(
     entry_modes: &[ContextPaint],
     thumb_input: bool,
     assertion_roots: BTreeSet<u64>,
+    decodes: &DecodeMemo,
 ) -> (Option<BTreeMap<u64, u64>>, RawThumbCallReturns, Option<Listing>) {
     let Some(scope) = translate.context_scope() else { return (None, Default::default(), None) };
     for paint in mode_paints.iter().chain(entry_modes) {
@@ -258,7 +263,7 @@ fn listing_evidence(
     if scope.protect_variable(b"TMode").is_err() {
         return (None, Default::default(), None);
     }
-    let listing = Listing::build_raw(arch, translate, space, ranges, entries, ListingDetail::PARTITION_ONLY);
+    let listing = Listing::build_raw_reusing(arch, translate, space, ranges, entries, decodes);
     let ends = kuna_rawextent::measure_arm(arch, translate, space, &listing, entries, None);
     let mut flow_ends = (!ends.is_empty()).then_some(ends);
     let call_returns = if thumb_input { kuna_callerreads::raw_call_returns(&listing) } else { Default::default() };
@@ -274,6 +279,7 @@ struct Walk<'a> {
     space: &'a Rc<AddrSpace>,
     field: &'a ModeField,
     hints: Hints<'a>,
+    decodes: &'a DecodeMemo,
     ops: Vec<RawOp>,
     functions: Vec<Item>,
     pending: Vec<Item>,
@@ -335,11 +341,12 @@ impl Walk<'_> {
                     continue;
                 }
                 reads.set(Some(mode));
-                let len = decode_ops(self.translate, addr, self.space, &mut self.ops);
-                if proof.is_none() && !*changed_context {
+                let decoded = self.decodes.flow(self.translate, self.space, addr, &mut self.ops);
+                let reused = matches!(decoded, Ok((_, _, true)));
+                if proof.is_none() && !*changed_context && !reused {
                     *changed_context = !self.translate.last_context_commits().is_empty();
                 }
-                let Ok(len @ 1..) = len else {
+                let Ok((len @ 1.., flow, _)) = decoded else {
                     if proof.is_none() {
                         self.visited.remove(&item.location);
                     }
@@ -348,7 +355,6 @@ impl Walk<'_> {
                 if proof.is_some() && !contains_span(coverage, addr, u64::from(len)) {
                     continue;
                 }
-                let flow = classify(&self.ops, addr, len);
                 let transfer = if flow.flow.is_computed {
                     self.const_transfer(item.location, coverage, proof.as_deref())
                 } else {
@@ -363,7 +369,8 @@ impl Walk<'_> {
                 }
                 let mut callee = None;
                 if !flow.calls().is_empty() {
-                    let commits = self.translate.last_context_commits();
+                    let commits =
+                        if reused { Vec::new() } else { self.translate.last_context_commits() };
                     for &target in flow.calls() {
                         if !in_exec(coverage, target) {
                             continue;
