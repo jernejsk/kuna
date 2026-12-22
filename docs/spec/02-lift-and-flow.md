@@ -2791,6 +2791,10 @@ the case targets.
    addresses they named. A candidate stops as soon as its values cover the
    selector's whole range, since it can no longer narrow it: a 65,536-entry
    map that names all 256 rows in its first 256 bytes costs 256 emulations.
+   In A32 code an index whose every fourth value alone leads to a 4-aligned
+   address steps by four (`jumptable.rs (JumpBasicModel::step_over_a32_rows)`):
+   ARM's memcpy enters a row of loads with `add pc, r4, ip`, `ip = r0 & 31`, and
+   the other values were cases inside instructions.
    When no candidate proves a domain (the index takes more values than the
    budget, or the map is not read-only), the selector keeps its whole range,
    but the table still cannot run through the map: the map's bytes are

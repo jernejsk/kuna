@@ -1,0 +1,37 @@
+<decompilertest>
+<binaryimage arch="ARM:LE:32:v7:default">
+<!--
+    kuna issue testcase: an A32 jump into a row of instructions steps by
+    four.
+
+    Stage:      P2 lift and flow - jump-table recovery
+                (`p2_lift/kuna_a32rowstep.rs`).
+    ARM's memcpy jumps into a row of loads with `add pc, r4, ip`, where
+    `ip = r0 &amp; 31`, after `ands ip, r0, #3; bne` has sent an unaligned r0
+    elsewhere. The mask alone gave 32 cases, half of them in the middle of an
+    instruction (`halt_baddata`).
+
+      copy: ands ip, r0, #3; bne 9f
+            ands ip, r0, #31; ..; add r4, pc, #8; ..; add pc, r4, ip
+            ldr r3, [r1], #4; ldr r3, [r1, #4]; .. ; str r3, [r0]
+      9:    ands ip, r2, #28; rsb ip, ip, #32; addne pc, pc, ip; ..
+-->
+<bytechunk space="ram" offset="0x8000" readonly="true">
+11402de903c010e21000001a1fc010e220306ce2034052100c00003a08408fe2
+032042e00cf084e000f020e3043091e4043091e5083091e50c3091e5103091e5
+143091e5183091e51c3091e5003080e51cc012e220c06ce20cf08f10080000ea
+00f020e3043091e4044091e4043080e4044080e4043091e4044091e4043080e4
+044080e41180bde8
+</bytechunk>
+<symbol space="ram" offset="0x8000" name="copy"/>
+</binaryimage>
+<script>
+  <com>load function copy</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>quit</com>
+</script>
+<stringmatch name="KUNA-A32-ROW-STEP #1: no case is inside an instruction" min="0" max="0">halt_baddata</stringmatch>
+<stringmatch name="KUNA-A32-ROW-STEP #2: no case is an unaligned index" min="0" max="0">case (0x)?[0-9a-f]*[1235679abdef]:</stringmatch>
+<stringmatch name="KUNA-A32-ROW-STEP #3: the aligned ones of both switches stay" min="4" max="4">case 0x1[48]:</stringmatch>
+</decompilertest>

@@ -2587,7 +2587,8 @@ mod tests {
         // and kuna-pe-reloc-switch-word / an unchecked jump table indexed by a loaded value ends at its relocations
         // and kuna-switch-loop-local / a switch in a loop on a local a call fills in
         // and kuna-cse-self-match / a value shifted by itself does not merge the shift with itself forever
-        assert_eq!(count, 1214, "corpus file count drifted");
+        // and kuna-a32-row-step / an A32 jump into a row of instructions steps by four
+        assert_eq!(count, 1215, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors

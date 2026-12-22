@@ -2206,3 +2206,8 @@ first is no parameter of the caller.
 `kuna-cse-self-match.xml` checks that a signed shift of a value by itself
 decompiles: the shift reads one value twice and was merged with itself, a change
 that never ended.
+
+
+`kuna-a32-row-step.xml` checks ARM's memcpy dispatch, `add pc, r4, ip` with
+`ip = r0 & 31`: A32 instructions are 4-aligned, so the switch steps by four and no
+case lies inside an instruction.

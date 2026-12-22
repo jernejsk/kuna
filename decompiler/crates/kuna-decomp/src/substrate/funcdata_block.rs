@@ -2744,6 +2744,7 @@ impl Funcdata {
     ) -> Option<Funcdata> {
         let mut partial = self.build_jumptable_partial().ok()?;
         partial.set_flag_raw(crate::funcdata::funcdata_flags::jumptablerecovery_on);
+        partial.kuna_a32_jumps = self.kuna_a32_jumps.clone();
         run_pipeline(&mut partial, visited).ok()?;
         Some(partial)
     }

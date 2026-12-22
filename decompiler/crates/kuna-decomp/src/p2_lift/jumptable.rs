@@ -3260,6 +3260,7 @@ impl JumpBasicModel {
         self.find_normalized(fd, parent, -1, matchsize, maxtablesize, indop)?;
         self.narrow_readonly_selector_domain(fd, maxtablesize);
         self.skip_stranding_variable(fd, indop, matchsize, maxtablesize);
+        self.step_over_a32_rows(fd, indop);
         let unbounded = self.jrange().get_size() > maxtablesize as uintb && !self.guard_bounds_table(fd);
         self.rows_rejected = !unbounded
             && !self.can_label_rows(fd, indop)
@@ -4533,6 +4534,37 @@ impl JumpBasicModel {
         }
         let raw = emul.emulate_path(jr.get_value(), &self.path_meld, startop, startvn);
         Some((raw, emul))
+    }
+
+    /// (kuna) Step the index by four where only every fourth value lands on an
+    /// A32 instruction ([`crate::p2_lift::kuna_a32rowstep`]).
+    fn step_over_a32_rows(&mut self, fd: &Funcdata, indop: OpId) {
+        use crate::p2_lift::kuna_a32rowstep as a32;
+        let size = self.jrange().get_size();
+        let a32 = fd.obank().get(indop).is_some_and(|op| fd.kuna_a32_jumps.contains(op.get_addr()));
+        if !a32 || !a32::ROWS.contains(&size) {
+            return;
+        }
+        let mut jr = self.jrange().clone_box();
+        let mut targets = Vec::new();
+        let mut values = Vec::new();
+        let mut more = jr.initialize_for_reading();
+        while more {
+            let Some((Ok(raw), _)) = self.emulate_value(fd, &*jr) else { return };
+            targets.push(raw);
+            values.push(jr.get_value());
+            let Ok(next) = jr.next() else { return };
+            more = next;
+        }
+        if values.windows(2).any(|pair| pair[1] != pair[0].wadd(1)) {
+            return;
+        }
+        let Some(first) = a32::first_row(&targets) else { return };
+        let Some(vn) = jr.get_start_varnode().and_then(|vn| fd.vbank().get(vn)) else { return };
+        let left = values[first as usize];
+        let rows = (values.len() - first as usize).div_ceil(4) as uintb;
+        let right = left.wadd(4 * rows) & kuna_base::address::calc_mask(vn.get_size());
+        self.jrange_range_mut().set_range(CircleRange::new(left, right, vn.get_size(), 4));
     }
 
     /// The guards whose CBRANCH the normalized variable's range does not

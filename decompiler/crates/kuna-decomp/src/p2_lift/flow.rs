@@ -1748,6 +1748,12 @@ impl<'a, E: FlowEnvironment> FlowInfo<'a, E> {
                         cursor = Some(halt);
                         continue;
                     }
+                    if self.arm_context {
+                        let at = self.data.obank().get(curop).expect("xref: stale op").get_addr().clone();
+                        if self.env.arm_decode_mode(&at).is_some_and(|mode| mode.value == 0) {
+                            self.data.kuna_a32_jumps.insert(at);
+                        }
+                    }
                     self.tablelist.push(curop); // Put off trying to recover the table
                     if self.data.obank().get(curop).expect("xref").get_time() >= maxtime {
                         self.delete_remaining_ops(cursor)?;
