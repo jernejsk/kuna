@@ -77,6 +77,20 @@ fn a_function_only_code_takes_the_address_of_is_a_function() {
     assert_eq!(functions("codetaken_riscv64", &[]), all);
 }
 
+/// The slots of an installed AArch64 vector table are functions; empty ones,
+/// those of an address that never reaches `VBAR_ELn`, and code that runs on over
+/// where a shorter table's next slot would lie are not.
+#[test]
+fn aarch64_vector_table_slots_are_functions() {
+    let mut all = vec![0x400000, 0x400034];
+    all.extend((0..13).map(|slot| 0x400800 + slot * 0x80));
+    // `plain`; the 8 slots of `short`, the function after them, and `report`.
+    all.push(0x401000);
+    all.extend((0..9).map(|slot| 0x401800 + slot * 0x80));
+    all.push(0x401ca4);
+    assert_eq!(functions("a64vectors_aarch64", &[]), all);
+}
+
 #[test]
 fn x86_64_data_words_are_not_read() {
     let found = functions("dataptr_x86_64", &["--option", "listing", "on"]);
