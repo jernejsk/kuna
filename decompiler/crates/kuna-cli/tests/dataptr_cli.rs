@@ -89,6 +89,23 @@ fn aarch64_vector_table_slots_are_functions() {
     all.extend((0..9).map(|slot| 0x401800 + slot * 0x80));
     all.push(0x401ca4);
     assert_eq!(functions("a64vectors_aarch64", &[]), all);
+
+    // The same code as a raw image.
+    use object::{Object, ObjectSection};
+    let bytes = std::fs::read(common::fixture("a64vectors_aarch64")).unwrap();
+    let text = object::File::parse(&*bytes).unwrap().section_by_name(".text").unwrap().data().unwrap().to_vec();
+    let dir = tempfile::tempdir().unwrap();
+    let raw = dir.path().join("text.bin");
+    std::fs::write(&raw, text).unwrap();
+    let specs = common::repo_root().join("specs");
+    let (stdout, stderr, status) = common::run_kuna(&[
+        "functions", raw.to_str().unwrap(), "--raw-image", "--target", "AARCH64:LE:64:v8A:default",
+        "--base", "0x400000", "--entry", "0x400000", "--json", "--sleighpath", specs.to_str().unwrap(),
+    ]);
+    assert_eq!(status, 0, "{stderr}");
+    let doc: Value = serde_json::from_str(&stdout).expect("JSON document");
+    let found: Vec<u64> = doc["functions"].as_array().unwrap().iter().map(|f| f["address"].as_u64().unwrap()).collect();
+    assert_eq!(found, all);
 }
 
 #[test]

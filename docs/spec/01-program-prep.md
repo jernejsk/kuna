@@ -11005,6 +11005,9 @@ an exception vector table: each of its 16 slots, 0x80 bytes apart, that does not
 with a zero word is an entry, up to the first one the code before it runs into (a
 table may hold only the 8 slots of its own exception level)
 (`decompiler/crates/kuna-analysis/src/analyzers/aif/kuna_a64vectors.rs`).
+A raw image or memory map of these architectures takes the same entries in the
+rounds that follow its tail calls
+(`decompiler/crates/kuna-analysis/src/listing/kuna_rawdiscover.rs (discover)`).
 
 (kuna) **Relocated addresses in an i386 PE** (`ptrentry`;
 `decompiler/crates/kuna-analysis/src/analyzers/aif/kuna_ptrentry.rs (i386_pe_data_sites, i386_pe_operand_entries, msvc_eh_labels, register_jump_labels)`).
