@@ -2704,6 +2704,14 @@ classified:
   dropped with an outer call's pushes, which is why this is an option. The call
   whose by-value argument the pointer builds still fails the trial on its first
   slot and takes nothing.
+  The extent also bounds what the call can change: a caller slot at or above
+  the callee's return address and argument bytes
+  (`decompiler/crates/kuna-decomp/src/p4_calls/kuna_calleestackargs.rs
+  (proven_caller_frame_floor)`) that no pointer reaches is left unguarded across
+  the call, as for a locked prototype (`kuna_calleeprotostack.rs`, below), so a
+  value pushed for an outer call before an inner one prints in the outer call and
+  not as a local. It holds only where every call in the function has a known pop
+  and none moves the stack; elsewhere the stack offsets are guesses.
 - **Jump-target register** (kuna, `tailcalljump on`): a tail call that flow
   recovered from a veneer's computed jump (chapter 02) records the register the
   jump read its target from (`fspec.rs (FuncCallSpecs::carries_jump_target)`).

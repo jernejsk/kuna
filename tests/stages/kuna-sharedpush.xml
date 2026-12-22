@@ -60,7 +60,7 @@ c3
 <stringmatch name="SHAREDPUSH #1: malloc keeps its push" min="1" max="1">= malloc\(0x14\);</stringmatch>
 <stringmatch name="SHAREDPUSH #2: the wrapper on the other arm takes it too" min="1" max="1">sub_4010d0\(0x14\);</stringmatch>
 <stringmatch name="SHAREDPUSH #3: free keeps the pushed result" min="1" max="1">^\s*free\(p\);</stringmatch>
-<stringmatch name="SHAREDPUSH #4: the free wrapper takes it too" min="1" max="1">sub_4010e0\(p\);</stringmatch>
+<stringmatch name="SHAREDPUSH #4: the free wrapper takes it too" min="1" max="1">sub_4010e0\(v2\);</stringmatch>
 <stringmatch name="SHAREDPUSH #5: toupper takes i in the loop" min="1" max="1">toupper\(c\);</stringmatch>
 <stringmatch name="SHAREDPUSH #6: tolower through the register takes i too" min="1" max="1">tolower\(c\);</stringmatch>
 <stringmatch name="SHAREDPUSH #7: malloc keeps its push where the arms rejoin, and beside the deeper push" min="2" max="2">^\s*malloc\(0x14\);</stringmatch>

@@ -1904,6 +1904,10 @@ impl Heritage {
         } else {
             crate::p4_calls::kuna_msvcbyval::constructed_ranges(fd, &qlst, &spc)
         };
+        // A call that moves the stack, or whose pop nothing states, leaves the
+        // stack offsets here a guess.
+        let proven_floor = spc.get_type() == spacetype::IPTR_SPACEBASE
+            && qlst.iter().all(|fc| !fc.callee_moves_stack() && fc.get_extra_pop() != crate::fspec::EXTRAPOP_UNKNOWN);
         for fc in qlst.iter_mut() {
             let op = fc.get_op();
             let own_output = fd
@@ -1966,8 +1970,10 @@ impl Heritage {
                 && spc.get_type() == spacetype::IPTR_SPACEBASE
                 && tryregister
             {
+                let declared = crate::p4_calls::kuna_calleeprotostack::declared_caller_frame_floor(fc.proto());
+                // (kuna) `calleeargs` proves the same floor from the callee's body.
                 if let Some(floor) =
-                    crate::p4_calls::kuna_calleeprotostack::declared_caller_frame_floor(fc.proto())
+                    declared.or_else(|| proven_floor.then(|| crate::p4_calls::kuna_calleestackargs::proven_caller_frame_floor(fc)).flatten())
                 {
                     if crate::p4_calls::kuna_calleeprotostack::above_callee_frame(
                         trans_addr.get_offset(),
@@ -1976,9 +1982,9 @@ impl Heritage {
                         floor,
                     ) && !self.protostack_is_aliased(fd, &spc, addr.get_offset(), size)
                         && !(self.protostack_restored_frame_alias(fd)
-                            && crate::kuna_calleeprotostack::pointer_input_may_alias(
+                            && (declared.is_none() || crate::kuna_calleeprotostack::pointer_input_may_alias(
                                 fd, fc, addr.get_offset(), size,
-                            ))
+                            )))
                     {
                         effecttype = effect_type::UNAFFECTED;
                     }
