@@ -569,11 +569,26 @@ pub fn region_entry_seeds(
     exec_ranges: &[(u64, u64)],
     sites: &BTreeMap<u64, (Vec<u64>, Option<u32>)>,
 ) -> Vec<(u64, Option<u32>)> {
+    region_entry_seeds_where(listing, translate, code_space, exec_ranges, sites, |_| true)
+}
+
+/// [`region_entry_seeds`], less the routines whose instructions `is_code` refuses.
+pub(super) fn region_entry_seeds_where(
+    listing: &Listing,
+    translate: &dyn Translate,
+    code_space: Rc<AddrSpace>,
+    exec_ranges: &[(u64, u64)],
+    sites: &BTreeMap<u64, (Vec<u64>, Option<u32>)>,
+    is_code: impl Fn(&BTreeSet<u64>) -> bool,
+) -> Vec<(u64, Option<u32>)> {
     let mut decoder = GapDecoder::new(translate, code_space, exec_ranges);
     let mut accepted = Vec::new();
     let mut claimed: BTreeSet<u64> = BTreeSet::new();
     for (&target, (slots, mode)) in sites {
         if let Ok(body) = probe_target(&mut decoder, listing, &claimed, target, slots, false) {
+            if !is_code(&body) {
+                continue;
+            }
             accepted.push((target, *mode));
             claimed.extend(body);
         }

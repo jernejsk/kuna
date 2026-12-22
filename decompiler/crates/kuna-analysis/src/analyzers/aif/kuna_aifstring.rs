@@ -16,6 +16,7 @@
 //! the NUL of the string before. An ARM32 entry on such a NUL is dropped too,
 //! and so are those a memory map's words name ([`super::kuna_mapgaps`]).
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use kuna_base::address::Address;
@@ -26,6 +27,9 @@ use kuna_decomp::architecture::Architecture;
 const MIN_TEXT: usize = 5;
 /// How far a run is followed on either side of an entry.
 const MAX_REACH: u64 = 4096;
+/// The shortest string no routine runs through: real code holds shorter
+/// printable runs between two zero bytes.
+const MIN_CROSSED_TEXT: usize = 16;
 /// `bx lr`, little-endian Thumb.
 const THUMB_RETURN: &[u8] = b"pG";
 
@@ -37,17 +41,56 @@ pub(crate) fn drop_string_entries(
     exec_ranges: &[(u64, u64)],
 ) {
     let arm32 = crate::loadimage_object::is_arm32_language(&arch.archid);
-    let read = |at: u64| {
-        arch.read_loadimage_value(&Address::new(Rc::clone(code_space), at), 1).ok().map(|value| value as u8)
-    };
+    let read = reader(arch, code_space);
     entries.retain(|&entry| {
         let Some(&range) = exec_ranges.iter().find(|&&(lo, hi)| lo <= entry && entry < hi) else { return true };
-        !(in_string(read, range, entry, arm32)
-            || arm32 && read(entry) == Some(0) && in_string(read, range, entry + 1, true))
+        !(in_string(&read, range, entry, arm32)
+            || arm32 && read(entry) == Some(0) && in_string(&read, range, entry + 1, true))
     });
 }
 
-fn in_string(read: impl Fn(u64) -> Option<u8>, (lo, hi): (u64, u64), entry: u64, arm32: bool) -> bool {
+/// Whether the routine with the instructions at `body` runs through a string of
+/// at least [`MIN_CROSSED_TEXT`] bytes. A pointer to a table of bytes at an odd
+/// address reads as a Thumb pointer, and small bytes decode as shifts on through
+/// the text behind it to some `bx lr`.
+pub(crate) fn runs_through_text(
+    body: &BTreeSet<u64>,
+    arch: &Architecture,
+    code_space: &Rc<AddrSpace>,
+    exec_ranges: &[(u64, u64)],
+) -> bool {
+    let arm32 = crate::loadimage_object::is_arm32_language(&arch.archid);
+    let read = reader(arch, code_space);
+    let mut past = 0;
+    for &vma in body {
+        let Some(&range) = exec_ranges.iter().find(|&&(lo, hi)| lo <= vma && vma < hi) else { continue };
+        if vma < past {
+            continue;
+        }
+        match string_around(&read, range, vma, arm32) {
+            Some((start, end)) if (end - start) as usize >= MIN_CROSSED_TEXT => return true,
+            Some((_, end)) => past = end,
+            None => {}
+        }
+    }
+    false
+}
+
+fn reader<'a>(arch: &'a Architecture, code_space: &'a Rc<AddrSpace>) -> impl Fn(u64) -> Option<u8> + 'a {
+    move |at| arch.read_loadimage_value(&Address::new(Rc::clone(code_space), at), 1).ok().map(|value| value as u8)
+}
+
+fn in_string(read: impl Fn(u64) -> Option<u8>, range: (u64, u64), entry: u64, arm32: bool) -> bool {
+    string_around(read, range, entry, arm32).is_some_and(|(start, end)| (end - start) as usize >= MIN_TEXT)
+}
+
+/// The printable run around `entry`, when NULs (or the range's start) bound it.
+fn string_around(
+    read: impl Fn(u64) -> Option<u8>,
+    (lo, hi): (u64, u64),
+    entry: u64,
+    arm32: bool,
+) -> Option<(u64, u64)> {
     let printable = |at: u64| read(at).filter(|&b| (0x20..0x7f).contains(&b) || matches!(b, b'\t' | b'\n' | b'\r'));
     let mut text = Vec::new();
     let mut end = entry;
@@ -56,13 +99,13 @@ fn in_string(read: impl Fn(u64) -> Option<u8>, (lo, hi): (u64, u64), entry: u64,
         end += 1;
     }
     if text.is_empty() || end >= hi || read(end) != Some(0) || (arm32 && text.ends_with(THUMB_RETURN)) {
-        return false;
+        return None;
     }
     let mut start = entry;
     while start > lo && entry - start < MAX_REACH && printable(start - 1).is_some() {
         start -= 1;
     }
-    (start == lo || read(start - 1) == Some(0)) && (end - start) as usize >= MIN_TEXT
+    (start == lo || read(start - 1) == Some(0)).then_some((start, end))
 }
 
 #[cfg(test)]

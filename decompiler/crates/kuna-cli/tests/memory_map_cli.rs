@@ -171,6 +171,29 @@ fn a_string_at_an_odd_address_is_no_function() {
     assert_eq!(starts, [0x8000, 0x8004, 0x8014], "{doc}");
 }
 
+/// The words at 0x8028 name the callback at 0x8004 and, at an odd address, a
+/// byte table (0x8009) that decodes as Thumb on through the text behind it to
+/// the `bx lr` at 0x8026.
+#[test]
+fn a_byte_table_that_decodes_on_through_text_is_no_function() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut code = vec![0x11, 0x20, 0x70, 0x47, 0x01, 0x20, 0x70, 0x47];
+    code.extend([0x1a, 0x00, 0x09, 0x0e, 0x0a, 0x11, 0x02, 0x00]);
+    code.extend(b"!\"!#0123456789:;<=\0");
+    code.extend([0x00, 0x00]);
+    assert_eq!(code.len(), 0x25);
+    code.extend([0x20, 0x70, 0x47]);
+    code.extend(0x8005u32.to_le_bytes());
+    code.extend(0x8009u32.to_le_bytes());
+    std::fs::write(dir.path().join("flash.bin"), code).unwrap();
+    let map = dir.path().join("m.map");
+    let lines = "target ARM:LE:32:v7:default\nisa thumb\nregion 0x8000 r-x file=flash.bin\nentry 0x8001\nentry 0x8027\n";
+    std::fs::write(&map, lines).unwrap();
+    let doc = json(&["functions", map.to_str().unwrap(), "--memory-map", "--json"]);
+    let starts: Vec<u64> = doc["functions"].as_array().unwrap().iter().map(|f| f["address"].as_u64().unwrap()).collect();
+    assert_eq!(starts, [0x8000, 0x8004, 0x8026], "{doc}");
+}
+
 #[test]
 fn a_frame_push_past_an_early_return_is_no_function_start() {
     let dir = tempfile::tempdir().unwrap();

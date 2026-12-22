@@ -87,7 +87,10 @@ impl<'a> MapGaps<'a> {
             }
         }
         let mut starts: Vec<u64> =
-            super::kuna_ptrentry::region_entry_seeds(&self.listing, translate, Rc::clone(self.code_space), exec, &sites)
+            super::kuna_ptrentry::region_entry_seeds_where(
+                &self.listing, translate, Rc::clone(self.code_space), exec, &sites,
+                |body| !super::kuna_aifstring::runs_through_text(body, self.arch, self.code_space, exec),
+            )
                 .into_iter()
                 .map(|(target, _)| target)
                 .collect();
