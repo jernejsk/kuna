@@ -1197,3 +1197,5 @@ mod memstated_round_trip;
 mod guardwin_round_trip;
 #[path = "varhomes_cli.rs"]
 mod varhomes_cli;
+#[path = "keil_long_helpers.rs"]
+mod keil_long_helpers;

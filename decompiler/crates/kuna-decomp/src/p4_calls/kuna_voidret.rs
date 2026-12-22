@@ -1614,6 +1614,8 @@ fn score_trial(
     {
         return false;
     }
+    // A value updated a byte at a time is pieced together again after each byte.
+    let maxancestor = if settled_by_bytes(data) { maxancestor * size.max(1) } else { maxancestor };
     let mut width = read_width(data, &addr, size).unwrap_or(size);
     for &r in live {
         let set = data
@@ -1670,8 +1672,15 @@ fn score_trial(
 /// it ([`narrow`]), which leaves the pieces above out of the return (openssh's
 /// `int sshbuf_reserve`, whose `eax` and the rest of `rax` merge apart, beside
 /// a caller that hands the result on and reads all of `rax`).
+///
+/// Not asked where the callee's body settles its registers one by one (Keil's
+/// 8051 model): a `long` lives in four byte registers there, and every one a
+/// loop or a branch updates merges on its own.
 fn merges_in_pieces(data: &Funcdata, live: &[crate::context::OpId], slot: int4) -> bool {
     use kuna_num::opcodes::OpCode;
+    if settled_by_bytes(data) {
+        return false;
+    }
     let def = |vn: crate::context::VarnodeId| data.vbank().get(vn).and_then(|v| v.get_def()).and_then(|d| data.obank().get(d));
     live.iter().any(|&r| {
         data.obank().get(r).and_then(|o| o.get_in(slot)).and_then(def).is_some_and(|p| {
@@ -2034,14 +2043,22 @@ fn call_of<'a>(data: &'a Funcdata, ind: &crate::op::PcodeOp) -> Option<&'a crate
 
 /// Could a parameter arrive in `node`'s storage?  Its entry value is then an
 /// argument (`mov rax, rdi` returns one); otherwise it is whatever the caller
-/// left there.
+/// left there. The high byte of a pair counts where [`settled_by_bytes`].
 fn parameter_register(data: &Funcdata, node: &crate::varnode::Varnode) -> bool {
     let proto = data.get_func_proto();
     proto.has_model()
         && proto
             .model()
             .input_opt()
-            .is_some_and(|l| l.find_entry(node.get_addr(), node.get_size(), true).is_some())
+            .is_some_and(|l| l.find_entry(node.get_addr(), node.get_size(), !settled_by_bytes(data)).is_some())
+}
+
+/// Does the model let a callee's body settle its argument registers
+/// (`calleereads`), as Keil's does on the 8051, whose values wider than a byte
+/// live in registers the code reads and writes one by one?
+fn settled_by_bytes(data: &Funcdata) -> bool {
+    let proto = data.get_func_proto();
+    proto.has_model() && proto.model().input_opt().is_some_and(|l| l.get_entry().iter().any(|e| e.is_callee_reads()))
 }
 
 /// Return the least significant `width` bytes of trial `i` at every live
