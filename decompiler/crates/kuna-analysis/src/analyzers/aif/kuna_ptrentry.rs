@@ -508,7 +508,8 @@ fn label_tables(listing: &Listing, sites: &BTreeMap<u64, Vec<u64>>) -> BTreeSet<
 /// (kuna `ptrentry`, AArch64 and RISC-V) The function entries only walked code
 /// names, by taking their address (`adr`, `adrp`+`add`, `auipc`+`addi`) to
 /// store or pass it. A label of the taker ([`in_taker_region`]) is none; the
-/// rest pass the containment model of [`data_entry_seeds`].
+/// rest pass the containment model of [`data_entry_seeds`]. An AArch64 vector
+/// table the code installs adds its slots ([`super::kuna_a64vectors`]).
 /// Each round of the inventory closure reads the code it walked anew.
 pub fn code_taken_entries(
     file: &object::File,
@@ -525,7 +526,8 @@ pub fn code_taken_entries(
     let mut decoder = GapDecoder::new(translate, code_space, listing.exec_ranges());
     let mut accepted = Vec::new();
     let mut claimed: BTreeSet<u64> = BTreeSet::new();
-    for (target, takers) in code_taken_sites(listing) {
+    let sites = code_taken_sites(listing);
+    for (&target, takers) in &sites {
         if target % align != 0 || !decoder.in_exec(target) || takers.iter().any(|&at| in_taker_region(listing, at, target)) {
             continue;
         }
@@ -541,6 +543,15 @@ pub fn code_taken_entries(
         }
         accepted.push(target);
         claimed.extend(body);
+    }
+    if matches!(file.architecture(), A::Aarch64 | A::Aarch64_Ilp32) {
+        let padding = |mnemonic: &str| ["nop", "udf"].iter().any(|p| mnemonic.eq_ignore_ascii_case(p));
+        let slots = super::kuna_a64vectors::vector_slots(listing, &sites, |at| {
+            decoder.probe(at).is_some_and(|insn| insn.fall_through.is_some() && !padding(&insn.mnemonic))
+        });
+        accepted.extend(slots.into_iter().filter(|&slot| {
+            decoder.probe(slot).is_some_and(|insn| !insn.mnemonic.eq_ignore_ascii_case("udf"))
+        }));
     }
     accepted
 }

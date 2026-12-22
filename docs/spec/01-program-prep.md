@@ -10662,7 +10662,12 @@ computed jump (a jump table's case base); otherwise
 it passes the containment model above with the strict escape policy, and its body
 may not read into a zero word (`udf #0`, `c.unimp`), which is where a data
 object in an executable section stops decoding. Ghidra creates these functions
-from the instruction operand reference (`OperandReferenceAnalyzer`).
+from the instruction operand reference (`OperandReferenceAnalyzer`). A 2 KiB-aligned
+AArch64 address whose register reaches `msr vbar_elN` unchanged, along any branch, is
+an exception vector table: each of its 16 slots, 0x80 bytes apart, that does not open
+with a zero word is an entry, up to the first one the code before it runs into (a
+table may hold only the 8 slots of its own exception level)
+(`decompiler/crates/kuna-analysis/src/analyzers/aif/kuna_a64vectors.rs`).
 
 **Call tables** (`calltable`, on by default; kuna;
 `decompiler/crates/kuna-analysis/src/listing/kuna_calltable.rs (scan)`). A
