@@ -2795,6 +2795,9 @@ the case targets.
    address steps by four (`jumptable.rs (JumpBasicModel::step_over_a32_rows)`):
    ARM's memcpy enters a row of loads with `add pc, r4, ip`, `ip = r0 & 31`, and
    the other values were cases inside instructions.
+   An index merged, through any number of MULTIEQUALs, from masked values and
+   constants less a masked value is bounded by the largest of them
+   (`kuna_phibound.rs (merged_bound)`); upstream takes masked values alone.
    When no candidate proves a domain (the index takes more values than the
    budget, or the map is not read-only), the selector keeps its whole range,
    but the table still cannot run through the map: the map's bytes are

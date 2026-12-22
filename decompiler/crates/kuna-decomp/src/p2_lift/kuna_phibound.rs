@@ -1,0 +1,76 @@
+//! (kuna) The bound of a switch index merged from two dispatches (P2 jump
+//! tables).
+//!
+//! ARM's `memcpy` jumps into its row of loads twice, with `ip = r0 & 31` or
+//! `ip = 32 - (r2 & 28)`, and from there on into a row of stores with whichever
+//! `ip` it came with. Upstream bounds a MULTIEQUAL only when each input is a
+//! masked value; a constant less a masked value is bounded as well. Falling from
+//! one load to the next merges the two again at each.
+
+use kuna_base::types::uintb;
+use kuna_num::opcodes::OpCode;
+
+use crate::context::VarnodeId;
+use crate::funcdata::Funcdata;
+
+/// A bound above this is no table's.
+const MAX_BOUND: uintb = 1024;
+
+/// How many merges are looked through: one for each row an index falls past.
+const MAX_MERGES: usize = 256;
+
+/// The largest value of the MULTIEQUAL `vn` when each value it merges, through
+/// other MULTIEQUALs too, is `x & #m` or `#c - (x & #m)` with `m <= c`.
+pub(crate) fn merged_bound(fd: &Funcdata, vn: VarnodeId) -> Option<uintb> {
+    let mut seen = std::collections::BTreeSet::from([vn]);
+    let mut open = vec![vn];
+    let mut top = None;
+    while let Some(vn) = open.pop() {
+        let op = fd.obank().get(fd.vbank().get(vn)?.get_def()?)?;
+        if op.code() == OpCode::CPUI_MULTIEQUAL {
+            for slot in 0..op.num_input() {
+                let input = op.get_in(slot)?;
+                if seen.insert(input) {
+                    open.push(input);
+                }
+            }
+            if seen.len() > MAX_MERGES {
+                return None;
+            }
+        } else {
+            top = top.max(Some(masked(fd, vn).or_else(|| constant_less_masked(fd, vn))?));
+        }
+    }
+    top.filter(|&top| top <= MAX_BOUND)
+}
+
+/// `m` when `vn` is `x & #m`.
+fn masked(fd: &Funcdata, vn: VarnodeId) -> Option<uintb> {
+    let op = fd.obank().get(fd.vbank().get(vn)?.get_def()?)?;
+    (op.code() == OpCode::CPUI_INT_AND).then(|| constant(fd, op.get_in(1)?))?
+}
+
+/// `c` when `vn` is `#c - (x & #m)`, also as `(x & #m) * #-1 + #c`, and does not wrap.
+fn constant_less_masked(fd: &Funcdata, vn: VarnodeId) -> Option<uintb> {
+    let op = fd.obank().get(fd.vbank().get(vn)?.get_def()?)?;
+    let (c, less) = match op.code() {
+        OpCode::CPUI_INT_SUB => (constant(fd, op.get_in(0)?)?, op.get_in(1)?),
+        OpCode::CPUI_INT_ADD => {
+            let product = op.get_in(0)?;
+            let size = fd.vbank().get(product)?.get_size();
+            let mult = fd.obank().get(fd.vbank().get(product)?.get_def()?)?;
+            if mult.code() != OpCode::CPUI_INT_MULT
+                || constant(fd, mult.get_in(1)?)? != kuna_base::address::calc_mask(size)
+            {
+                return None;
+            }
+            (constant(fd, op.get_in(1)?)?, mult.get_in(0)?)
+        }
+        _ => return None,
+    };
+    (masked(fd, less)? <= c).then_some(c)
+}
+
+fn constant(fd: &Funcdata, vn: VarnodeId) -> Option<uintb> {
+    fd.vbank().get(vn).filter(|v| v.is_constant()).map(|v| v.get_offset())
+}

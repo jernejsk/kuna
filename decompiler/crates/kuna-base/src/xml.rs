@@ -2588,7 +2588,8 @@ mod tests {
         // and kuna-switch-loop-local / a switch in a loop on a local a call fills in
         // and kuna-cse-self-match / a value shifted by itself does not merge the shift with itself forever
         // and kuna-a32-row-step / an A32 jump into a row of instructions steps by four
-        assert_eq!(count, 1215, "corpus file count drifted");
+        // and kuna-switch-merged-bound / an index merged from a masked value and a constant less one is bounded
+        assert_eq!(count, 1216, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors
