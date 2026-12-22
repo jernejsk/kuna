@@ -3254,8 +3254,9 @@ into an array subscript. A global in code memory or external RAM is named
 `code_<addr>` or `xdata_<addr>` instead of `dat_<addr>`, so the same offset in
 two spaces no longer shares a name; internal RAM keeps `dat_<addr>`
 (`database.rs (kuna_global_data_name_in)`). Other targets are unchanged. The
-names are not counted as globals by `decompile-project`'s header, which
-collects `dat_<addr>` only.
+header of `decompile-project` declares the globals of every space the C names
+(`p9_emit/kuna_ptrspace.rs (global_objects)`), under the same agreement rules as
+`dat_<addr>` elsewhere; one offset in two spaces is two globals.
 
 A data read through an import slot is the exception to `dat_<addr>` (`importdata`,
 `naming-policy`). The option is on by default; `option importdata off` keeps the

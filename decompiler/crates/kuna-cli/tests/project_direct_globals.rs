@@ -146,3 +146,29 @@ fn namespaced_data_keeps_its_linkage_name_in_a_project() {
         std::fs::remove_dir_all(project).unwrap();
     }
 }
+
+/// An 8051 names a global by its space: the header declares each, and one offset
+/// in code memory and external RAM is two globals.
+#[test]
+fn an_8051_project_declares_the_globals_of_every_space() {
+    let dir = tempfile::tempdir().unwrap();
+    let image = dir.path().join("spaces.bin");
+    // MOV DPTR,#0x100; MOVX A,@DPTR; MOV 0x30,A; MOV DPTR,#0x100; CLR A;
+    // MOVC A,@A+DPTR; MOV 0x31,A; RET
+    std::fs::write(&image, b"\x90\x01\x00\xe0\xf5\x30\x90\x01\x00\xe4\x93\xf5\x31\x22").unwrap();
+    let project = dir.path().join("out");
+    let specs = common::repo_root().join("specs");
+    let (out, err, status) = common::run_kuna(&[
+        "decompile-project", image.to_str().unwrap(), "--raw-image", "--target", "8051:BE:16:default", "--base", "0x0",
+        "--entry", "0x0", "-o", project.to_str().unwrap(), "--sleighpath", specs.to_str().unwrap(),
+    ]);
+    assert_eq!(status, 0, "{out}\n{err}");
+    let header = std::fs::read_to_string(project.join("spaces.bin.h")).unwrap();
+    let mut globals: Vec<&str> = header.lines().filter(|l| l.starts_with("extern ") && !l.contains('(')).collect();
+    globals.sort_unstable();
+    assert_eq!(
+        globals,
+        ["extern char code_100;", "extern char dat_30;", "extern char dat_31;", "extern char xdata_100;"],
+        "{header}"
+    );
+}
