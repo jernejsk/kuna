@@ -744,6 +744,15 @@ and decodes fully, never reads it. Otherwise the trial is scored as upstream.
 clobbers R0-R7, but a callee that leaves a register alone keeps it live across
 the call, so the value a caller set for one call also reaches the next call's
 trial.
+Code that sets a register pair a byte at a time writes no pair, so only the low
+byte would get a trial: a call whose callee reads the high byte of a two-byte
+entry reads the pair from the start (`kuna_calleereads.rs (link_pairs)`). A half
+the callee overwrites before reading takes zero when only this function's own
+input or an earlier call's clobber reaches it (`clear_dead_half`), so neither
+becomes a parameter or a result. A pair whose halves the convention kills one by
+one has no effect record of its own; as return storage it is kept across a call
+under the evidence `argkeep` asks for one register (`heritage.rs
+(Heritage::guard_calls)`).
 
 Generic R6 O32 and O64 pass structure and union results through a pointer
 in `a0`, including results smaller than one register. The pointer consumes

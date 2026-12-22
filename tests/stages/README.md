@@ -2080,3 +2080,8 @@ compiler common-code helper. The default 8051 model returns in ACC.
 input entries: a register a callee leaves alone stays live past the call, so
 the callee's body decides whether a call passes it. A callee that reads only
 DPTR takes no stale R7 or ACC argument.
+
+`kuna-8051-keil-byte-pairs.xml` checks two-byte arguments a Keil caller sets a
+byte at a time: a call takes the whole pair when its callee reads the high byte,
+also past a call that leaves the pair alone, and a half the callee overwrites
+first is no parameter of the caller.

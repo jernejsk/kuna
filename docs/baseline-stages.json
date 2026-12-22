@@ -1,7 +1,7 @@
 {
   "data_footer": [
-    7694,
-    7694
+    7704,
+    7704
   ],
   "passing": [
     "data:64-bit logical shift retains unsigned destination",
@@ -2340,6 +2340,16 @@
     "data:KUNA-X86LISTINGSWITCH #7: direct case-only callee is discovered with the option on",
     "data:KUNA-X86LISTINGSWITCH #8: case-only helper call survives both decompilations",
     "data:KUNA-X86LISTINGSWITCH #9: case result after the helper is explicit in both arms",
+    "data:Keil 8051 #1: R7 argument and R7 result",
+    "data:Keil 8051 #2: R6:R7 result",
+    "data:Keil 8051 #3: second argument in R5",
+    "data:Keil 8051 #4: R7 result beside a scratch R5",
+    "data:Keil 8051 #5: ACC result of a common-code helper",
+    "data:Keil 8051 byte pairs #1: the high byte of a constant argument is kept",
+    "data:Keil 8051 byte pairs #2: a pair crosses a call that leaves it alone",
+    "data:Keil 8051 byte pairs #3: a half the callee overwrites is no parameter",
+    "data:Keil 8051 callee reads #1: func1 takes the loop's R7",
+    "data:Keil 8051 callee reads #2: func2 takes no stale R7 or ACC",
     "data:LANEFANOUT #1: sub_e87b0 decompiles despite the shared unique IMUL temporary",
     "data:LANEFANOUT #2: the body reaches the ERANGE error path",
     "data:LANEFANOUT #3: no decompilation failure is reported",

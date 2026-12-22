@@ -868,6 +868,9 @@ impl ActionFuncLink {
             // (`ActionActiveParam`/`checkInputTrialUse` + `ParamActive` return
             // scoring) — the W4 killedbycall cluster (cf. `rport/w10-killedbycall`).
             data.get_call_specs_mut(idx).init_active_input();
+            if !inputlocked {
+                crate::p4_calls::kuna_calleereads::link_pairs(data, idx);
+            }
         }
         // Locked-prototype branch (coreaction.cc:1500-1554): register a trial and
         // insert a stub input Varnode per declared parameter.  The stack-relative

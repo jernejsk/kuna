@@ -1,0 +1,73 @@
+<decompilertest>
+<binaryimage arch="8051:BE:16:default:keil">
+<!--
+    Keil sets an int argument in R6R7 a byte at a time, so the caller writes no
+    pair: the call took R7 alone and lost the high byte. A call whose callee
+    reads the high byte takes the pair, also past a call that leaves it alone.
+    f runs into g, which overwrites R7 before h reads the pair: f sets only R6,
+    so R7 is no parameter of f.
+
+      0x0000 MOVX  A,@DPTR      f: R6 = p[0], A = p[1]
+      0x0001 MOV   R6,A
+      0x0002 INC   DPTR
+      0x0003 MOVX  A,@DPTR
+      0x0004 MOV   DPTR,#0x5800
+      0x0007 MOV   R7,A         g
+      0x0008 MOV   A,R7         h: p[0] = R7 + 1, p[1] = R6
+      0x0009 ADD   A,#0x1
+      0x000b MOVX  @DPTR,A
+      0x000c INC   DPTR
+      0x000d MOV   A,R6
+      0x000e MOVX  @DPTR,A
+      0x000f RET
+      0x0020 MOV   DPTR,#0x1200 pair: h(0x203,0x1200)
+      0x0023 MOV   R6,#0x2
+      0x0025 MOV   R7,#0x3
+      0x0027 LCALL 0x0008
+      0x002a RET
+      0x0030 MOV   R6,#0x1      across: out(); h(0x102,0x1300)
+      0x0032 MOV   R7,#0x2
+      0x0034 LCALL 0x0048
+      0x0037 MOV   DPTR,#0x1300
+      0x003a LCALL 0x0008
+      0x003d RET
+      0x0048 MOV   A,0x30       out: P1 = 0x30 + 1
+      0x004a ADD   A,#0x1
+      0x004c MOV   P1,A
+      0x004e RET
+-->
+<bytechunk space="CODE" offset="0x0">
+E0FEA3E0905800FFEF2401F0A3EEF022
+</bytechunk>
+<bytechunk space="CODE" offset="0x20">
+9012007E027F0312000822
+</bytechunk>
+<bytechunk space="CODE" offset="0x30">
+7E017F0212004890130012000822
+</bytechunk>
+<bytechunk space="CODE" offset="0x48">
+E5302401F59022
+</bytechunk>
+<symbol space="CODE" offset="0x0" name="f"/>
+<symbol space="CODE" offset="0x7" name="g"/>
+<symbol space="CODE" offset="0x8" name="h"/>
+<symbol space="CODE" offset="0x20" name="pair"/>
+<symbol space="CODE" offset="0x30" name="across"/>
+<symbol space="CODE" offset="0x48" name="out"/>
+</binaryimage>
+<script>
+  <com>lo fu pair</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>lo fu across</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>lo fu f</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>quit</com>
+</script>
+<stringmatch name="Keil 8051 byte pairs #1: the high byte of a constant argument is kept" min="1" max="1">h\(0x203,.*0x1200\);</stringmatch>
+<stringmatch name="Keil 8051 byte pairs #2: a pair crosses a call that leaves it alone" min="1" max="1">h\(0x102,.*0x1300\);</stringmatch>
+<stringmatch name="Keil 8051 byte pairs #3: a half the callee overwrites is no parameter" min="1" max="1">^[a-z ]+ f\([^,]*\)</stringmatch>
+</decompilertest>
