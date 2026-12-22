@@ -2071,3 +2071,7 @@ kept in `[ebp-0xd]` and named `stack - 0x11` (#1); main named the buffer's slot,
 (hand-written i386) the copy's only own location is the argument pushed for a
 call, so it keeps the slot of the variable it copies, `stack - 0x8` (#6).
 `option varhomes all` lists every location for both (#4, #7).
+
+`kuna-a32-row-step.xml` checks ARM's memcpy dispatch, `add pc, r4, ip` with
+`ip = r0 & 31`: A32 instructions are 4-aligned, so the switch steps by four and no
+case lies inside an instruction.

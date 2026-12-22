@@ -2552,7 +2552,8 @@ mod tests {
         // and kuna-fileptr / a PE's msvcrt.dll stream slots are FILE * with that runtime's members (option libctypes)
         // and kuna-guimain / WinMain and DllMain named from the arguments an old MSVC startup passes them
         // and kuna-switch-xor-index / a byte-map index loaded into a cleared register is a switch
-        assert_eq!(count, 1185, "corpus file count drifted");
+        // and kuna-a32-row-step / an A32 jump into a row of instructions steps by four
+        assert_eq!(count, 1186, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors
