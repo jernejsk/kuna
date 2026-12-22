@@ -405,6 +405,13 @@ fn reusable_lifts_require_local_reads_and_no_context_commits() {
         assert_eq!(ops, expected_ops);
         assert_eq!(text, expected_text);
         assert_eq!(key.is_some(), reusable, "{spec}: {bytes:x?}");
+        let (plain, _) = engine(spec, &bytes, &context);
+        let mut ops = Ops::default();
+        let mut certified = Some(vec![u32::MAX]);
+        let actual = (&plain as &dyn Translate)
+            .one_instruction_certified(&mut ops, &addr(&plain, 0), &mut certified)
+            .unwrap();
+        assert_eq!((actual, ops, &certified), (len, expected_ops, &key), "{spec}: {bytes:x?}");
         if let Some(key) = key {
             assert_eq!(
                 key,

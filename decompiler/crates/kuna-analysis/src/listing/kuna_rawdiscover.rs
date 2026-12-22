@@ -44,6 +44,7 @@ use kuna_sleigh::translate::{PcodeEmit, Translate};
 
 use crate::listing::classify::classify;
 use crate::listing::decode::decode_ops;
+use crate::listing::kuna_decodememo::DecodeMemo;
 use crate::listing::kuna_dosexit::{self, DosExits};
 use crate::listing::kuna_mzsweep::{self, MzEvidence, SweepRun};
 use crate::listing::kuna_rawextent;
@@ -70,10 +71,14 @@ pub struct RawDiscovery {
     pub context_clean: bool,
 }
 
-/// (kuna `ptrentry`) The raw ARM32 call-target sweep, kept across discovery
-/// rounds that decode the same input context over the same ranges.
+/// (kuna `ptrentry`) The raw ARM32 call-target sweep and the decodes, kept
+/// across discovery rounds that decode the same input context over the same
+/// ranges.
 #[derive(Default)]
-pub struct SweepMemo(std::cell::RefCell<Option<ArmSweep>>);
+pub struct SweepMemo {
+    sweep: std::cell::RefCell<Option<ArmSweep>>,
+    decodes: std::cell::RefCell<Option<(Vec<(u64, u64)>, Rc<DecodeMemo>)>>,
+}
 
 #[derive(Clone)]
 pub(super) struct ArmSweep {
@@ -85,11 +90,22 @@ pub(super) struct ArmSweep {
 
 impl SweepMemo {
     pub(super) fn get(&self, ranges: &[(u64, u64)]) -> Option<ArmSweep> {
-        self.0.borrow().as_ref().filter(|sweep| sweep.ranges == ranges).cloned()
+        self.sweep.borrow().as_ref().filter(|sweep| sweep.ranges == ranges).cloned()
     }
 
     pub(super) fn keep(&self, sweep: ArmSweep) {
-        *self.0.borrow_mut() = Some(sweep);
+        *self.sweep.borrow_mut() = Some(sweep);
+    }
+
+    /// The decodes kept over `ranges`.
+    pub(super) fn decodes(&self, ranges: &[(u64, u64)]) -> Rc<DecodeMemo> {
+        let mut decodes = self.decodes.borrow_mut();
+        if let Some((_, memo)) = decodes.as_ref().filter(|(kept, _)| kept == ranges) {
+            return Rc::clone(memo);
+        }
+        let memo = Rc::new(DecodeMemo::flows_only(ranges));
+        *decodes = Some((ranges.to_vec(), Rc::clone(&memo)));
+        memo
     }
 }
 
@@ -152,7 +168,7 @@ pub fn discover(
     }) == Some(1);
     let mut roots: Vec<u64> = seeds.to_vec();
     roots.extend(crate::loader::kuna_realmodecs::without_commits(arch, translate, || {
-        let swept = sweep_call_targets(translate, code_space, exec_ranges, mz, || {});
+        let swept = sweep_call_targets(translate, code_space, exec_ranges, mz, None, |_| {});
         match mz {
             Some(mz) => swept
                 .into_iter()
@@ -254,7 +270,7 @@ pub(super) fn measure_declared_roots(
     };
     let evidence = Listing::build_raw_resuming(
         arch, translate, code_space, exec_ranges, &declared,
-        ListingDetail::PARTITION_ONLY, Some(resumed),
+        ListingDetail::PARTITION_ONLY, Some(resumed), None,
     );
     let mut bounds = entries.to_vec();
     bounds.extend(&declared);
@@ -310,12 +326,15 @@ fn remove_discovered_roots(listing: &Listing, roots: &[u64], deferred: &mut BTre
 /// [`discover`] runs it with x86 real-mode segment commits masked off
 /// ([`crate::loader::kuna_realmodecs::without_commits`]): a branch decoded from
 /// data must not move the segment the code after its target decodes in.
+/// `decodes` keeps the decodes for the walks after it; `observe_decode` hears
+/// whether each was reused and so committed nothing.
 pub(super) fn sweep_call_targets(
     translate: &dyn Translate,
     code_space: &Rc<AddrSpace>,
     exec_ranges: &[(u64, u64)],
     mz: Option<&MzEvidence>,
-    mut observe_decode: impl FnMut(),
+    decodes: Option<&DecodeMemo>,
+    mut observe_decode: impl FnMut(bool),
 ) -> Vec<u64> {
     // An instruction can never start off the language's alignment, so that is
     // both the smallest honest resynchronization step and the one that keeps a
@@ -329,14 +348,20 @@ pub(super) fn sweep_call_targets(
         let mut run = SweepRun::default();
         while vma < hi {
             let before = out.len();
-            let len = match mz {
-                Some(_) => decode_ops(translate, vma, code_space, &mut ops),
-                None => translate.one_instruction(
+            let mut reused = false;
+            let len = match (mz, decodes) {
+                (Some(_), _) => decode_ops(translate, vma, code_space, &mut ops),
+                (None, Some(decodes)) => decodes.flow(translate, code_space, vma, &mut ops).map(|(len, flow, hit)| {
+                    reused = hit;
+                    out.extend(flow.calls().iter().copied().filter(|t| in_ranges(exec_ranges, *t)));
+                    len
+                }),
+                (None, None) => translate.one_instruction(
                     &mut CallTargets { entries: &mut out, ranges: exec_ranges },
                     &Address::new(Rc::clone(code_space), vma),
                 ).map(|len| len.max(0) as u32),
             };
-            observe_decode();
+            observe_decode(reused);
             let Ok(len @ 1..) = len else {
                 out.truncate(before);
                 run.undecodable();
