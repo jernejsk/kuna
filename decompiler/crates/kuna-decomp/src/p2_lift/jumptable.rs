@@ -1845,6 +1845,33 @@ impl JumpBasic {
         }
     }
 
+    /// (kuna) Read zero for each `x ^ x` that a PIECE on the way to the branch
+    /// `indop` joins: `xor ecx,ecx; mov cl,[map+eax]` clears the upper bytes of
+    /// the index, and a zero not yet folded is a second unknown beside the byte,
+    /// where the search for the switch variable stops.
+    pub(crate) fn zero_self_xors(fd: &mut Funcdata, indop: OpId) {
+        let mut work = vec![indop];
+        let mut seen = 0;
+        while let Some(op) = work.pop() {
+            seen += 1;
+            if seen > 64 {
+                return;
+            }
+            let Some(o) = fd.obank().get(op).filter(|o| !o.is_marker() && !(o.is_call() && op != indop)) else { continue };
+            let piece = o.code() == OpCode::CPUI_PIECE;
+            let inputs: Vec<VarnodeId> = (0..o.num_input()).filter_map(|i| o.get_in(i)).collect();
+            for (slot, vn) in inputs.into_iter().enumerate() {
+                if piece && Self::is_self_xor(fd, vn) {
+                    let size = fd.vbank().get(vn).map_or(1, |v| v.get_size());
+                    let zero = fd.new_constant(size, 0);
+                    let _ = fd.op_set_input(op, zero, slot as int4);
+                } else if let Some(def) = fd.vbank().get(vn).and_then(|v| v.get_def()) {
+                    work.push(def);
+                }
+            }
+        }
+    }
+
     /// (kuna) Is `vn` an `x ^ x` not yet folded to zero, through copies?
     fn is_self_xor(fd: &Funcdata, mut vn: VarnodeId) -> bool {
         for _ in 0..8 {
@@ -3223,6 +3250,7 @@ impl JumpBasicModel {
         maxtablesize: uint4,
     ) -> KunaResult<bool> {
         self.jrange = Some(Box::new(JumpValuesRange::new()));
+        JumpBasic::zero_self_xors(fd, indop);
         JumpBasic::find_determining_varnodes(fd, &mut self.path_meld, indop, 0)?;
         let parent = fd
             .obank()

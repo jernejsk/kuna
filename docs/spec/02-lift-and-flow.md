@@ -2722,6 +2722,11 @@ the case targets.
    the stack address an x86 `xor eax,eax` clears, which is 4-aligned on i386
    and 8-aligned on x86-64 (chapter 03, §3.2), and kept only every fourth or
    eighth case of a state loop guarded by `cmp eax,0xb`.
+   Where a PIECE on the way to the branch joins such an `x ^ x`, the model reads
+   the constant zero instead (`JumpBasic::zero_self_xors`): older MSVC clears the
+   index register before loading a byte map's entry into its low byte
+   (`xor ecx,ecx; mov cl,[map+eax]`), and the search for the switch variable
+   stopped at the two inputs.
    `find_smallest_normal` picks the candidate with the smallest reaching range
    as the normalized variable — refusing a 1-byte, 256-value candidate unless a
    table LOAD lies between it and the branch (a bare byte is not evidence of a
