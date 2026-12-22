@@ -10627,7 +10627,10 @@ one executable region with its data in it, so a 64-bit one based at 0x10000 or
 above is read whole (`engine.rs (raw_words_name_code)`): an aligned 64-bit word
 that holds one of its addresses is a pointer, where a 32-bit word or a smaller
 address may be two fields or a size. There a target that itself holds such a word
-is data, a table one entry of which points at another. Every target
+is data, a table one entry of which points at another. In a raw image or a memory
+map the target of a 64-bit word at 0x10000 or above may leave its gap as one a
+relocation names may: `mov w3, #1; b do_ls`, where nothing else reaches `do_ls`,
+is a stub and not a misread word. Every target
 passes the containment model above. Unlike the ARM object-file scan, the accepted
 targets are roots of the inventory closure: the function a callback
 struct names is walked and its callees listed, and in a memory map raw
