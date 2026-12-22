@@ -10718,6 +10718,9 @@ validate. An accepted entry is dropped when it lies in a run of at least five
 printable bytes that starts after a NUL, or at the start of the executable range,
 and ends at one. On 32-bit ARM a run that ends with `bx lr` (`pG`) is kept as code.
 The dropped candidate still claims its body, so the inventory only loses entries.
+On ARM32 an entry on the NUL right before such a run is dropped as well: the
+address of a string at an odd address reads as a Thumb pointer to it. The pointer
+scan of a memory map's code (`kuna_mapgaps.rs (MapGaps::pointer_starts)`) drops both.
 
 (kuna, GH-299) No gap entry starts on a literal-pool word: `aifpoolslide`
 (default-on; `decompiler/crates/kuna-analysis/src/analyzers/aif/kuna_aifpoolslide.rs`).

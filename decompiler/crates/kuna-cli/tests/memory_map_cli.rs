@@ -151,6 +151,26 @@ fn a_prologue_after_a_return_is_a_function_start() {
     assert_eq!(starts(&["--option", "funcstart_patterns", "off"]), [0x0]);
 }
 
+/// The words at 0x8018 name the callback at 0x8004 and the string at 0x800b,
+/// whose odd address reads as a Thumb pointer to the NUL before it. From there
+/// the bytes decode up to a `bx lr` (`pG`).
+#[test]
+fn a_string_at_an_odd_address_is_no_function() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut code = vec![0x11, 0x20, 0x70, 0x47, 0x01, 0x20, 0x70, 0x47, 0, 0, 0];
+    code.extend(b"aBCpG on\0");
+    code.extend([0x03, 0x20, 0x70, 0x47]);
+    code.extend(0x8005u32.to_le_bytes());
+    code.extend(0x800bu32.to_le_bytes());
+    std::fs::write(dir.path().join("flash.bin"), code).unwrap();
+    let map = dir.path().join("m.map");
+    let lines = "target ARM:LE:32:v7:default\nisa thumb\nregion 0x8000 r-x file=flash.bin\nentry 0x8001\nentry 0x8015\n";
+    std::fs::write(&map, lines).unwrap();
+    let doc = json(&["functions", map.to_str().unwrap(), "--memory-map", "--json"]);
+    let starts: Vec<u64> = doc["functions"].as_array().unwrap().iter().map(|f| f["address"].as_u64().unwrap()).collect();
+    assert_eq!(starts, [0x8000, 0x8004, 0x8014], "{doc}");
+}
+
 #[test]
 fn a_frame_push_past_an_early_return_is_no_function_start() {
     let dir = tempfile::tempdir().unwrap();
