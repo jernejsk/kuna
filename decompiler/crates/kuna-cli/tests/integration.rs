@@ -1358,3 +1358,6 @@ mod result_pieces_cli;
 
 #[path = "returned_width_cli.rs"]
 mod returned_width_cli;
+
+#[path = "loop_switch_cli.rs"]
+mod loop_switch_cli;

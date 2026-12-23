@@ -2279,6 +2279,8 @@ pub struct JumpBasicModel {
     /// (kuna `switchrunon`) The sanity check cut rows that ran on into other
     /// functions, so no cut row is dispatched.
     run_on: bool,
+    /// (kuna) The sanity check dropped rows of the table.
+    shortened: bool,
     /// (kuna `switchrunonguard`) The sanity check kept a set of values that
     /// is not a prefix of the range, so the table is built again from them.
     rebuild: bool,
@@ -2312,6 +2314,7 @@ impl JumpBasicModel {
             label_rows: None,
             rows_rejected: false,
             run_on: false,
+            shortened: false,
             rebuild: false,
             jrange: None,
             path_meld: PathMeld::new(),
@@ -5340,6 +5343,7 @@ impl JumpModel for JumpBasicModel {
         if self.unguarded(fd) {
             if let Some(kept) = self.own_values(fd, addresstable) {
                 self.keep_values(kept);
+                self.shortened = true;
                 return Ok(true);
             }
             if let Some(own) = Self::own_rows(fd, &addresstable[..i]) {
@@ -5357,6 +5361,7 @@ impl JumpModel for JumpBasicModel {
             }
         }
         if i != addresstable.len() {
+            self.shortened = true;
             addresstable.truncate(i);
             self.jrange_range_mut().truncate(i as int4);
             if let Some(lc) = loadcounts {
@@ -5387,6 +5392,7 @@ impl JumpModel for JumpBasicModel {
         self.label_rows = None;
         self.rows_rejected = false;
         self.run_on = false;
+        self.shortened = false;
         self.rebuild = false;
         self.jrange = None;
         self.path_meld.clear();
@@ -7041,8 +7047,8 @@ impl JumpTable {
     /// adopts the targets the late model recorded with the multistage hint, so
     /// flow follows every case of the table.
     pub fn kuna_adopt_multistage_targets(&mut self, targets: &[Address], restored_reentry: bool) -> bool {
-        if self.addresstable.len() == 1 && targets.len() > 1
-            && (!restored_reentry || targets.contains(&self.addresstable[0])) {
+        if targets.len() > self.addresstable.len()
+            && (self.addresstable.len() == 1 && !restored_reentry || self.addresstable.iter().all(|address| targets.contains(address))) {
             self.addresstable = targets.to_vec();
             self.row_loads = None;
             return true;
@@ -7116,7 +7122,10 @@ impl JumpTable {
     /// not fully recovered during flow, so record the jump for a second recovery
     /// stage and request a restart.
     ///
-    /// (kuna) The current model's own targets are recorded with the hint, since
+    /// (kuna) So is a table of a few addresses that the current model has more of: a
+    /// loop's switch whose first index is a comparison was read as two cases, and only
+    /// the cases themselves compute the others. The current model's own targets are
+    /// recorded with the hint, since
     /// the second flow-time stage repeats the first one's view of the function
     /// and can recover the same single address. A jump is restarted at most once,
     /// and only when every value in the model's range passes the guards on its
@@ -7126,10 +7135,17 @@ impl JumpTable {
     /// table.
     fn request_multistage(&self, fd: &mut Funcdata) -> bool {
         let Some(model) = self.jmodel.as_ref() else { return false };
-        if self.addresstable.len() != 1
-            || model.get_table_size() <= 1
+        if self.addresstable.is_empty()
+            || model.get_table_size() <= self.addresstable.len() as int4
             || fd.get_override().query_multistage_jumptable(&self.opaddress)
         {
+            return false;
+        }
+        // The rows a cut dropped are another function's.
+        let cut = self.origmodel.as_ref()
+            .and_then(|model| model.as_any().downcast_ref::<JumpBasicModel>())
+            .is_some_and(|model| model.shortened || model.run_on);
+        if cut && self.addresstable.len() > 1 {
             return false;
         }
         let Some(indirect) = self.indirect else { return false };
@@ -7141,7 +7157,10 @@ impl JumpTable {
             return false;
         }
         let mut targets = Vec::new();
-        if model.build_addresses(fd, indirect, &mut targets, None, None).is_err() || targets.len() <= 1 {
+        if model.build_addresses(fd, indirect, &mut targets, None, None).is_err()
+            || targets.len() <= self.addresstable.len()
+            || self.addresstable.len() > 1 && !self.addresstable.iter().all(|address| targets.contains(address))
+        {
             return false;
         }
         let jump = self.opaddress.get_offset();
@@ -7328,7 +7347,7 @@ impl JumpTable {
     /// Check if this jump-table requires an additional recovery stage
     /// (C++ `JumpTable::checkForMultistage`, `jumptable.cc:2865`).
     pub fn check_for_multistage(&mut self, fd: &Funcdata) -> KunaResult<bool> {
-        if self.flow_addresses_proven || self.addresstable.len() != 1 {
+        if self.flow_addresses_proven || self.addresstable.is_empty() {
             return Ok(false);
         }
         if self.partial_table {
@@ -7343,7 +7362,8 @@ impl JumpTable {
         let Some(addr) = self.indirect.and_then(|op| fd.obank().get(op)).map(|op| op.get_addr().clone()) else {
             return Ok(false);
         };
-        if fd.get_override().query_multistage_jumptable(&addr) {
+        let wider = fd.get_override().multistage_targets(&addr).is_some_and(|targets| targets.len() > self.addresstable.len());
+        if (self.addresstable.len() == 1 || wider) && fd.get_override().query_multistage_jumptable(&addr) {
             self.partial_table = true; // Mark that we need additional recovery
             return Ok(true);
         }
