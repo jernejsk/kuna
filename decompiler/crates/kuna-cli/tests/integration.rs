@@ -1216,3 +1216,6 @@ mod arm_init_mode_cli;
 
 #[path = "printf_pad_cli.rs"]
 mod printf_pad_cli;
+
+#[path = "i386_extern_call_cli.rs"]
+mod i386_extern_call_cli;

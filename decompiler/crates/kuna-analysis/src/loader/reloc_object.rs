@@ -655,7 +655,7 @@ pub fn layout_relocatable(file: &object::File, fmt: &dyn ObjectFormat) -> RelocL
                     RelocationTarget::Symbol(sym_idx) => {
                         // Instruction branches mark even STT_NOTYPE undefined symbols
                         // as callable externs, including r_types object leaves Unknown.
-                        if spec.targets_code() {
+                        if spec.targets_code() || is_x86_branch(architecture, r_type, &laid[li].data[..off]) {
                             code_externs.insert(sym_idx);
                         }
                         resolve_symbol(
@@ -1007,6 +1007,19 @@ fn descriptor_entries(
 /// `sub_60` beside the real function. Passes that would do that ask here first.
 pub fn is_synthetically_laid_out(file: &object::File) -> bool {
     crate::loader::format::detect(file).is_ok_and(|f| f.relocatable_layout(file))
+}
+
+/// Whether the PC-relative field after `before` is the target of an x86 `call`
+/// or `jmp`. Without PIC, gcc names an extern callee with a plain `PC32`
+/// relocation and an untyped symbol, as it does a datum; no operand encoding
+/// puts `E8` or `E9` before a PC-relative data field.
+fn is_x86_branch(architecture: Architecture, r_type: Option<u32>, before: &[u8]) -> bool {
+    let pc32 = match architecture {
+        Architecture::I386 => object::elf::R_386_PC32,
+        Architecture::X86_64 | Architecture::X86_64_X32 => object::elf::R_X86_64_PC32,
+        _ => return false,
+    };
+    r_type == Some(pc32) && matches!(before, [.., 0xE8 | 0xE9])
 }
 
 fn relocation_name(architecture: Architecture, r_type: u32) -> &'static str {
