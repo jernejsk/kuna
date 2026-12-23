@@ -129,5 +129,5 @@ Use the guide for the part you are changing.
 - **Native engine** · [Phases](phases.md) · [Modes](modes.md) · [Options](options.md) · [Default decisions](option-surface-study.md) · [Language recovery](multilang.md) · [Analysis tier](missing-ghidra-analyses.md)
 - **JVM engine** · [Usage](jvm.md) · [Options](options-jvm.md) · [Benchmarks](jvm-benchmark.md)
 - **Front-ends and processors** · [CLI](cli.md) · [Ghidra](ghidra-integration.md) · [Browser](web-integration.md) · [SLEIGH specs](sleigh-specs.md)
-- **Development tools** · [Improvement pipeline](improvement-pipeline.md) · [RE pipeline](re-pipeline.md) · [DecBench](decbench-loop.md) · [Observatory](observatory.md) · [Pre-PR checks](prepr.md)
+- **Development tools** · [Improvement pipeline](improvement-pipeline.md) · [RE pipeline](re-pipeline.md) · [DecBench](decbench-loop.md) · [Observatory](observatory.md) · [Pre-PR checks](prepr.md) · [Equivalence checker](equivalence.md)
 - **Build and release** · [Dev container](devcontainer.md) · [Nightly CI](nightly.md) · [Release process](release.md)
