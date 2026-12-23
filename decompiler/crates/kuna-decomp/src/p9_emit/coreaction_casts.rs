@@ -740,8 +740,15 @@ fn get_input_cast_extension(
     op: OpId,
     slot: int4,
 ) -> Option<Rc<Datatype>> {
+    // (kuna) A byte of no known type prints as a `char`: `(unsigned int)(p->e | 0x18)`
+    // would extend its sign.
+    let byte = data.get_arch().types_rc().filter(|_| data.get_arch().unknown_byte_is_char)
+        .and_then(|types| types.get_base(1, type_metatype::TYPE_INT).ok());
     let needs = {
-        let ctx = FuncdataCastContext::new(data);
+        let mut ctx = FuncdataCastContext::new(data);
+        if let Some(byte) = byte {
+            ctx = ctx.with_unknown_byte_as(byte);
+        }
         let opr = ctx.op_ref(op);
         strat.check_int_promotion_for_extension(&ctx, opr)
     };
