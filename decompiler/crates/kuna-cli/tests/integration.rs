@@ -1449,3 +1449,5 @@ mod wider_use_cli;
 
 #[path = "number_not_bool_cli.rs"]
 mod number_not_bool_cli;
+#[path = "unsigned_operand_cli.rs"]
+mod unsigned_operand_cli;

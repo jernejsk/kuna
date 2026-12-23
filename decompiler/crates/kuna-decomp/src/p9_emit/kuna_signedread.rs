@@ -66,18 +66,30 @@ fn arithmetic_prints_unsigned(data: &mut Funcdata, def: OpId, depth: u32) -> boo
 }
 
 /// Does operand `vn` of `reader` print as an unsigned value at least `width`
-/// bytes wide: a `U` constant (an `unsigned int` literal unless its value needs
-/// more), a variable declared `unsigned` or `undefinedN`, an unsigned
+/// bytes wide: a constant with a `U` or too large for the signed type (an `unsigned int`
+/// literal unless its value needs more), a variable declared `unsigned` or `undefinedN`, an unsigned
 /// arithmetic expression, or another expression of unsigned type?
 fn operand_prints_unsigned(data: &mut Funcdata, vn: VarnodeId, reader: OpId, width: int4, depth: u32) -> bool {
     let Some(v) = data.vbank().get(vn) else { return false };
     if v.is_constant() {
-        let literal = if v.get_offset() <= 0xffff_ffff { 4 } else { 8 };
-        return v.is_unsigned_print() && literal >= width;
+        let (value, size) = (v.get_offset(), v.get_size());
+        let literal = if value <= 0xffff_ffff { 4 } else { 8 };
+        // `0xffffffe8` needs no suffix to be unsigned. Of a signed type it prints as `-0x18`.
+        let large = matches!(size, 4 | 8) && value >> (8 * size - 1) != 0
+            && matches!(data.vn_high_type_read_facing(vn, reader).get_metatype(), type_metatype::TYPE_UINT | type_metatype::TYPE_UNKNOWN);
+        let suffixed = data.vbank().get(vn).is_some_and(|v| v.is_unsigned_print());
+        return (suffixed || large) && literal >= width;
     }
+    let size = v.get_size();
     let implied = v.is_written() && !v.is_explicit();
     if implied {
         let def = v.get_def().expect("written varnode has a def");
+        // `unsigned int __builtin_bswap32(unsigned int)`.
+        let swaps = data.obank().get(def).filter(|d| d.code() == OpCode::CPUI_CALLOTHER).and_then(|d| d.get_in(0)).and_then(|id| data.vbank().get(id))
+            .is_some_and(|id| matches!(id.get_offset() as u32, crate::userop::BUILTIN_BSWAP32 | crate::userop::BUILTIN_BSWAP64));
+        if swaps {
+            return size >= width;
+        }
         let inherits = data.obank().get(def).is_some_and(|d| crate::typeop::type_op_info(d.code()).inherits_sign());
         if inherits {
             return depth > 0 && arithmetic_prints_unsigned(data, def, depth - 1);

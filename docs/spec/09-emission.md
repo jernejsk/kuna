@@ -1249,6 +1249,8 @@ size (`decompiler/crates/kuna-decomp/src/p9_emit/kuna_signedread.rs (cast)`),
 and the read prints `(unsigned long)(int)(a1 - 1U) >> 6`. The suffix stays: an
 unsigned reader of the same expression (`4 < a4 + 2U`) still needs it. This is
 a correctness fix with no option.
+A literal too large for the signed type is unsigned without a suffix, `0xffffffe8 - x`, and
+so is `__builtin_bswap32(x)`. `kuna-cli/tests/unsigned_operand_cli.rs` pins both.
 
 **An unsigned read of an expression C evaluates as signed (kuna).** The
 mirror case: C promotes an operand narrower than `int` to `int`, so
