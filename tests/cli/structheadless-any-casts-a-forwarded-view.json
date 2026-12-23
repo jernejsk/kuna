@@ -4,7 +4,10 @@
   "cmd": [
     "{{KUNA}}",
     "decompile-all",
-    "{{BIN}}"
+    "{{BIN}}",
+    "--option",
+    "structmerge",
+    "off"
   ],
   "cwd": "{{WORK}}",
   "env": {
@@ -33,5 +36,5 @@
     ]
   },
   "notes": "DEFAULT: `f8` hands its record whole to `g8`, whose own record is another name, so the call casts. `main` uses the stripped global `D` as an `int *` and as `tick`'s record: the name survives and only `tick`'s argument is cast. `back` forms the address 8 bytes before its pointer, so it keeps `void *` rather than print `&a0[-1]`.",
-  "probe_id": "a-28f0732e87de"
+  "probe_id": "p-18cd3ce4e8c7"
 }

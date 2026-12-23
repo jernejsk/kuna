@@ -1209,3 +1209,6 @@ mod varhomes_cli;
 
 #[path = "raw_pool_constants_cli.rs"]
 mod raw_pool_constants_cli;
+
+#[path = "one_record_cli.rs"]
+mod one_record_cli;

@@ -161,6 +161,9 @@ const AGGRESSIVE_OVERRIDES: &[(&str, &str)] = &[
     // `AUTO_OVERRIDES`) is what makes valid C the default RENDERING for every
     // real binary without touching the corpus.
     ("ctypes", "on"),
+    // (kuna) One record for one object: what a function hands its helpers is the record
+    // each of them reads a part of.
+    ("structmerge", "object"),
     // (kuna) Print a partial access no member names as a typed pointer access
     // instead of Ghidra's `name._<off>_<size>_`. A shipped default; kept so the
     // preset owns it.
@@ -447,8 +450,9 @@ mod tests {
         }
         // Every aggressive override turns its option on; `aif` takes its aligned
         // cursor, `returndup` its shipped `auto`, `ppc32picimports` its `abi` proof
-        // and `voidtailreturn` its shipped `break`.
-        let valued = [("aif", "strict"), ("returndup", "auto"), ("ppc32picimports", "abi"), ("voidtailreturn", "break")];
+        // `voidtailreturn` its shipped `break`, and `structmerge` its widest value.
+        let valued = [("aif", "strict"), ("returndup", "auto"), ("ppc32picimports", "abi"), ("voidtailreturn", "break"),
+            ("structmerge", "object")];
         for pair in valued {
             assert!(agg.contains(&pair), "aggressive must set `{} {}`", pair.0, pair.1);
         }

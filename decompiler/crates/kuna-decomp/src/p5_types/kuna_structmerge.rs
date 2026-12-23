@@ -124,6 +124,9 @@ pub enum StructMergeMode {
     /// A record carries the claims of every parameter a pointer to it is passed
     /// to ([`crate::kuna_structflow`]); the shape rule of `Siblings` stays off.
     Flow,
+    /// `Flow`, and a record several readers corroborate reaches the ones that read
+    /// little of it.
+    Object,
 }
 
 impl StructMergeMode {
@@ -134,11 +137,16 @@ impl StructMergeMode {
 
     /// Does the merge through calls act?
     pub fn flows(self) -> bool {
-        self == StructMergeMode::Flow
+        matches!(self, StructMergeMode::Flow | StructMergeMode::Object)
+    }
+
+    /// Does a corroborated record reach every reader of the object?
+    pub fn whole(self) -> bool {
+        self == StructMergeMode::Object
     }
 }
 
-/// (kuna) Parse `option structmerge off|siblings|flow`; the caller writes the live field.
+/// (kuna) Parse `option structmerge off|siblings|flow|object`; the caller writes the live field.
 pub struct OptionStructMerge;
 
 impl OptionStructMerge {
@@ -151,9 +159,10 @@ impl OptionStructMerge {
             "off" => StructMergeMode::Off,
             "siblings" => StructMergeMode::Siblings,
             "flow" => StructMergeMode::Flow,
+            "object" => StructMergeMode::Object,
             other => {
                 return Err(KunaError::parse(format!(
-                    "Unknown structmerge value: {other} (expected off|siblings|flow)"
+                    "Unknown structmerge value: {other} (expected off|siblings|flow|object)"
                 )))
             }
         };
