@@ -1314,3 +1314,5 @@ mod constant_switch_cli;
 mod bool_argument_cli;
 #[path = "kept_registers_cli.rs"]
 mod kept_registers_cli;
+#[path = "arith_shapes_cli.rs"]
+mod arith_shapes_cli;

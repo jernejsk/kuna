@@ -4588,6 +4588,21 @@ where that rule can match every reader, or where no value of `V` reaches the car
 (`loses_carry`). `kuna-cli/tests/reciprocal_carry_cli.rs` pins an ARM division whose last
 shift is predicated.
 
+(kuna) `kuna_arithidiom.rs` reads more of what compilers make of a division and of a
+count: `((x - h >> 1) + h) >> s` for a reciprocal with one bit more than the register has
+(`carried_quotient`), a mask of the high half in place of a shift (`rounded_term`), the
+sign of `x` taken from its upper bytes (`extended_part`) or from its product with a
+positive constant (`product_sign`), and the eight byte counts of `cnt`; `addv` added up
+(`counted_bytes`), which print as `x % 7`, `x % 5`, `x / 2` and `POPCOUNT(x)`.
+`kuna-cli/tests/arith_shapes_cli.rs` pins them.
+
+(kuna) **What an i386 scratch register holds at entry.** gcc writes the low part of a
+register, computes with all of it, and returns a byte. The upper part of `eax`, `ecx` or
+`edx` that the caller, or a call, left there became a parameter in front of the real
+ones. Where only an upper part is read and the joined value is not returned as it is, it
+reads as zero (`kuna_entrygarbage.rs (RuleEntryGarbage)`).
+`kuna-cli/tests/entry_garbage_cli.rs` pins it.
+
 (kuna) **A loop that walks one array and indexes another** (`option loopindex`, default
 on; `decompiler/crates/kuna-decomp/src/p3_dataflow/kuna_loopindex.rs`). For
 `REG[i] = table[i]` with `REG` at a constant address a compiler keeps the pointer into
