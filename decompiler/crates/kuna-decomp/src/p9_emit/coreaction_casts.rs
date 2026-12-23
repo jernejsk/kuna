@@ -377,6 +377,13 @@ fn get_input_cast_op(
         OpCode::CPUI_INT_SDIV | OpCode::CPUI_INT_SREM | OpCode::CPUI_INT_SRIGHT => {
             get_input_cast_promote_div(data, strat, op, slot, true)
         }
+        // (kuna) The bits a count sees are those of the operand's own width, so the
+        // promotion to `int` must not extend its sign into it.
+        OpCode::CPUI_POPCOUNT | OpCode::CPUI_LZCOUNT if input_size(data, op, slot) < 4 => {
+            let size = input_size(data, op, slot);
+            let unsigned = data.get_arch().types_rc()?.get_base(size, type_metatype::TYPE_UINT).ok()?;
+            promote_div_cast(data, strat, op, slot, false, unsigned)
+        }
         // TypeOpFloatInt2Float::getInputCast.
         OpCode::CPUI_FLOAT_INT2FLOAT => get_input_cast_int2float(data, strat, op, slot),
         // TypeOp::getInputCast default.
@@ -852,8 +859,26 @@ fn get_input_cast_promote_div(
     if shift && slot != 0 {
         return get_input_cast_default(data, strat, op, slot);
     }
-    let vn = data.obank().get(op)?.get_in(slot)?;
     let reqtype = input_type_local(data, op, slot);
+    promote_div_cast(data, strat, op, slot, signed_ext, reqtype)
+}
+
+/// The byte size of an operand.
+fn input_size(data: &Funcdata, op: OpId, slot: int4) -> int4 {
+    data.obank().get(op).and_then(|op| op.get_in(slot)).and_then(|vn| data.vbank().get(vn)).map_or(0, |vn| vn.get_size())
+}
+
+/// The cast to `reqtype` that an operand read at its own width needs when it is
+/// narrower than `int` and its promotion does not extend it that way.
+fn promote_div_cast(
+    data: &mut Funcdata,
+    strat: &CastStrategyC,
+    op: OpId,
+    slot: int4,
+    signed_ext: bool,
+    reqtype: Rc<Datatype>,
+) -> Option<Rc<Datatype>> {
+    let vn = data.obank().get(op)?.get_in(slot)?;
     let curtype = data.vn_high_type_read_facing(vn, op);
     let promo = {
         let ctx = FuncdataCastContext::new(data);
