@@ -200,7 +200,7 @@ pub(crate) fn seed(
     arch: &mut Architecture,
     data: &mut Funcdata,
     entry: &Address,
-    userops: ProbeUserOps,
+    userops: &ProbeUserOps,
     walk: &CalleeReturnWrites,
     storage: &[(int4, u64, int4)],
 ) {
@@ -223,7 +223,7 @@ pub(crate) fn seed(
 pub(crate) fn read_tree(
     arch: &mut Architecture,
     entry: &Address,
-    userops: ProbeUserOps,
+    userops: &ProbeUserOps,
     storage: &[(int4, u64, int4)],
 ) -> CalleeReturnWrites {
     read_tree_for(arch, entry, userops, storage, false)
@@ -235,7 +235,7 @@ pub(crate) fn read_tree(
 pub(crate) fn read_register_tree(
     arch: &mut Architecture,
     entry: &Address,
-    userops: ProbeUserOps,
+    userops: &ProbeUserOps,
     register: (int4, u64, int4),
 ) -> Rc<CalleeReturnWrites> {
     let key = key_of(entry).map(|(s, o)| (s, o, register));
@@ -252,7 +252,7 @@ pub(crate) fn read_register_tree(
 fn read_tree_for(
     arch: &mut Architecture,
     entry: &Address,
-    userops: ProbeUserOps,
+    userops: &ProbeUserOps,
     storage: &[(int4, u64, int4)],
     per_register: bool,
 ) -> CalleeReturnWrites {
@@ -292,7 +292,7 @@ fn read_tree_for(
 fn body_through_calls(
     arch: &mut Architecture,
     at: &Address,
-    userops: ProbeUserOps,
+    userops: &ProbeUserOps,
     storage: &[(int4, u64, int4)],
     per_register: bool,
 ) -> Rc<(CalleeReturnWrites, Vec<Address>)> {

@@ -967,6 +967,16 @@ an entry decoded at the wrong address all decode to, and they write nothing but
 the stack pointer and the program counter; reading one as a promise about `RAX`
 deletes the call results the rest of a function is built on.
 
+**The first return register of a pair.** ARM returns 64 bits in `r0:r1`, so `r1` is
+return storage and a scratch register, and a leaf that uses `r1` did not count as a void
+helper: `leaf(p); next(p);`, compiled with `r0` loaded once, printed as `next(leaf(p))`.
+A body that writes later registers of the class and never the first returns nothing
+(`kuna_calleeretpreserves.rs (only_scratches_later_output)`), and for the first register
+the summary answers on ARM too, where every walk reads through a mode switch
+(`leaves_alone`). The walk follows a switch once the function that holds it has been
+decompiled (`kuna_rustabi.rs (note_switches)`), and reads up to 512 instructions.
+`kuna-cli/tests/kept_argument_cli.rs` pins a leaf and a `tbb`.
+
 **A void helper that writes only memory, or calls others.** gcc at `-O2`
 allocates registers across calls to local functions whose clobbers it knows
 (`-fipa-ra`), so a caller keeps a live sum in `EAX` across a call to

@@ -326,10 +326,41 @@ pub(crate) fn callee_never_writes(
     let Some(w) = untouched_summary(data, fc, addr, size) else {
         return tree_never_writes(data, fc, addr, size);
     };
-    if writes_some_return_storage(data, fc, w) {
+    if writes_some_return_storage(data, fc, w) && !only_scratches_later_output(data, fc, w, addr, size) {
         return returns_elsewhere(data, fc, w, addr, size);
     }
     body_is_a_body(data, fc, w, addr)
+}
+
+/// Is `[addr, addr+size)` the first return register, and does the body that leaves it
+/// alone write no return storage but the registers after it?
+///
+/// A pair is returned in `r0:r1` on ARM, so `r1` is return storage and a scratch
+/// register alike. A body that writes `r1` and not `r0` returns nothing: gcc's
+/// `-fipa-ra` keeps the pointer of `leaf(p); next(p);` in `r0` over such a `leaf`.
+fn only_scratches_later_output(
+    data: &Funcdata,
+    fc: &FuncCallSpecs,
+    w: &crate::kuna_rustabi::CalleeReturnWrites,
+    addr: &Address,
+    size: int4,
+) -> bool {
+    let Some(first) = first_output(fc, addr, size) else { return false };
+    if w.store_spaces().contains(&first.get_space().get_index()) {
+        return false;
+    }
+    let manage = data.get_arch().manage();
+    w.written_ranges().iter().all(|&(idx, off, size)| {
+        let Some(space) = manage.get_space(idx) else { return true };
+        let at = Address::new(std::rc::Rc::clone(space), off);
+        characterize_preserved_output(fc, &at, size) == Containment::NoContainment
+            || fc.proto().model().output().get_entry().iter().any(|entry| {
+                entry.get_join_record().is_none()
+                    && entry.get_type() == first.get_type()
+                    && !std::ptr::eq(entry, first)
+                    && entry.justified_contain(&at, size) >= 0
+            })
+    })
 }
 
 /// The void-helper arm over the callee's whole call tree, for a callee whose
@@ -345,8 +376,8 @@ fn tree_never_writes(data: &Funcdata, fc: &FuncCallSpecs, addr: &Address, size: 
         return false;
     }
     let Some(w) = data.kuna_callee_tree_writes(entry) else { return false };
-    w.proves_untouched_for(crate::kuna_rustabi::call_model(fc.proto()), addr, size)
-        && !writes_some_return_storage(data, fc, w)
+    leaves_alone(fc, w, addr, size)
+        && (!writes_some_return_storage(data, fc, w) || only_scratches_later_output(data, fc, w, addr, size))
         && body_is_a_body(data, fc, w, addr)
 }
 
@@ -371,7 +402,29 @@ fn untouched_summary<'a>(
         return None;
     }
     let w = data.kuna_callee_ret_writes(entry)?;
-    w.proves_untouched_for(crate::kuna_rustabi::call_model(fc.proto()), addr, size).then_some(w)
+    leaves_alone(fc, w, addr, size).then_some(w)
+}
+
+/// Does the summary prove the range untouched for this call?
+///
+/// On ARM every walk reads through a mode switch, and `proves_untouched_for` then does
+/// not answer for an argument register: a value left there reaches the next call as one
+/// more argument. For the first return register that is the lesser evil. The other
+/// answer is a result the callee never made, `next(leaf(p))` for `leaf(p); next(p)`.
+fn leaves_alone(fc: &FuncCallSpecs, w: &crate::kuna_rustabi::CalleeReturnWrites, addr: &Address, size: int4) -> bool {
+    w.proves_untouched_for(crate::kuna_rustabi::call_model(fc.proto()), addr, size)
+        || w.proves_untouched(addr, size) && first_output(fc, addr, size).is_some()
+}
+
+/// The entry of the first register of its class that the convention returns values in,
+/// when that is `[addr, addr+size)`.
+fn first_output<'a>(fc: &'a FuncCallSpecs, addr: &Address, size: int4) -> Option<&'a crate::fspec::ParamEntry> {
+    let single = |entry: &&crate::fspec::ParamEntry| {
+        entry.get_join_record().is_none() && entry.get_space().get_type() == spacetype::IPTR_PROCESSOR
+    };
+    let mut registers = fc.proto().model().output().get_entry().iter().filter(single);
+    let holds = registers.clone().find(|entry| entry.justified_contain(addr, size) >= 0)?;
+    registers.find(|entry| entry.get_type() == holds.get_type()).filter(|first| std::ptr::eq(*first, holds))
 }
 
 /// The value-returning arm: a body that recorded a write to the call's return
