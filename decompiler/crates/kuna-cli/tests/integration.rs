@@ -1200,3 +1200,6 @@ mod varhomes_cli;
 
 #[path = "aarch64_addv_cli.rs"]
 mod aarch64_addv_cli;
+
+#[path = "aarch64_word_writes_cli.rs"]
+mod aarch64_word_writes_cli;

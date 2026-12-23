@@ -200,7 +200,8 @@ on the base and agrees with the Rust compiler on the corrected spec.
 
 The `addv` constructors into a byte register change the AArch64 entry again: the rest
 of the vector register is cleared. The digest was regenerated with `slacomp`, which
-reproduces the previous AArch64 digest on the previous sources.
+reproduces the previous AArch64 digest on the previous sources. So it was once more for
+the `zext_rs` macro, which writes all of an X register at once.
 
 The RISC-V entry includes the Zcmp/Zcmt constructors (`riscv.zc.sinc`), the
 `Zcmp` context bit and the `c.fsdsp` guard on it. Its digest was regenerated
