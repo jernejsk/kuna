@@ -1443,3 +1443,6 @@ mod hidden_result_tree_cli;
 
 #[path = "unread_past_a_pad_cli.rs"]
 mod unread_past_a_pad_cli;
+
+#[path = "wider_use_cli.rs"]
+mod wider_use_cli;
