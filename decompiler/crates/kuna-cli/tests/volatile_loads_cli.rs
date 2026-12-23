@@ -44,7 +44,7 @@ fn unused_multiple_load_destinations_keep_their_volatile_reads() {
                         path.to_str().unwrap(),
                         "0x1000",
                         "--addr",
-                        "--raw-image",
+                        "--raw-image", "--option", "unmappedvolatile", "off",
                         "--base",
                         "0x1000",
                         "--target",
@@ -109,7 +109,7 @@ fn decompile_raw(hex: &str, target: &str, volatile: Option<&str>) -> String {
         path.to_str().unwrap(),
         "0x1000",
         "--addr",
-        "--raw-image",
+        "--raw-image", "--option", "unmappedvolatile", "off",
         "--base",
         "0x1000",
         "--target",
@@ -206,7 +206,7 @@ fn a_volatile_data_assertion_keeps_each_read_in_decompile_all() {
             path.to_str().unwrap(),
             "--addr",
             "0x400000",
-            "--raw-image",
+            "--raw-image", "--option", "unmappedvolatile", "off",
             "--base",
             "0x400000",
             "--target",
@@ -252,7 +252,7 @@ fn volatile_typedef_data_preserves_scalar_and_array_reads() {
                 path.to_str().unwrap(),
                 "--addr",
                 "0x400000",
-                "--raw-image",
+                "--raw-image", "--option", "unmappedvolatile", "off",
                 "--base",
                 "0x400000",
                 "--target",
@@ -305,7 +305,7 @@ fn volatile_struct_data_reads_name_the_covered_field() {
             path.to_str().unwrap(),
             "--addr",
             "0x400000",
-            "--raw-image",
+            "--raw-image", "--option", "unmappedvolatile", "off",
             "--base",
             "0x400000",
             "--target",
@@ -331,7 +331,7 @@ fn mapped_volatile_access(command: &str, hex: &str, declaration: &str) -> String
     let path = common::scratch_file("volatile-access-width", "bin");
     std::fs::write(&path, image).unwrap();
     let (out, err, code) = common::run_kuna(&[
-        command, path.to_str().unwrap(), "--addr", "0x400000", "--raw-image",
+        command, path.to_str().unwrap(), "--addr", "0x400000", "--raw-image", "--option", "unmappedvolatile", "off",
         "--base", "0x400000", "--target", "x86:LE:64:default:gcc", "--assert-strict",
         "--assert", "typedef struct One { int value; };",
         "--assert", "typedef typedef volatile struct One VolOne;",
@@ -404,7 +404,7 @@ fn inferred_simd_temporaries_have_scalar_declarations() {
             path.to_str().unwrap(),
             "--addr",
             "0x400000",
-            "--raw-image",
+            "--raw-image", "--option", "unmappedvolatile", "off",
             "--base",
             "0x400000",
             "--target",
@@ -429,7 +429,7 @@ fn loaded_simd_temporaries_keep_array_declarations() {
     let path = common::scratch_file("simd-loaded-declaration", "bin");
     std::fs::write(&path, image).unwrap();
     let (out, err, code) = common::run_kuna(&[
-        "decompile", path.to_str().unwrap(), "--addr", "0x400000", "--raw-image",
+        "decompile", path.to_str().unwrap(), "--addr", "0x400000", "--raw-image", "--option", "unmappedvolatile", "off",
         "--base", "0x400000", "--target", "x86:LE:64:default:gcc",
     ]);
     std::fs::remove_file(path).unwrap();

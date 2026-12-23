@@ -1247,3 +1247,6 @@ mod arith_idioms_cli;
 
 #[path = "raw_pool_constants_cli.rs"]
 mod raw_pool_constants_cli;
+
+#[path = "unmapped_volatile_cli.rs"]
+mod unmapped_volatile_cli;

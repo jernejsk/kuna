@@ -616,6 +616,12 @@ Three tiers:
 | if (!a) return 0; if (b) return 1; return 0; where the source returns a && b | [`boolbranch`](#boolbranch----fold--keep--return--tree-default-tree) |
 | return (a && b); where the source has two guards that return 0 | [`boolbranch`](#boolbranch----fold--keep--return--tree-default-tree) |
 | an optimized function's tail of guards returning 0 or 1 prints as one return | [`boolbranch`](#boolbranch----fold--keep--return--tree-default-tree) |
+| a comparison has its constant on the left (0x30 <= c) | [`naturalops`](#naturalops----on--off-default-off) |
+| x <= -1 or 1 <= x where the source compares with 0 | [`naturalops`](#naturalops----on--off-default-off) |
+| a + b * -8 where the source subtracts | [`naturalops`](#naturalops----on--off-default-off) |
+| a divisor or modulus prints in hexadecimal (t / 0xe10) | [`naturalops`](#naturalops----on--off-default-off) |
+| a byte swap prints as shifts and masks | [`naturalops`](#naturalops----on--off-default-off) |
+| (x & 0xff) >> 7 instead of x >> 7 & 1 | [`naturalops`](#naturalops----on--off-default-off) |
 | return -(unsigned int)(a0 == 0) & 0xfffffff6; where the source returns an error code or 0 | [`selectarith`](#selectarith----keep--ternary--auto-default-auto) |
 | v = 5 - (unsigned int)(x == 0); where the source wrote x == 0 ? 4 : 5 | [`selectarith`](#selectarith----keep--ternary--auto-default-auto) |
 | a comparison is negated, masked, multiplied or added to as a number | [`selectarith`](#selectarith----keep--ternary--auto-default-auto) |
@@ -1185,6 +1191,11 @@ Three tiers:
 | UBSan reports a signed integer overflow in a recompiled 32-bit addition | [`wrapadd`](#wrapadd----on--off-default-off) |
 | a sign-extended 32-bit sum differs from the binary at INT32_MAX in recompiled output | [`wrapadd`](#wrapadd----on--off-default-off) |
 | (long)(a + 1) where the machine wraps at 32 bits | [`wrapadd`](#wrapadd----on--off-default-off) |
+| firmware prints while (true) {} after a register write and the rest of the function is missing | [`unmappedvolatile`](#unmappedvolatile----on--off-default-on) |
+| a register write of a firmware image is missing | [`unmappedvolatile`](#unmappedvolatile----on--off-default-on) |
+| two writes in a row to one device register print as one | [`unmappedvolatile`](#unmappedvolatile----on--off-default-on) |
+| a dummy read of a device register disappears | [`unmappedvolatile`](#unmappedvolatile----on--off-default-on) |
+| one read-modify-write of a register prints as several writes | [`unmappedvolatile`](#unmappedvolatile----on--off-default-on) |
 | a raw ARM image prints register accesses through dat_ globals | [`poolconst`](#poolconst----on--off-default-on) |
 | *(unsigned int *)dat_8110 = 1; instead of the peripheral address | [`poolconst`](#poolconst----on--off-default-on) |
 | a constant in a raw firmware image prints as an unread global | [`poolconst`](#poolconst----on--off-default-on) |
@@ -2396,6 +2407,14 @@ The control surface: each of these can make output worse on the wrong source sha
 - **Where / provenance:** P3/simplification-quiescence · kuna · structure-recovery · decbench-boolbranch
 - **Example:** `option boolbranch keep`
 
+### `naturalops` -- on | off, default `off`
+
+- **Symptoms:** a comparison has its constant on the left (0x30 <= c); x <= -1 or 1 <= x where the source compares with 0; a + b * -8 where the source subtracts; a divisor or modulus prints in hexadecimal (t / 0xe10); a byte swap prints as shifts and masks; (x & 0xff) >> 7 instead of x >> 7 & 1.
+- **What it does:** Print integer operators the way C is written. The analysis has only `less than` and addition, so a constant lands on the left of a comparison (`if (0x30 <= c)`), a sign test reads `n <= -1` and a subtracted product reads `v3 + v15 * -8`; a divisor prints in the base its digits suggest (`t / 0xe10`). `on` prints `c >= 0x30`, `n < 0`, `n > 0` for `1 <= n`, `v3 - v15 * 8`, `v3 - 0x80` and `t / 3600` (a power of two above 1024 stays hexadecimal). P3 `RuleNaturalBits` also names an expression whose bytes are another value's in reverse `__builtin_bswap16`, `32` or `64`, however it is spelled, and turns `(x & 0x7ff) >> 10` into `x >> 10 & 1`. Every form has the same value for every input. C output only, except the two rules; the two comparisons of a `rangetest` split keep their order.
+- **When to flip:** The `auto` mode of the command line, and the `aggressive` and `fast` presets, turn it on. Set off to diff against upstream Ghidra output or older kuna output, or to see the order in which the analysis holds the operands.
+- **Where / provenance:** P9/condition-form · kuna · presentation · kuna-naturalops
+- **Example:** `option naturalops on`
+
 ### `selectarith` -- keep | ternary | auto, default `auto`
 
 - **Symptoms:** return -(unsigned int)(a0 == 0) & 0xfffffff6; where the source returns an error code or 0; v = 5 - (unsigned int)(x == 0); where the source wrote x == 0 ? 4 : 5; a comparison is negated, masked, multiplied or added to as a number; (unsigned int)(c) * 3 + 1 where the source selects between two constants; need the exact setcc/sbb arithmetic instead of the select it computes.
@@ -3515,6 +3534,14 @@ Part of the decompiler; not the control surface. Flip only to reproduce upstream
 - **When to flip:** Turn on when the emitted C must be free of signed-overflow undefined behavior, e.g. before recompiling it with sanitizers or comparing it against the binary; MIPS `addiu` and RISC-V `addw` results that are sign-extended into 64-bit registers are the usual source. Off by default because the casts land on every widened int sum such as `return a0 + 3;`.
 - **Where / provenance:** P9/cast-policy · kuna · correctness-fix · widened-signed-add
 - **Example:** `option wrapadd on`
+
+### `unmappedvolatile` -- on | off, default `on`
+
+- **Symptoms:** firmware prints while (true) {} after a register write and the rest of the function is missing; a register write of a firmware image is missing; two writes in a row to one device register print as one; a dummy read of a device register disappears; one read-modify-write of a register prints as several writes.
+- **What it does:** In a bare-metal image, treat every address outside the image as volatile: each access in the code is an access in the output, in order. Firmware reaches its peripherals at fixed addresses, and as ordinary global memory two writes in a row to one register print as the last, a read whose value is unused disappears, and a poll of the register just written folds to the value written, so `*r = 0x80000030; while (*r >> 31) {}` is an endless loop and everything after it is dropped. Bare metal is a raw image given without a memory map (a map states its volatile regions itself; a 16-bit x86 image has its own memory layout), an ELF object file, and an ELF executable without a dynamic section or an interpreter: an address in none of its sections is a number the source wrote, since a variable of another object is a relocation. Nothing there says which address is a device and which is RAM, so all of them keep their accesses. `kuna-analysis/src/loader/kuna_unmappedvolatile.rs` paints the ranges once the options are known.
+- **When to flip:** On by default. Set off when the addresses outside the image are ordinary RAM and the repeated loads of a global hide the code, or give a memory map with the device regions marked `volatile`.
+- **Where / provenance:** P2/flow-classification · kuna · correctness-fix · kuna-unmappedvolatile
+- **Example:** `option unmappedvolatile off`
 
 ### `poolconst` -- on | off, default `on`
 

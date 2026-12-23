@@ -1036,6 +1036,9 @@ pub struct Architecture {
     /// (kuna `poolconst`) The words of the raw image that code may write; `None` for
     /// any other input.
     pub kuna_pool_words: Option<crate::p2_lift::kuna_poolconst::PoolWords>,
+    /// (kuna `unmappedvolatile`) In a raw image, an address outside the image is device
+    /// memory until a memory map says otherwise.
+    pub unmapped_volatile: bool,
     /// (kuna) Guard a persistent global only at the calls next to its accesses
     /// once a pass would build this many guards, `None` to keep them all
     /// (option `persistcalls`).
@@ -1608,6 +1611,9 @@ pub struct Architecture {
     /// (kuna `tailjoin`) A function tail the compiler copied into a returning
     /// `if` arm prints once, after the `if` ([`crate::p8_structure::kuna_tailjoin`]).
     pub tail_join: bool,
+    /// (kuna `naturalops`) Print integer operators the way C is written
+    /// ([`crate::p9_emit::kuna_naturalops`]).
+    pub natural_ops: bool,
     /// (kuna `selectarith`) How arithmetic over one comparison's 0/1 result
     /// prints ([`crate::p9_emit::kuna_selectarith`]).
     pub select_arith: crate::p9_emit::kuna_selectarith::SelectArith,
@@ -2983,6 +2989,7 @@ impl Architecture {
             cache_return: true, // (kuna) option cachereturn; reset_defaults sets the shipped default
             pool_const: true, // (kuna) option poolconst
             kuna_pool_words: None,
+            unmapped_volatile: true, // (kuna) option unmappedvolatile
             readonly_calls: Some(crate::p3_dataflow::heritage::READONLY_CROSS_PRODUCT),
             persist_calls: Some(crate::p3_dataflow::heritage::PERSIST_CROSS_PRODUCT),
             narrow_args: true,
@@ -3094,6 +3101,7 @@ impl Architecture {
             flag_hoist: false, // (kuna) option flaghoist; reset_defaults sets the shipped default
             bool_ret_tree: false, // (kuna) option boolbranch tree; reset_defaults sets the shipped default
             tail_join: false, // (kuna) option tailjoin; reset_defaults sets the shipped default
+            natural_ops: false, // (kuna) option naturalops
             select_arith: crate::p9_emit::kuna_selectarith::SelectArith::Keep, // (kuna) option selectarith; reset_defaults sets the shipped default
             acle_intrinsics: false, // (kuna) option acleintrinsics; reset_defaults sets the shipped default
             cortexmpriv_inject: None, // (kuna) set by init_userops_and_fixups when the language declares the user-op
@@ -3395,6 +3403,7 @@ impl Architecture {
         self.end_ptr_bound = true; // (kuna) DIV-177 default-on: a pointer walk's end bound renders on its own buffer (0/675 ablation)
         self.call_mechanism_mode = crate::kuna_callmechanisms::CallMechanismMode::Auto; // (kuna) option callmechanisms default `auto`: the PPC64 cspecs' uponreturn stores r2Save at 0x28(r1), the TOC save slot only under ELFv1, so on an image whose ELFv1 function descriptors the loader validated (a linked image's or an object's .opd) a return payload is installed only at a call whose next instruction reloads the slot it stores. Gated on that loader fact, which the XML bootstrap never sets, so it is structurally inert on the datatest corpus (0/675); `on` installs them on any image, `off` on none
         self.pool_const = true; // (kuna) option poolconst
+        self.unmapped_volatile = true; // (kuna) option unmappedvolatile
         self.readonly_calls = Some(crate::p3_dataflow::heritage::READONLY_CROSS_PRODUCT);
         self.persist_calls = Some(crate::p3_dataflow::heritage::PERSIST_CROSS_PRODUCT);
         self.narrow_args_callers = true; // (kuna) option narrowargs default `callers`: also narrow a 32-bit ARM parameter every caller of a closed function passes narrow, one of them extending it itself
@@ -3503,6 +3512,7 @@ impl Architecture {
         self.bool_ret_tree = true; // (kuna) option boolbranch default tree: the 0/1 return tails of optimized functions too
         self.tail_join = true; // (kuna) option tailjoin default on
         self.type_merge = crate::kuna_typemerge::TypeMerge::Evident; // (kuna) option typemerge default evident: same-typed values join only in one -O0 frame slot or one reloaded address
+        self.natural_ops = false; // (kuna) option naturalops
         self.select_arith = crate::p9_emit::kuna_selectarith::SelectArith::Auto; // (kuna) option selectarith default auto: arithmetic over one comparison prints as the select it computes in optimized functions
         self.acle_intrinsics = true; // (kuna) option acleintrinsics default-on; reads the AArch64 `ShowMemTag` context and AArch64 user-op names only, so inert on every other target
         self.float_globals = true; // (kuna) option floatglobals default-on
@@ -4432,6 +4442,7 @@ impl Architecture {
         ctx.x64_syscall = self.x64_syscall; // (kuna) x64syscall
         ctx.x64_syscall_memory_target = self.archid == "x86:LE:64:default:gcc";
         ctx.x64_float_lane = self.archid.starts_with("x86:LE:64:");
+        ctx.natural_ops = self.natural_ops;
         ctx.x86_32_slots = self.archid.starts_with("x86:LE:32:");
         ctx.zext_word_writes = self.archid.starts_with("x86:LE:64:") || self.archid.starts_with("AARCH64:");
         ctx.stack_args_from_registers = crate::p4_calls::kuna_passthrough::stores_registers_as_arguments(&self.archid);
@@ -5572,6 +5583,7 @@ impl Architecture {
     /// front-loaded here).
     fn register_string_builtins(&mut self) -> KunaResult<()> {
         use crate::userop::{
+            BUILTIN_BSWAP16, BUILTIN_BSWAP32, BUILTIN_BSWAP64,
             BUILTIN_KERNEL_BUG, BUILTIN_KERNEL_WARN, BUILTIN_MEMCMP, BUILTIN_MEMCPY, BUILTIN_MEMSET,
             BUILTIN_MEMSET16, BUILTIN_MEMSET32, BUILTIN_MEMSET64,
             BUILTIN_GETCHAR_UNLOCKED, BUILTIN_GETC_UNLOCKED, BUILTIN_PUTCHAR_UNLOCKED, BUILTIN_PUTC_UNLOCKED,
@@ -5622,6 +5634,10 @@ impl Architecture {
             }
             // (kuna stringcalls) the calls an inlined string loop stands for.
             for id in [BUILTIN_STRCMP, BUILTIN_STRCPY, BUILTIN_STRCAT, BUILTIN_WCSLEN, BUILTIN_WCSCPY] {
+                userops.register_builtin(id, &adapter)?;
+            }
+            // (kuna naturalops) byte swaps.
+            for id in [BUILTIN_BSWAP16, BUILTIN_BSWAP32, BUILTIN_BSWAP64] {
                 userops.register_builtin(id, &adapter)?;
             }
             // (kuna stdiomacro) glibc's inline stdio fast paths.
@@ -8240,6 +8256,9 @@ impl crate::userop::UseropTypeArchitecture for BuiltinTypeArch {
     }
     fn get_base_int(&self, size: int4) -> Rc<crate::dtype::Datatype> {
         self.types.get_base(size, type_metatype::TYPE_INT).expect("builtin: getBase(INT)")
+    }
+    fn get_base_uint(&self, size: int4) -> Rc<crate::dtype::Datatype> {
+        self.types.get_base(size, type_metatype::TYPE_UINT).expect("builtin: getBase(INT)")
     }
     fn get_type_char(&self) -> Rc<crate::dtype::Datatype> {
         self.types

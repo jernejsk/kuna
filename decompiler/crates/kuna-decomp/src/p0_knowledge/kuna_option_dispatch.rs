@@ -906,6 +906,8 @@ kuna_options! { self, p1;
         Ok(msg)
     },
     "poolconst" => on_off!(pool_const, "Raw ARM literal pool constants"),
+    "unmappedvolatile" => on_off!(unmapped_volatile, "Volatile memory outside a raw image"),
+    "naturalops" => on_off!(natural_ops, "Natural C operators"),
     "selectarith" => {
         let (mode, msg) = crate::kuna_selectarith::SelectArith::parse(p1)?;
         self.select_arith = mode;
