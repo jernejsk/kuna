@@ -1417,3 +1417,8 @@ mod jumped_with_register_cli;
 
 #[path = "unmentioned_register_cli.rs"]
 mod unmentioned_register_cli;
+#[path = "i386_stack_arguments_cli.rs"]
+mod i386_stack_arguments_cli;
+
+#[path = "freed_register_cli.rs"]
+mod freed_register_cli;

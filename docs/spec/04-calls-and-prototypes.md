@@ -7342,6 +7342,12 @@ paths is as little a result. `kuna-cli/tests/edx_left_as_found_cli.rs` pins it.
 Nor is one that on some path is the table entry a switch jumped with (`jumped_through`):
 `ldrb r1,[r0,r1]; add pc,pc,r1,lsl #2` leaves it in `r1`.
 `kuna-cli/tests/jumped_with_register_cli.rs` pins it.
+Nor is one whose low byte alone was set last (`low_part_set`): `mov $10,%dl; div %dl` uses
+`rdx` as scratch. Nor one that a path writes last with a pop that frees the stack
+(`kuna_retpushedhalf.rs (is_freed_last)`), whatever it held before.
+Where one RETURN's upper half is worked out from the argument that another leaves in
+place, that argument is the upper half there.
+`kuna-cli/tests/freed_register_cli.rs` pins these.
 
 #### (kuna) The register an epilogue pops to release the frame (`kuna_epiloguepop.rs`)
 
