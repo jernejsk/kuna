@@ -518,6 +518,10 @@ const STRUCT_SWEEP_BUDGET_PCT: usize = 5;
 /// milliseconds, and cutting it would only leave a record with two names.
 const STRUCT_SWEEP_MIN_LINES: usize = 2_000;
 
+/// The same two bounds under `structmerge object`.
+const OBJECT_SWEEP_BUDGET_PCT: usize = 25;
+const OBJECT_SWEEP_MIN_LINES: usize = 20_000;
+
 /// (kuna `callerptr`) The share of the first pass's printed lines a statement
 /// made of pointer-class votes alone may spend on redos, apart from
 /// [`CALLEE_VOTE_BUDGET_PCT`], so it never takes a redo from a committed type.
@@ -924,20 +928,30 @@ fn converge_callee_first(
         stale.sort();
         stale.dedup();
     }
-    if stale.is_empty() {
+    let reached = prog.arch().kuna_structflow.reached.clone();
+    if stale.is_empty() && reached.is_empty() {
         return;
     }
     let names = kuna_console::project::TypeNames::new(&stale);
     let naming: BTreeSet<usize> = plan
         .iter()
         .map(|&(index, _)| index)
-        .filter(|&index| slots.get(index).is_some_and(|r| names.named_by(&r)))
+        .filter(|&index| {
+            vote_key(&targets[index]).is_some_and(|key| reached.contains(&key))
+                || slots.get(index).is_some_and(|r| names.named_by(&r))
+        })
         .collect();
     let queue = naming
         .iter()
         .filter_map(|&index| Some((slots.lines(index), vote_key(&targets[index])?)))
         .collect();
-    let mut budget = (slots.printed() * STRUCT_SWEEP_BUDGET_PCT / 100).max(STRUCT_SWEEP_MIN_LINES);
+    // (kuna `structmerge object`) A record that some of its readers keep under another
+    // name is what the option is there to end, so firmware is swept whole.
+    let (percent, lines) = match prog.arch().struct_merge.whole() {
+        true => (OBJECT_SWEEP_BUDGET_PCT, OBJECT_SWEEP_MIN_LINES),
+        false => (STRUCT_SWEEP_BUDGET_PCT, STRUCT_SWEEP_MIN_LINES),
+    };
+    let mut budget = (slots.printed() * percent / 100).max(lines);
     let mut spent = 0;
     let (admitted, _) = admit_within_budget(queue, &mut budget, &mut spent);
     if kuna_decomp::kuna_calleevote::trace() {

@@ -261,3 +261,76 @@ fn a_declared_function_between_two_opposite_mode_callees_keeps_its_mode() {
     let rows = run(image.path(), "decompile-all", "0x8000", "thumb", &args);
     assert!(code(&rows, 0x8200).contains("return a0 + 3;"), "{rows:?}");
 }
+
+/// The bytes of [`ISLAND`].
+pub(crate) fn island_bytes() -> Vec<u8> {
+    hex_bytes(ISLAND)
+}
+
+fn hex_bytes(hex: &str) -> Vec<u8> {
+    (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect()
+}
+
+fn addresses(rows: &[Value]) -> Vec<u64> {
+    rows.iter().map(|row| row["address"].as_u64().unwrap()).collect()
+}
+
+/// At 0x8000 (GNU as, armv7-a): _start, a Thumb `b .`; t_user 0x8004, Thumb,
+/// `bl t_caller`; a_first 0x8010, A32, `bl a_helper`; a_helper 0x8024, A32,
+/// `add r0,r0,r0,lsl #2; bx lr`; a_second 0x802c, A32, `mcr p15,0,r0,c7,c0,4;
+/// bx lr`; t_caller 0x8034, Thumb, `blx a_first` then `blx a_second`. The seed
+/// reaches nothing; the call sweep finds t_caller through t_user.
+pub(crate) const ISLAND: &str = "fee700bf08b5072000f014f808bd000010402de90040a0e1010000eb040080e0\
+1080bde8000180e01eff2fe1900f07ee1eff2fe110b5441cfff7eaef0019fff7f6ef033010bd00bf";
+
+#[test]
+fn a_thumb_caller_found_by_the_sweep_lists_and_decodes_its_a32_callees_and_theirs() {
+    let image = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(image.path(), hex_bytes(ISLAND)).unwrap();
+    // Before: 0x8000 0x8010 0x8024 0x8034. The first BLX filled A32 over the
+    // rest of t_caller for the sweep, so a_second was lost, and a_helper,
+    // called by A32 code, decoded as Thumb.
+    let rows = functions(image.path(), "decompile-all", "0x8000", "thumb", &["0x8001"]);
+    assert_eq!(addresses(&rows), [0x8000, 0x8010, 0x8024, 0x802c, 0x8034], "{rows:?}");
+    assert!(code(&rows, 0x8010).contains("+ a0"), "{rows:?}");
+    assert!(code(&rows, 0x8024).contains("* 5"), "{rows:?}");
+    assert!(code(&rows, 0x802c).contains("Wait_for_interrupt"), "{rows:?}");
+    for row in &rows {
+        assert!(!row.to_string().contains("unmapped"), "{row}");
+    }
+    // Each function decodes alone in the same mode as in the whole run.
+    for (address, text) in [(0x8010, "+ a0"), (0x8024, "* 5")] {
+        let selected = run(image.path(), "decompile-all", "0x8000", "thumb", &["--entry", "0x8001", "--addr", &format!("{address:#x}")]);
+        assert!(code(&selected, address).contains(text), "{selected:?}");
+    }
+}
+
+#[test]
+fn a_blx_does_not_turn_the_calls_above_its_target_into_a32_for_the_sweep() {
+    // At 0x8000: _start, Thumb `b.w .`; a_first 0x8004, A32, `bl a_second`;
+    // a_second 0x8018, A32; t_caller 0x8020, Thumb, `blx a_first`; t_user
+    // 0x802c, Thumb, `bl t_caller`, the only call into t_caller, above the BLX.
+    let image = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(image.path(), hex_bytes("fff7febf10402de90040a0e1010000eb040080e01080bde8000180e01eff2fe1\
+08b50130fff7eeef033808bd08b50720fff7f6ff08bd00bf")).unwrap();
+    // Before: 0x8000 0x8004 0x8018; t_caller was lost because the sweep read
+    // t_user as A32.
+    let rows = functions(image.path(), "functions", "0x8000", "thumb", &["0x8001"]);
+    assert_eq!(addresses(&rows), [0x8000, 0x8004, 0x8018, 0x8020], "{rows:?}");
+}
+
+#[test]
+fn an_entry_or_a_declared_start_states_its_own_mode() {
+    let image = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(image.path(), hex_bytes(ISLAND)).unwrap();
+    // a_helper alone: `:arm` places it over --isa thumb.
+    let rows = run(image.path(), "decompile-all", "0x8000", "thumb", &["--entry", "0x8024:arm", "--addr", "0x8024"]);
+    assert!(code(&rows, 0x8024).contains("a0 * 5"), "{rows:?}");
+    // An odd --define-function start is Thumb in an A32 load, as an odd entry is.
+    for declare in [&["--define-function", "0x8035"][..], &["--entry", "0x8035"][..]] {
+        let mut extra = vec!["--entry", "0x8010"];
+        extra.extend_from_slice(declare);
+        let rows = run(image.path(), "decompile-all", "0x8000", "arm", &extra);
+        assert!(code(&rows, 0x8034).contains("sub_802c("), "{declare:?}: {rows:?}");
+    }
+}

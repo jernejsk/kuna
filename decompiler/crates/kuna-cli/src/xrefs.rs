@@ -1423,6 +1423,7 @@ fn parse_args(argv: &[String]) -> Result<XrefArgs, String> {
                 usage();
                 std::process::exit(0);
             }
+            "--memory-map" => return Err("--memory-map is not supported by xrefs yet".into()),
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
             _ => {
                 if binary.is_none() {

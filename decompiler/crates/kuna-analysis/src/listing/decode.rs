@@ -269,8 +269,12 @@ fn capture_instruction<T: CaptureOps>(
     let addr = Address::new(Rc::clone(code_space), vma);
 
     let mut cap = OpCapture { want_stored_scalars, ..OpCapture::default() };
-    let len = if let Some(key) = key.filter(|_| want_assembly) {
-        translate.one_instruction_reusable(&mut cap, asm, &addr, key)?
+    let len = if let Some(key) = key {
+        if want_assembly {
+            translate.one_instruction_reusable(&mut cap, asm, &addr, key)?
+        } else {
+            translate.one_instruction_certified(&mut cap, &addr, key)?
+        }
     } else if want_assembly {
         translate.one_instruction_with_assembly(&mut cap, asm, &addr)?
     } else {
@@ -323,9 +327,24 @@ pub(super) fn decode_ops(
     code_space: &Rc<AddrSpace>,
     ops: &mut Vec<RawOp>,
 ) -> KunaResult<u32> {
+    decode_ops_keyed(translate, vma, code_space, ops, None)
+}
+
+/// [`decode_ops`], with the `key` of [`decode_one_listing`].
+pub(super) fn decode_ops_keyed(
+    translate: &dyn Translate,
+    vma: u64,
+    code_space: &Rc<AddrSpace>,
+    ops: &mut Vec<RawOp>,
+    key: Option<&mut Option<Vec<u32>>>,
+) -> KunaResult<u32> {
     ops.clear();
     let mut cap = OpCapture { ops: std::mem::take(ops), ..OpCapture::default() };
-    let length = translate.one_instruction(&mut cap, &Address::new(Rc::clone(code_space), vma));
+    let addr = Address::new(Rc::clone(code_space), vma);
+    let length = match key {
+        Some(key) => translate.one_instruction_certified(&mut cap, &addr, key),
+        None => translate.one_instruction(&mut cap, &addr),
+    };
     *ops = cap.ops;
     Ok(length?.max(0) as u32)
 }

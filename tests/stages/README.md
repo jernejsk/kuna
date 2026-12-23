@@ -702,6 +702,11 @@ zero fill. The four-byte MIPS grid checks both direct and padding-adjusted
 entry candidates with delay slots. The fixture languages reuse the stock
 decoders and calling conventions through the stage corpus's `specs/` directory.
 
+`kuna-gapwalk-callee.xml` checks that a function called directly only from
+functions the gap walk (`aif`) finds is in the inventory too, on a stripped
+static AArch64 image without `.eh_frame` whose two callers are reached only
+through a function-pointer table.
+
 `kuna-sparc-call-continuation.xml` checks that raw-image discovery follows
 the continuation of a SPARC delayed call inside its caller, without adding
 it as a third function beside the caller and callee.
@@ -1339,6 +1344,7 @@ writeup, not here.
 | `kuna-x86listingswitch.xml` | [Kuna #299](https://github.com/Noelo-Lab/kuna/issues/299) | P1 code/data partition (a locally proved i386 switch decodes exactly four cases before the gap walk; the independent function between cases remains and a case's real callee is recovered) | `option x86listingswitch off\|on` |
 | `kuna-switchcount.xml` | [Kuna #1824](https://github.com/Noelo-Lab/kuna/issues/1824) | P1 code/data partition (the Listing walk reads a `cmp $c; jae` table as `c` cases, so the routine the word after it names is listed) | always on |
 | `kuna-aifpoolslide.xml` | [Kuna #299](https://github.com/Noelo-Lab/kuna/issues/299) | P1 code/data partition (an AIF gap candidate on a word a PC-relative load reads is pool data: its accept moves to the code after the pool) | `option aifpoolslide on\|off` |
+| `kuna-aifstring.xml` | strings between the functions of a Thumb `.text` | P1 code/data partition (no AIF gap entry starts inside a NUL-bounded printable run) | always on with `aif` (`kuna_aifstring.rs`) |
 | `kuna-pushimmediateret.xml` | RE-friction duplicate needs `entry-point-push-return` + `push-immediate-ret-transfer` | S2 flow classification (a proven one-store `push immediate; ret` becomes a terminal branch; no target function is synthesized) | always on (P2 `flow-classification`, `kuna_pushimmediateret.rs`) |
 | `kuna-subcommuteshift.xml` | RE-friction need `cancelling-byte-arithmetic-splits` | S3 simplification quiescence (exact modulo-256 multiply/shift cancellation) | always on |
 | `kuna-wideslice.xml` | clang x86-64 `-O3` byte-sum regression | P3 SSA reduction (push demanded slices through 9..15-byte `PIECE`, byte shifts, and bitwise operations; the artificial aggregates heritage and the rule pool leave behind, without recognizing the source algorithm) | always on |
@@ -1974,6 +1980,21 @@ into `buf[1]` in `f` and `h`, so the C assigned `buf[1]` above the loop or call
 that overwrites it; testing the merge's STOREs alone then printed `g`'s store
 after its loop.
 
+`kuna-closure-roots.xml` checks the inventory closure on the stripped AArch64
+`gapwalkcallee_aarch64` with `aif off`: the two functions only a `.rodata`
+pointer table reaches are `fast_funcdisc` roots, and the helper only they call
+is listed; with `fast_funcdisc off` as well nothing lists them or the helper.
+
+`kuna-thumbdyn.xml` checks the ARM pointer scans and the Thumb `.dynamic`
+entry paints on a stripped armhf `-mthumb` PIE: the `r_info` word of an
+`R_ARM_GLOB_DAT` relocation names no function, and `frame_dummy`, which
+`INIT_ARRAY` names with the Thumb bit, decodes as Thumb, so `twice` after it
+stays a function that `main` calls.
+
+`kuna-dataptr.xml` checks `ptrentry` off ARM on the stripped static AArch64
+`dataptr_aarch64`: the targets of a const struct of callbacks, a const array
+and `.init_array` are functions, and so is the helper only one of them calls;
+with `ptrentry off` none of them is.
 `kuna-crtnames.xml` checks option `crtnames` on two clean-room PE files, i386
 and x64, whose runtime helpers have no symbols. With the option off the i386
 function calls the stack probe and the cookie check by address and its call to

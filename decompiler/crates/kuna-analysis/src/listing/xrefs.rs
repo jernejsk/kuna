@@ -2303,7 +2303,7 @@ fn gap_entries(
     render_fingerprints(&mut listing, funcs, arch, translate, code_space, partition, contexts);
     let poolslide = (arch.analysis_aifpoolslide && crate::loadimage_object::is_arm32_language(&arch.archid))
         .then_some(arch);
-    if let Some(prior) = frame {
+    let mut entries = if let Some(prior) = frame {
         crate::aif::run_aif_after_frames(
             &listing, prior, translate, Rc::clone(code_space),
             arch.analysis_aif.strict(), arch.analysis_aif.corroborate(), bracket,
@@ -2315,7 +2315,9 @@ fn gap_entries(
             arch.analysis_aif.strict(), arch.analysis_aif.corroborate(), bracket,
             poolslide,
         )
-    }
+    };
+    crate::aif::kuna_aifstring::drop_string_entries(&mut entries, arch, code_space, listing.exec_ranges());
+    entries
 }
 
 /// Reuse recorded successors and calls to assess independent frame support.

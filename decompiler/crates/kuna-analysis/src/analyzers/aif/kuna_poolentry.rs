@@ -214,7 +214,7 @@ fn referenced_words(
         let gap_hi = listing.next_instruction_start_after(entry).unwrap_or(u64::MAX);
         let body = super::check_valid_subroutine(decoder, listing, entry, entry, gap_hi)
             .or_else(|| {
-                super::kuna_ptrentry::check_terminating_routine(decoder, listing, entry, gap_hi)
+                super::kuna_ptrentry::check_terminating_routine(decoder, listing, entry, gap_hi, false)
             });
         let Some(body) = body else { continue };
         for vma in body {

@@ -1034,11 +1034,20 @@ fn synthesize(data: &mut Funcdata) -> bool {
     let nests = data.get_arch().struct_synth.nests();
     let ptrsize = types.get_size_of_pointer();
     let mut asks = Vec::new();
+    // (kuna `structmerge object`) Bases that only the merge says hold a record.
+    let mut lent = std::collections::BTreeSet::new();
     let field_type = data.get_arch().field_type;
     for (base, e) in by_creation(data, &raw) {
         let mut e = e.pruned();
+        let reached = crate::kuna_structflow::reaches(data, *base)
+            && !e.slots.is_empty()
+            && !(e.dynamic_offset || e.integer_use || e.phi_reached)
+            && e.slots.keys().all(|off| (0..MAX_FIELD_OFFSET).contains(off));
         if !accepts(data, *base, &e, &raw) {
-            continue;
+            if !reached {
+                continue;
+            }
+            lent.insert(*base);
         }
         if field_type {
             let chosen = {
@@ -1082,6 +1091,9 @@ fn synthesize(data: &mut Funcdata) -> bool {
             let own: Vec<ledger::Member> = fields.iter().map(|f| ledger::Member::of_with(f, &selfs)).collect();
             crate::kuna_structflow::fits(data, base, &want, &own, &unclaimed)
         });
+        if flowed.is_none() && lent.contains(&base) {
+            continue;
+        }
         let Some(st) = flowed.or_else(|| answer(data, types.as_ref(), fields, size, &unclaimed, &selfs)) else {
             continue;
         };
@@ -1131,7 +1143,8 @@ fn by_creation<'a>(data: &Funcdata, raw: &'a BTreeMap<VarnodeId, Evidence>) -> V
 fn wants_settle_pass(data: &mut Funcdata) -> bool {
     let closed = data.kuna_calleevote_closed();
     let mode = data.get_arch().struct_headless;
-    if !(closed || mode.open())
+    let lent = data.kuna_structflow_unions().is_some_and(|unions| unions.iter().any(|(_, _, _, had)| had.is_none()));
+    if !(closed || mode.open() || lent)
         || !data.has_type_recovery_started()
         || data.is_type_recovery_exceeded()
         || data.kuna_infertypes_settled()
@@ -1140,6 +1153,9 @@ fn wants_settle_pass(data: &mut Funcdata) -> bool {
     }
     let raw = collect(data);
     raw.iter().any(|(base, e)| {
+        if lent && crate::kuna_structflow::reaches(data, *base) {
+            return true;
+        }
         let e = e.pruned();
         ((closed && is_lone_field(&e)) || (mode.fires() && crate::kuna_structheadless::is_headless(e.slots.keys())))
             && accepts(data, *base, &e, &raw)

@@ -180,6 +180,18 @@ fn relocatable(file: &object::File) -> DataPointers {
 /// (`--emit-relocs`, as a BOLT-ready binary or `vmlinux` does), which are not
 /// read.
 fn elf_executable(file: &object::File) -> DataPointers {
+    // A self-relocating executable (U-Boot, a boot loader) keeps an allocated
+    // `.rela.dyn` of RELATIVE entries it applies to itself; they list its
+    // pointers as a PIE's do. A plain dynamic executable's GLOB_DAT / COPY /
+    // JUMP_SLOT entries list none of its own data pointers.
+    let allocated = match file {
+        object::File::Elf32(elf) => allocated_relocations(elf),
+        object::File::Elf64(elf) => allocated_relocations(elf),
+        _ => false,
+    };
+    if allocated && has_relative_relocations(file) {
+        return elf(file);
+    }
     let kept = match file {
         object::File::Elf32(elf) => kept_static_relocations(elf),
         object::File::Elf64(elf) => kept_static_relocations(elf),
@@ -195,6 +207,32 @@ fn elf_executable(file: &object::File) -> DataPointers {
         Coverage::None,
         "an ELF executable (ET_EXEC) loads at its link addresses, so no relocation lists its pointers",
     )
+}
+
+/// Does the dynamic relocation list hold a RELATIVE entry?
+fn has_relative_relocations(file: &object::File) -> bool {
+    let Ok(kinds) = pointer_relocs(file) else { return false };
+    file.dynamic_relocations()
+        .into_iter()
+        .flatten()
+        .any(|(_, reloc)| matches!(reloc.flags(), RelocationFlags::Elf { r_type } if r_type == kinds.relative))
+}
+
+/// Does an allocated `SHT_REL` / `SHT_RELA` section hold relocations?
+fn allocated_relocations<'data, Elf, R>(elf: &object::read::elf::ElfFile<'data, Elf, R>) -> bool
+where
+    Elf: object::read::elf::FileHeader,
+    R: object::ReadRef<'data>,
+{
+    use object::read::elf::SectionHeader;
+    let endian = elf.endian();
+    elf.elf_section_table().iter().any(|sec| {
+        let flags: u64 = sec.sh_flags(endian).into();
+        let size: u64 = sec.sh_size(endian).into();
+        matches!(sec.sh_type(endian), object::elf::SHT_REL | object::elf::SHT_RELA)
+            && flags & u64::from(object::elf::SHF_ALLOC) != 0
+            && size != 0
+    })
 }
 
 /// Does an unallocated `SHT_REL` / `SHT_RELA` section relocate an allocated

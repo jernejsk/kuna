@@ -567,6 +567,17 @@ pub trait Translate: RegisterLookup {
         self.one_instruction_with_assembly(pcode, assembly, baseaddr)
     }
 
+    /// The lift of `one_instruction_reusable` without assembly text.
+    fn one_instruction_certified(
+        &self,
+        pcode: &mut dyn PcodeEmit,
+        baseaddr: &Address,
+        context: &mut Option<Vec<u32>>,
+    ) -> KunaResult<i32> {
+        *context = None;
+        self.one_instruction(pcode, baseaddr)
+    }
+
     /// Check a context key returned by `one_instruction_reusable`.
     fn matches_decode_context(&self, _addr: &Address, _context: &[u32]) -> bool { false }
 

@@ -956,6 +956,28 @@ pub fn run_listing_consumers_replaying_observed(
         seeds.sort_unstable();
         seeds.dedup();
     }
+    // (kuna `closure`) The function starts the caller declared (`--define-function`,
+    // `--assert function`, `--boundaries`) root the walk like any entry oracle,
+    // and the inventory closure below lists what they reach.
+    let user_seeds: Vec<u64> = {
+        let execs = crate::entry::executable_sections(&file);
+        let arm32 = crate::loadimage_object::is_arm32_language(&arch.archid);
+        let mut user: Vec<u64> = arch
+            .kuna_user_function_seeds
+            .iter()
+            .map(|&vma| if arm32 { vma & !1 } else { vma })
+            .filter(|&vma| crate::entry::in_executable_section(&execs, vma))
+            .collect();
+        user.sort_unstable();
+        user.dedup();
+        user
+    };
+    if !user_seeds.is_empty() {
+        vouched.extend(user_seeds.iter().copied());
+        seeds.extend(user_seeds.iter().copied());
+        seeds.sort_unstable();
+        seeds.dedup();
+    }
     let seed_names = funcsym_names(&file);
     let funcsym_seeds = crate::entry::existing_function_addrs(&file, bytes);
     // Every consumer that reads an `Insn`'s disassembly text — the
@@ -1310,25 +1332,36 @@ pub fn run_listing_consumers_replaying_observed(
     // the `ldr pc,[pc,r]` switch-table shape — plus a terminating-routine validity
     // check with no length floor. See `aif::kuna_ptrentry`.
     //
-    // Its accepted targets are emitted as an additive `entries` fact and are
-    // deliberately NOT re-seeded into the walk (unlike Stages 2-3): measured, the
-    // re-seed drops 734 already-recovered entries through the walk's tail-call
-    // absorption. Being purely additive is what makes "never removes an entry" a
-    // property of the wiring. ARM-only inside `pointer_entry_seeds`, so every
-    // non-ARM object is a strict no-op.
+    // Its accepted targets are emitted as an additive `entries` fact. On ARM they
+    // are deliberately NOT re-seeded into the walk (unlike Stages 2-3):
+    // measured, the re-seed drops 734 already-recovered entries through the
+    // walk's tail-call absorption. Elsewhere the pointers are data words of
+    // pointer width (`data_entry_seeds`), and the accepted targets are roots of
+    // the inventory closure below.
     vouched.extend(frame_pointers.iter().flatten().copied());
     let mut ptrentry_out: Vec<u64> = Vec::new();
     if let Some(checked) = &frame_aif {
         ptrentry_out.clone_from(&checked.pointer_entries);
     } else if arch.analysis_listing && arch.analysis_ptrentry {
         if let Some(code_space) = arch.manage().get_default_code_space() {
-            ptrentry_out = crate::aif::kuna_ptrentry::pointer_entry_seeds(
-                &file,
-                &listing,
-                translate,
-                std::rc::Rc::clone(code_space),
-                listing.exec_ranges(),
-            );
+            ptrentry_out = if file.architecture() == object::Architecture::Arm {
+                crate::aif::kuna_ptrentry::pointer_entry_seeds(
+                    &file,
+                    &listing,
+                    translate,
+                    std::rc::Rc::clone(code_space),
+                    listing.exec_ranges(),
+                )
+            } else {
+                crate::aif::kuna_ptrentry::data_entry_seeds(
+                    &file,
+                    bytes,
+                    &listing,
+                    translate,
+                    std::rc::Rc::clone(code_space),
+                    listing.exec_ranges(),
+                )
+            };
         }
     }
     let mut fast_pointer_seeds = Vec::new();
@@ -1343,28 +1376,72 @@ pub fn run_listing_consumers_replaying_observed(
         }
     }
 
+    // The Aggressive Instruction Finder gap-walk (`aif`) is NOT a pure-`ctx`
+    // pass: it speculatively decodes undecoded gap bytes, so it needs the live
+    // SLEIGH decoder (the upstream builds its own `PseudoDisassembler`). Drive it
+    // here with the same `translate`/code-space the Listing build held. Its option
+    // is checked before this speculative work; the output keeps the `aif` id for
+    // the defensive commit gate. A no-op (empty `entries`) when there is no code
+    // space. Its accepted entries are roots of the inventory closure below (the
+    // frame path above seeds them into its rebuild instead).
+    let mut gap_walk = None;
+    let mut closure_roots: Vec<u64> = Vec::new();
+    if arch.analysis_listing && arch.analysis_aif.enabled() {
+        if let Some(code_space) = arch.manage().get_default_code_space() {
+            let walked = frame_aif.is_some();
+            let mut checked = frame_aif.unwrap_or_else(|| crate::aif::kuna_entrychecks::run(
+                &listing, None, arch, translate, std::rc::Rc::clone(code_space), ptrentry_out.clone(),
+                bracket(listing.exec_ranges()), None,
+            ));
+            crate::entry::drop_inside_sized_bodies(&file, &mut checked.entries);
+            if !walked {
+                closure_roots.extend(checked.entries.iter().copied());
+            }
+            gap_walk = Some(checked);
+        }
+    }
+    // (kuna `closure`) Every function the inventory lists is walked, whichever
+    // source listed it: the gap walk's entries, the data-pointer roots of
+    // `ptrentry` (off ARM) and the pointer roots of `fast_funcdisc`, the
+    // load-time oracles' entries, the starts the caller
+    // declared, and, round by round,
+    // the tail-call targets of everything walked, until a round adds nothing.
+    // So the functions a listed function calls or tail-jumps to are listed too,
+    // as Ghidra's disassembler-driven function creation lists them. Where the
+    // walk's functions are committed; the ARM frame path seeds its own rebuild.
+    // A resume equals a fresh build from the grown seeds, but the gap walk and
+    // the pointer passes have already run, so their entries stay listed.
+    if walk_committed && !frames_recovered {
+        if file.architecture() != object::Architecture::Arm {
+            closure_roots.extend(ptrentry_out.iter().copied());
+        }
+        closure_roots.extend(fast_pointer_seeds.iter().copied());
+        closure_roots.extend(committed_entries.iter().copied());
+        closure_roots.extend(user_seeds.iter().copied());
+        // A function a Go pclntab names is committed already, and so is
+        // everything it calls.
+        if arch.source_lang_detected == kuna_decomp::kuna_sourcelang::SourceLang::Go {
+            let named = crate::pclntab::function_entries(&file);
+            closure_roots.retain(|root| named.binary_search(root).is_err());
+        }
+        listing = close_inventory(
+            &file, arch, translate, listing, &mut seeds, closure_roots, &funcsym_seeds, &seed_names, detail, plan,
+        );
+    }
     // Seed the function model's no-return / call-fixup flags from the load-time
     // Known passes so the consumer skips already-modeled callees and the fixpoint
     // treats a Known-no-return callee as terminal.
     let mut listing = listing.with_noreturn_seeds(noreturn_seeds, callfixup_seeds);
     let mut out: Vec<(&'static str, AnalysisOutput)> = Vec::new();
     // (kuna `crtnames`) Name the static C runtime before the consumers run, so
-    // they read it like an import. The gap walk below may find more of it.
+    // they read it like an import. The gap walk has already run above.
     if arch.analysis_crtnames && crate::fid::kuna_crtnames::applies(&file) {
-        if let Some(code_space) = arch.manage().get_default_code_space().filter(|_| {
-            arch.analysis_listing && arch.analysis_aif.enabled() && frame_aif.is_none()
-        }) {
-            frame_aif = Some(crate::aif::kuna_entrychecks::run(
-                &listing, None, arch, translate, std::rc::Rc::clone(code_space), ptrentry_out.clone(),
-                bracket(listing.exec_ranges()), None,
-            ));
-        }
         let entries = listing.functions().map(|(&entry, _)| entry).chain(committed_entries.iter().copied())
-            .chain(frame_aif.iter().flat_map(|checked| checked.entries.iter().copied()))
+            .chain(gap_walk.iter().flat_map(|checked| checked.entries.iter().copied()))
             .chain(fast_pointer_seeds.iter().copied())
             .collect();
         // Neither gap walk ran, so the functions only a pointer reaches are missing.
-        let follow = frame_aif.is_none() && !arch.analysis_fast_funcdisc;
+        let follow = gap_walk.is_none() && !arch.analysis_fast_funcdisc;
         let crt = crate::fid::kuna_crtnames::run(arch, bytes, entries, listing.exec_ranges(), follow);
         let noreturn: Vec<u64> = crt.noreturn.iter().map(|fact| fact.addr).collect();
         listing = listing.with_noreturn_seeds(&noreturn, &[]).with_library_names(crt.crt_names.clone());
@@ -1385,29 +1462,15 @@ pub fn run_listing_consumers_replaying_observed(
         }));
     }
 
-    // The Aggressive Instruction Finder gap-walk (`aif`) is NOT a pure-`ctx`
-    // pass: it speculatively decodes undecoded gap bytes, so it needs the live
-    // SLEIGH decoder (the upstream builds its own `PseudoDisassembler`). Drive it
-    // here with the same `translate`/code-space the Listing build held. Its option
-    // is checked before this speculative work; the output keeps the `aif` id for
-    // the defensive commit gate. A no-op (empty `entries`) when there is no code
-    // space.
-    if arch.analysis_listing && arch.analysis_aif.enabled() {
-        if let Some(code_space) = arch.manage().get_default_code_space() {
-            let mut aif_out = AnalysisOutput::default();
-            let checked = frame_aif.unwrap_or_else(|| crate::aif::kuna_entrychecks::run(
-                &listing, None, arch, translate, std::rc::Rc::clone(code_space), ptrentry_out.clone(),
-                bracket(listing.exec_ranges()), None,
-            ));
-            aif_out.entries = checked.entries;
-            crate::entry::drop_inside_sized_bodies(&file, &mut aif_out.entries);
-            if !checked.pool_entries.is_empty() {
-                let mut pool_out = AnalysisOutput::default();
-                pool_out.entries = checked.pool_entries;
-                out.push(("poolentry", pool_out));
-            }
-            out.push(("aif", aif_out));
+    if let Some(checked) = gap_walk {
+        let mut aif_out = AnalysisOutput::default();
+        aif_out.entries = checked.entries;
+        if !checked.pool_entries.is_empty() {
+            let mut pool_out = AnalysisOutput::default();
+            pool_out.entries = checked.pool_entries;
+            out.push(("poolentry", pool_out));
         }
+        out.push(("aif", aif_out));
     }
 
     // (kuna, Listing-tier tail-call split) The recursive-descent walk has no notion of a
@@ -1553,6 +1616,47 @@ pub fn run_listing_consumers_replaying_observed(
     }
     sanitize_all_names(&mut out);
     out
+}
+
+/// (kuna `closure`) Resume the walk from `roots` and then from the tail-call
+/// targets ([`crate::listing::kuna_tailcallentry`]) of everything walked, round
+/// by round, until a round adds no root. Every root becomes a walk seed, so the
+/// direct callees of each are functions of the returned Listing. Bounded by
+/// [`crate::listing::kuna_closure::MAX_ROUNDS`].
+#[allow(clippy::too_many_arguments)]
+fn close_inventory(
+    file: &object::File,
+    arch: &Architecture,
+    translate: &dyn Translate,
+    mut listing: crate::listing::Listing,
+    seeds: &mut Vec<u64>,
+    roots: Vec<u64>,
+    funcsym_seeds: &[u64],
+    seed_names: &[(u64, String)],
+    detail: crate::listing::ListingDetail,
+    plan: &crate::listing::WalkPlan,
+) -> crate::listing::Listing {
+    let tail_calls = |listing: &crate::listing::Listing| {
+        if arch.analysis_tailcallentry {
+            crate::listing::kuna_tailcallentry::tail_call_entries(file, listing)
+        } else {
+            Vec::new()
+        }
+    };
+    let mut pending = roots;
+    pending.extend(tail_calls(&listing));
+    for _ in 0..crate::listing::kuna_closure::MAX_ROUNDS {
+        let fresh = crate::listing::kuna_closure::unwalked(&listing, seeds, pending);
+        if fresh.is_empty() {
+            break;
+        }
+        seeds.extend(fresh);
+        seeds.sort_unstable();
+        seeds.dedup();
+        listing = listing.resume(file, arch, translate, seeds, funcsym_seeds, seed_names, detail, plan);
+        pending = tail_calls(&listing);
+    }
+    listing
 }
 
 /// Build an [`AnalysisCtx`] and run the **deferred** scalar/operand reference-markup

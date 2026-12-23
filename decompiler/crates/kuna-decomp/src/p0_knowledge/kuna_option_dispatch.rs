@@ -905,6 +905,7 @@ kuna_options! { self, p1;
         self.bool_ret_tree = tree;
         Ok(msg)
     },
+    "poolconst" => on_off!(pool_const, "Raw ARM literal pool constants"),
     "selectarith" => {
         let (mode, msg) = crate::kuna_selectarith::SelectArith::parse(p1)?;
         self.select_arith = mode;

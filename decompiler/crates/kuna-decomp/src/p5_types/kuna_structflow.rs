@@ -131,6 +131,10 @@ pub const MAX_CLAIM_GROWTH: usize = 4;
 /// How many times a reader's record's size the union may be.
 pub const MAX_SIZE_GROWTH: usize = 8;
 
+/// (kuna `structmerge object`) How many different records of one class have to agree
+/// before its union reaches a reader past the growth cap. One wrong edge joins two.
+const CORROBORATED: usize = 3;
+
 /// How many `COPY`/`CAST` links a value is followed back to what it copies.
 const MAX_COPIES: usize = 64;
 
@@ -209,11 +213,13 @@ pub struct Ledger {
     pub summaries: BTreeMap<Key, Summary>,
     /// Function key -> the union each merged parameter takes, by storage.
     pub decided: BTreeMap<Key, Rc<Unions>>,
+    /// Functions to decompile again for a parameter that had no record.
+    pub reached: BTreeSet<Key>,
 }
 
 /// The unions one function's parameters take: storage, size, the union, and the
-/// record the parameter had before the merge.
-pub type Unions = Vec<(Address, int4, Rc<Datatype>, Rc<Datatype>)>;
+/// record the parameter had before the merge, if any.
+pub type Unions = Vec<(Address, int4, Rc<Datatype>, Option<Rc<Datatype>>)>;
 
 /// The key of a function entry.
 pub fn key_of(a: &Address) -> Option<Key> {
@@ -497,16 +503,25 @@ fn overlaps(a: &FieldKey, b: &FieldKey) -> bool {
     a.offset < b.offset.saturating_add(b.width) && b.offset < a.offset.saturating_add(a.width)
 }
 
-/// Does `union` hold every claim of `own`, the same or stated more strongly?
-fn covers(union: &Layout, own: &Layout) -> bool {
-    union.size >= own.size
-        && own.fields.iter().all(|w| union.fields.iter().any(|u| u.offset == w.offset && stronger(u, w) == Some(true)))
+/// Is `b` a part of the integer `a`: a halfword or byte that a reader takes out of it?
+fn part_of(a: &FieldKey, b: &FieldKey) -> bool {
+    let integer = |k: &FieldKey| strength(k).is_some_and(|s| s < 2);
+    b.width < a.width && a.offset <= b.offset && b.offset + b.width <= a.offset + a.width && integer(a) && integer(b)
+}
+
+/// Does `union` hold every claim of `own`, the same or stated more strongly? With
+/// `parts`, a part of one of its integers is held as well.
+fn covers(union: &Layout, own: &Layout, parts: bool) -> bool {
+    let held = |w: &FieldKey| {
+        union.fields.iter().any(|u| u.offset == w.offset && stronger(u, w) == Some(true) || parts && part_of(u, w))
+    };
+    union.size >= own.size && own.fields.iter().all(held)
 }
 
 /// Does the reader of `own` take a union laid out as `union`: does the union
 /// cover its claims within the growth cap? A claim `renames` holds is read as
 /// the union spells that offset.
-fn takes(union: &Layout, size: int4, own: &Datatype, renames: &BTreeMap<int4, FieldKey>) -> bool {
+fn takes(union: &Layout, size: int4, own: &Datatype, renames: &BTreeMap<int4, FieldKey>, whole: bool) -> bool {
     let Some(mut own) = ledger::layout_of(own) else { return false };
     for k in own.fields.iter_mut() {
         if renames.get(&k.offset) == Some(k) {
@@ -515,7 +530,7 @@ fn takes(union: &Layout, size: int4, own: &Datatype, renames: &BTreeMap<int4, Fi
             }
         }
     }
-    covers(union, &own) && capped(union, size, &own)
+    covers(union, &own, whole) && (whole || capped(union, size, &own))
 }
 
 /// One class of the merge: the records its members carry, and their union.
@@ -561,9 +576,17 @@ impl Class {
     }
 
     /// The two classes as one, or `None` where their records disagree.
-    fn join(&self, other: &Class) -> Option<Class> {
+    ///
+    /// With `parts`, a claim inside an integer another reader claims is a part of it.
+    fn join(&self, other: &Class, parts: bool) -> Option<Class> {
         let mut out = self.clone();
         for (off, (k, ty)) in &other.claims {
+            if parts {
+                if out.claims.values().any(|(m, _)| part_of(m, k)) {
+                    continue;
+                }
+                out.claims.retain(|_, (m, _)| !part_of(k, m));
+            }
             match out.claims.get(off) {
                 Some((mine, _)) => {
                     if !stronger(mine, k)? {
@@ -602,6 +625,8 @@ impl Class {
 /// A union-find over the merge's nodes.
 #[derive(Default)]
 struct Classes {
+    /// `structmerge object`: a claim may be a part of another reader's.
+    parts: bool,
     parent: BTreeMap<Node, Node>,
     class: BTreeMap<Node, Class>,
 }
@@ -641,7 +666,7 @@ impl Classes {
             return true;
         }
         let (Some(ca), Some(cb)) = (self.class.get(&ra), self.class.get(&rb)) else { return false };
-        let Some(joined) = ca.join(cb) else { return false };
+        let Some(joined) = ca.join(cb, self.parts) else { return false };
         let (keep, gone) = if ra < rb { (ra, rb) } else { (rb, ra) };
         self.parent.insert(gone, keep);
         self.class.remove(&gone);
@@ -685,7 +710,7 @@ impl Classes {
         let pc = &self.class[&p];
         for r in &roots {
             if let Some(c) = self.class.get(r).filter(|c| !c.records.is_empty() && *r != p) {
-                if pc.join(c).is_none() {
+                if pc.join(c, self.parts).is_none() {
                     return Err(());
                 }
             }
@@ -709,6 +734,8 @@ struct Minter<'a> {
     types: &'a dyn TypeFactory,
     ptr_size: int4,
     trace: bool,
+    /// `structmerge object`: a corroborated union is not capped.
+    whole: bool,
     /// Class root -> the record every parameter of the class holds, if any.
     done: BTreeMap<Node, Option<Rc<Datatype>>>,
     /// Classes being resolved: a member pointing back at one is not typed.
@@ -844,6 +871,11 @@ impl Minter<'_> {
         target
     }
 
+    /// Do enough readers agree on the record of `class` to give it to all of them?
+    fn uncapped(&self, class: &Class) -> bool {
+        self.whole && class.params.len() >= CORROBORATED
+    }
+
     /// The parameter records of `class` that would take a union laid out as
     /// `claims`, with its plan, or `None` where the claims do not lay out. A
     /// record's claim `renames` holds stands for the claim the union makes at
@@ -861,7 +893,7 @@ impl Minter<'_> {
         let takers = class
             .params
             .iter()
-            .filter(|(_, rec)| takes(&ul, size, rec, renames))
+            .filter(|(_, rec)| takes(&ul, size, rec, renames, self.uncapped(class)))
             .map(|(name, _)| name.clone())
             .collect();
         Some((takers, fields, size))
@@ -947,7 +979,7 @@ impl Minter<'_> {
         let takers: BTreeSet<String> = class
             .params
             .iter()
-            .filter(|(name, rec)| name.as_str() != u.get_name() && takes(&ul, u.get_size(), rec, renames))
+            .filter(|(name, rec)| name.as_str() != u.get_name() && takes(&ul, u.get_size(), rec, renames, self.uncapped(class)))
             .map(|(name, _)| name.clone())
             .collect();
         if self.trace {
@@ -988,7 +1020,7 @@ impl Minter<'_> {
 pub fn decide(arch: &mut Architecture) -> Vec<String> {
     let types = arch.types_rc();
     let trace = trace_on();
-    let mut classes = Classes::default();
+    let mut classes = Classes { parts: arch.struct_merge.whole(), ..Default::default() };
     let (mut joined, mut refused) = (0usize, 0usize);
     let summaries = &arch.kuna_structflow.summaries;
     for (&caller, summary) in summaries {
@@ -1056,6 +1088,7 @@ pub fn decide(arch: &mut Architecture) -> Vec<String> {
         types: types.as_ref(),
         ptr_size: types.get_size_of_pointer(),
         trace,
+        whole: arch.struct_merge.whole(),
         done: BTreeMap::new(),
         open: BTreeSet::new(),
         taken: BTreeMap::new(),
@@ -1075,7 +1108,14 @@ pub fn decide(arch: &mut Architecture) -> Vec<String> {
         let Some(p) = arch.kuna_structflow.summaries.get(&key).and_then(|s| s.params.get(j)) else { continue };
         let Some(rec) = p.record.as_ref().filter(|r| takers.contains(r.get_name())) else { continue };
         replaced.insert(rec.get_name().to_string());
-        decided.entry(key).or_default().push((p.addr.clone(), p.size, Rc::clone(u), Rc::clone(rec)));
+        decided.entry(key).or_default().push((p.addr.clone(), p.size, Rc::clone(u), Some(Rc::clone(rec))));
+    }
+    arch.kuna_structflow.reached.clear();
+    if arch.struct_merge.whole() {
+        for (key, param) in reached(&arch.kuna_structflow.summaries, &mut classes, &taken) {
+            arch.kuna_structflow.reached.insert(key);
+            decided.entry(key).or_default().push(param);
+        }
     }
     if trace {
         eprintln!(
@@ -1086,6 +1126,67 @@ pub fn decide(arch: &mut Architecture) -> Vec<String> {
     }
     arch.kuna_structflow.decided = decided.into_iter().map(|(k, v)| (k, Rc::new(v))).collect();
     replaced.into_iter().collect()
+}
+
+/// (kuna `structmerge object`) The parameters without a record of their own that hold a
+/// corroborated one: a function that reads one member, or only hands the pointer on.
+///
+/// What such a parameter is handed to says so, or else every call of the function, each
+/// passing a value of the same record. It joins no classes, so a function that takes
+/// any pointer (`free`) merges nothing.
+fn reached(
+    summaries: &BTreeMap<Key, Summary>,
+    classes: &mut Classes,
+    taken: &BTreeMap<Node, (Rc<Datatype>, BTreeSet<String>)>,
+) -> Vec<(Key, (Address, int4, Rc<Datatype>, Option<Rc<Datatype>>))> {
+    let mut held: BTreeMap<Node, Rc<Datatype>> = BTreeMap::new();
+    let nodes: Vec<Node> = classes.parent.keys().copied().collect();
+    for node in nodes {
+        let root = classes.find(node);
+        let corroborated = classes.class.get(&root).is_some_and(|class| class.params.len() >= CORROBORATED);
+        if let Some((union, _)) = taken.get(&root).filter(|_| corroborated) {
+            held.insert(node, Rc::clone(union));
+        }
+    }
+    let mut calls: BTreeMap<Node, Vec<Node>> = BTreeMap::new();
+    for (&caller, summary) in summaries {
+        for flow in &summary.calls {
+            calls.entry((flow.callee, Source::Param(flow.arg))).or_default().push((caller, flow.from));
+        }
+    }
+    // A chain of such functions is as long as the call graph lets it.
+    loop {
+        let fresh: Vec<(Node, Rc<Datatype>)> = calls
+            .iter()
+            .filter(|(callee, _)| !held.contains_key(callee) && !classes.parent.contains_key(callee))
+            .filter_map(|(callee, from)| {
+                let union = held.get(from.first()?)?;
+                let same = from.iter().all(|node| held.get(node).is_some_and(|u| u.get_name() == union.get_name()));
+                same.then(|| (*callee, Rc::clone(union)))
+            })
+            .collect();
+        if fresh.is_empty() {
+            break;
+        }
+        held.extend(fresh);
+    }
+    held.into_iter()
+        .filter_map(|((key, source), union)| {
+            let Source::Param(j) = source else { return None };
+            let param = summaries.get(&key)?.params.get(j).filter(|param| param.record.is_none())?;
+            Some((key, (param.addr.clone(), param.size, union, None)))
+        })
+        .collect()
+}
+
+/// Does the merge give the parameter `vn` a record that the function's own accesses are
+/// too few to state?
+pub(crate) fn reaches(data: &Funcdata, vn: VarnodeId) -> bool {
+    data.kuna_structflow_unions().is_some_and(|unions| {
+        data.vbank().get(vn).filter(|v| v.is_input() && !v.is_type_lock()).is_some_and(|v| {
+            unions.iter().any(|(addr, size, _, had)| had.is_none() && *size == v.get_size() && addr == v.get_addr())
+        })
+    })
 }
 
 /// The growth cap: at most [`MAX_CLAIM_GROWTH`] times the claims and
@@ -1121,14 +1222,14 @@ pub(crate) fn fits(
     let held = ledger::members_of(u);
     // A member the reader measured as a pointer to the union is the union's self pointer.
     let mine = ledger::spelled_as_self(want, u);
-    let ok = covers(&layout, &mine)
-        && capped(&layout, u.get_size(), &mine)
+    let ok = covers(&layout, &mine, data.get_arch().struct_merge.whole())
+        && (data.get_arch().struct_merge.whole() || capped(&layout, u.get_size(), &mine))
         && (unclaimed.is_empty() || ledger::keeps_unclaimed(&held, own, unclaimed));
     let handed = handed_on_offsets(data, vn);
     let taken = match ok {
         false => None,
         true if keeps_handed_on(&handed, &layout, &mine) => Some(Rc::clone(u)),
-        true => own_record(had, want, own, unclaimed),
+        true => had.as_ref().and_then(|had| own_record(had, want, own, unclaimed)),
     };
     if trace_on() {
         eprintln!(
@@ -1153,7 +1254,7 @@ pub(crate) fn fits(
 fn own_record(had: &Rc<Datatype>, want: &Layout, own: &[Member], unclaimed: &[(int4, int4)]) -> Option<Rc<Datatype>> {
     let layout = ledger::layout_of(had)?;
     let held = ledger::members_of(had);
-    (covers(&layout, want) && (unclaimed.is_empty() || ledger::keeps_unclaimed(&held, own, unclaimed)))
+    (covers(&layout, want, false) && (unclaimed.is_empty() || ledger::keeps_unclaimed(&held, own, unclaimed)))
         .then(|| Rc::clone(had))
 }
 

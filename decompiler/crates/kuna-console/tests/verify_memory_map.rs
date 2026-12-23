@@ -747,3 +747,33 @@ fn real_elf_through_non_object_image_view_matches_object_walks() {
         assert_eq!(view_refs, obj_refs, "entry 0x{entry:x}");
     }
 }
+
+/// The functions no call names in a map's Thumb code: one nothing names, and one
+/// only a word in the code region points at.
+#[test]
+fn a_map_lists_the_functions_its_code_region_names_in_no_call() {
+    // start 0x00: bl main; b .      main 0x06: push {r4,lr}; bl sw; pop {r4,pc}
+    // sw 0x0e: cmp r0,#2; bhi 0x26; tbb [pc,r0]; its first case, 0x1a, is a frame
+    // lone 0x28: push {r4,r5,lr}; ..; pop {r4,r5,pc}
+    // wrap 0x30: tst.w r1,#1; beq 0x38; bx lr; 0x38: push {r4,lr}; ..; pop {r4,pc}
+    // 0x44: .word wrap+1
+    let code = [
+        0x00, 0xf0, 0x01, 0xf8, 0xfe, 0xe7, 0x10, 0xb5, 0x00, 0xf0, 0x01, 0xf8,
+        0x10, 0xbd, 0x02, 0x28, 0x09, 0xd8, 0xdf, 0xe8, 0x00, 0xf0, 0x02, 0x05,
+        0x07, 0x00, 0x10, 0xb5, 0x01, 0x20, 0x10, 0xbd, 0x02, 0x20, 0x70, 0x47,
+        0x03, 0x20, 0x70, 0x47, 0x30, 0xb5, 0x44, 0x1c, 0x20, 0x46, 0x30, 0xbd,
+        0x11, 0xf0, 0x01, 0x0f, 0x00, 0xd0, 0x70, 0x47, 0x10, 0xb5, 0x04, 0x46,
+        0xff, 0xf7, 0xe3, 0xff, 0x10, 0xbd, 0x00, 0xbf, 0x31, 0x00, 0x00, 0x08,
+    ];
+    let map = LoadMap::new()
+        .region(LoadRegion::bytes(FLASH, code).executable(true))
+        .entry(entry(0, "start"));
+    let mut prog = load(&map).expect("bootstrap the memory map");
+    for option in ["listing", "funcstart_patterns"] {
+        prog.arch_mut().set_kuna_option(option, "on").unwrap();
+    }
+    prog.commit_pending_analysis().expect("analysis commit succeeds");
+    let entries: Vec<u64> =
+        prog.function_entries_canonical().iter().map(|e| e.addr.get_offset() - FLASH).collect();
+    assert_eq!(entries, [0x00, 0x06, 0x0e, 0x28, 0x30]);
+}

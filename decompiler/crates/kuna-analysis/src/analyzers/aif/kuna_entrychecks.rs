@@ -58,6 +58,7 @@ pub(crate) fn run(
             memo,
         )
     };
+    super::kuna_aifstring::drop_string_entries(&mut entries, arch, &code_space, listing.exec_ranges());
     let mut pool_entries = Vec::new();
     if arch.analysis_poolentry {
         let checked = super::kuna_poolentry::run_pool_pass(

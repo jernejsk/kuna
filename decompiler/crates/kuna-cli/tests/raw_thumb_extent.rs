@@ -73,8 +73,9 @@ fn raw_thumb_sizes_require_complete_decoded_flow() {
     assert_eq!(thumb_inventory(image.path(), &bounded_alias), expected);
     assert_eq!(thumb_inventory(image.path(), &[natural_flag, bounded_alias].concat()), expected);
 
-    // Previewing a declaration must not publish its symbol before an earlier
-    // assertion. A callee the ordinary sweep found is still visible.
+    // An `--assert function` address roots discovery, so 0x6000 is a function
+    // before the first assertion applies; the later declaration still names
+    // it. A callee the ordinary sweep found is visible too.
     let specs = common::repo_root().join("specs");
     let (stdout, stderr, status) = common::run_kuna(&[
         "decompile", image.path().to_str().unwrap(), "0x6101", "--addr", "--json",
@@ -88,8 +89,7 @@ fn raw_thumb_sizes_require_complete_decoded_flow() {
     assert_eq!(status, 0, "{stderr}");
     let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     let outcomes = doc["assertions"].as_array().unwrap();
-    assert_eq!(outcomes[0]["status"], "rejected");
-    for outcome in &outcomes[1..] {
+    for outcome in outcomes {
         assert_eq!(outcome["status"], "applied", "{outcome}");
     }
 }

@@ -44,6 +44,7 @@ use kuna_sleigh::translate::{PcodeEmit, Translate};
 
 use crate::listing::classify::classify;
 use crate::listing::decode::decode_ops;
+use crate::listing::kuna_decodememo::DecodeMemo;
 use crate::listing::kuna_dosexit::{self, DosExits};
 use crate::listing::kuna_mzsweep::{self, MzEvidence, SweepRun};
 use crate::listing::kuna_rawextent;
@@ -65,6 +66,47 @@ pub struct RawDiscovery {
     /// and no entry-only ARM32 declaration resumed (consumed) it. A raw ARM32
     /// input's partition is decoded in the modes `mode_paints` gives.
     pub listing: Option<Listing>,
+    /// (kuna) The descent decoded only in scopes it discarded, so the context
+    /// database is as it found it and a repeat returns the same result.
+    pub context_clean: bool,
+}
+
+/// (kuna `ptrentry`) The raw ARM32 call-target sweep and the decodes, kept
+/// across discovery rounds that decode the same input context over the same
+/// ranges.
+#[derive(Default)]
+pub struct SweepMemo {
+    sweep: std::cell::RefCell<Option<ArmSweep>>,
+    decodes: std::cell::RefCell<Option<(Vec<(u64, u64)>, Rc<DecodeMemo>)>>,
+}
+
+#[derive(Clone)]
+pub(super) struct ArmSweep {
+    pub(super) ranges: Vec<(u64, u64)>,
+    pub(super) targets: Vec<u64>,
+    pub(super) modes: Vec<(u64, u32)>,
+    pub(super) changed_context: bool,
+}
+
+impl SweepMemo {
+    pub(super) fn get(&self, ranges: &[(u64, u64)]) -> Option<ArmSweep> {
+        self.sweep.borrow().as_ref().filter(|sweep| sweep.ranges == ranges).cloned()
+    }
+
+    pub(super) fn keep(&self, sweep: ArmSweep) {
+        *self.sweep.borrow_mut() = Some(sweep);
+    }
+
+    /// The decodes kept over `ranges`.
+    pub(crate) fn decodes(&self, ranges: &[(u64, u64)]) -> Rc<DecodeMemo> {
+        let mut decodes = self.decodes.borrow_mut();
+        if let Some((_, memo)) = decodes.as_ref().filter(|(kept, _)| kept == ranges) {
+            return Rc::clone(memo);
+        }
+        let memo = Rc::new(DecodeMemo::flows_only(ranges));
+        *decodes = Some((ranges.to_vec(), Rc::clone(&memo)));
+        memo
+    }
 }
 
 /// Every function entry a raw image yields: the seeds, the targets of every
@@ -84,7 +126,10 @@ pub struct RawDiscovery {
 /// Mapped ARM32 `assertion_roots` can supply private extent evidence after
 /// the ordinary partition; they cannot publish entries or affect its decode.
 /// Every `declared` function start (sorted) bounds the raw ARM32 mode spans
-/// as an entry does, without being published.
+/// as an entry does, without being published. `stated` holds the ARM32
+/// `TMode` a seed or declared start states for itself, which beats every
+/// other source of a mode there. `memo` keeps the ARM32 sweep for the next
+/// call over the same input.
 #[allow(clippy::too_many_arguments)]
 pub fn discover(
     arch: &Architecture,
@@ -92,9 +137,11 @@ pub fn discover(
     code_space: &Rc<AddrSpace>,
     exec_ranges: &[(u64, u64)],
     seeds: &[u64],
+    stated: &BTreeMap<u64, u32>,
     mut assertion_roots: BTreeSet<u64>,
     declared: &[u64],
     mz: Option<&MzEvidence>,
+    memo: Option<&SweepMemo>,
 ) -> RawDiscovery {
     if seeds.is_empty() || exec_ranges.is_empty() {
         return RawDiscovery {
@@ -104,11 +151,12 @@ pub fn discover(
             call_returns: Default::default(),
             mode_paints: Vec::new(),
             listing: None,
+            context_clean: true,
         };
     }
     if mz.is_none() {
         let arm = super::kuna_rawarmdiscover::discover(
-            arch, translate, code_space, exec_ranges, seeds, &mut assertion_roots, declared,
+            arch, translate, code_space, exec_ranges, seeds, stated, &mut assertion_roots, declared, memo,
         );
         if let Some(arm) = arm {
             return arm;
@@ -120,7 +168,7 @@ pub fn discover(
     }) == Some(1);
     let mut roots: Vec<u64> = seeds.to_vec();
     roots.extend(crate::loader::kuna_realmodecs::without_commits(arch, translate, || {
-        let swept = sweep_call_targets(translate, code_space, exec_ranges, mz, || {});
+        let swept = sweep_call_targets(translate, code_space, exec_ranges, mz, None, |_| {});
         match mz {
             Some(mz) => swept
                 .into_iter()
@@ -136,15 +184,26 @@ pub fn discover(
     roots.dedup();
 
     // Preserve the ordinary seed/sweep descent. The partition listing retains
-    // length and flow records without disassembly text or cross-references.
-    let listing = Listing::build_raw(
-        arch,
-        translate,
-        code_space,
-        exec_ranges,
-        &roots,
-        ListingDetail::PARTITION_ONLY,
-    );
+    // length and flow records without disassembly text or cross-references,
+    // unless the inventory closure needs them to find tail-call targets.
+    let closure = arch.analysis_listing && arch.analysis_tailcallentry;
+    let detail = if closure { ListingDetail::FULL } else { ListingDetail::PARTITION_ONLY };
+    let mut listing = Listing::build_raw(arch, translate, code_space, exec_ranges, &roots, detail);
+    // (kuna `closure`) The tail-call targets of everything walked are walked
+    // too, round by round, as on an object file (`passes::close_inventory`).
+    if closure {
+        for _ in 0..super::kuna_closure::MAX_ROUNDS {
+            let targets = super::kuna_tailcallentry::tail_call_targets(&listing);
+            let fresh = super::kuna_closure::unwalked(&listing, &roots, targets);
+            if fresh.is_empty() {
+                break;
+            }
+            roots.extend(fresh);
+            roots.sort_unstable();
+            roots.dedup();
+            listing = Listing::build_raw(arch, translate, code_space, exec_ranges, &roots, detail);
+        }
+    }
 
     let mut out: Vec<u64> = seeds.to_vec();
     out.extend(listing.functions().map(|(&vma, _)| vma));
@@ -164,7 +223,15 @@ pub fn discover(
             &mut flow_ends,
         );
     }
-    RawDiscovery { entries: out, dos_exits, flow_ends, call_returns, mode_paints: Vec::new(), listing: partition }
+    RawDiscovery {
+        entries: out,
+        dos_exits,
+        flow_ends,
+        call_returns,
+        mode_paints: Vec::new(),
+        listing: partition,
+        context_clean: false,
+    }
 }
 
 /// Measure the extents of mapped ARM32 `assertion_roots` that the partition
@@ -203,7 +270,7 @@ pub(super) fn measure_declared_roots(
     };
     let evidence = Listing::build_raw_resuming(
         arch, translate, code_space, exec_ranges, &declared,
-        ListingDetail::PARTITION_ONLY, Some(resumed),
+        ListingDetail::PARTITION_ONLY, Some(resumed), None, None,
     );
     let mut bounds = entries.to_vec();
     bounds.extend(&declared);
@@ -259,12 +326,15 @@ fn remove_discovered_roots(listing: &Listing, roots: &[u64], deferred: &mut BTre
 /// [`discover`] runs it with x86 real-mode segment commits masked off
 /// ([`crate::loader::kuna_realmodecs::without_commits`]): a branch decoded from
 /// data must not move the segment the code after its target decodes in.
+/// `decodes` keeps the decodes for the walks after it; `observe_decode` hears
+/// whether each was reused and so committed nothing.
 pub(super) fn sweep_call_targets(
     translate: &dyn Translate,
     code_space: &Rc<AddrSpace>,
     exec_ranges: &[(u64, u64)],
     mz: Option<&MzEvidence>,
-    mut observe_decode: impl FnMut(),
+    decodes: Option<&DecodeMemo>,
+    mut observe_decode: impl FnMut(bool),
 ) -> Vec<u64> {
     // An instruction can never start off the language's alignment, so that is
     // both the smallest honest resynchronization step and the one that keeps a
@@ -278,14 +348,20 @@ pub(super) fn sweep_call_targets(
         let mut run = SweepRun::default();
         while vma < hi {
             let before = out.len();
-            let len = match mz {
-                Some(_) => decode_ops(translate, vma, code_space, &mut ops),
-                None => translate.one_instruction(
+            let mut reused = false;
+            let len = match (mz, decodes) {
+                (Some(_), _) => decode_ops(translate, vma, code_space, &mut ops),
+                (None, Some(decodes)) => decodes.flow(translate, code_space, vma, &mut ops).map(|(len, flow, hit)| {
+                    reused = hit;
+                    out.extend(flow.calls().iter().copied().filter(|t| in_ranges(exec_ranges, *t)));
+                    len
+                }),
+                (None, None) => translate.one_instruction(
                     &mut CallTargets { entries: &mut out, ranges: exec_ranges },
                     &Address::new(Rc::clone(code_space), vma),
                 ).map(|len| len.max(0) as u32),
             };
-            observe_decode();
+            observe_decode(reused);
             let Ok(len @ 1..) = len else {
                 out.truncate(before);
                 run.undecodable();

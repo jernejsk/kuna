@@ -1,0 +1,38 @@
+<decompilertest>
+<binaryimage arch="x86:LE:64:default:gcc">
+<!--
+    kuna issue testcase: no AIF gap entry starts inside a string.
+
+    Issue:      strings a linker places between the functions of a Thumb
+                `.text` are listed as functions.
+    Stage:      P1 code/data partition - the AIF gap-walk result
+                (`analyzers/aif/kuna_aifstring.rs`), always on with `aif`.
+
+    The XML wrapper only provides the harness architecture.  The script loads
+    `aifstring_le32` (generator `aifstring_le32.py` beside it): a stripped
+    Thumb ELF whose 22 called leaves open with `movs r3,#n; adds r0,r0,r3`.
+    `namer` at 0x81f4 loads the address of "mode  B A0(G) on" at 0x81fc.  From
+    0x8202 that text reads as `movs r0,#0x42; adds r0,#0x41; bx r5`, which
+    matches the leaves' prologue.  Nothing calls 0x8210, whose code is the
+    printable `B A0pG` between zeros, or 0x8218; both are functions.
+-->
+<bytechunk space="ram" offset="0x100000" readonly="true">
+c3
+</bytechunk>
+<symbol space="ram" offset="0x100000" name="harness_stub"/>
+</binaryimage>
+<script>
+  <com>clear architecture</com>
+  <com>load file decompiler/crates/kuna-analysis/tests/fixtures/aifstring_le32</com>
+  <com>mode reliable</com>
+  <com>option listing on</com>
+  <com>option aif on</com>
+  <com>read symbols</com>
+  <com>functions</com>
+  <com>quit</com>
+</script>
+<stringmatch name="KUNA-AIFSTRING #1: the reset handler is a function" min="1" max="1">0x8110 sub_8110</stringmatch>
+<stringmatch name="KUNA-AIFSTRING #2: the tail of the string is not a function" min="0" max="0">0x8202 sub_8202</stringmatch>
+<stringmatch name="KUNA-AIFSTRING #3: a routine whose code is printable stays a function" min="1" max="1">0x8210 sub_8210</stringmatch>
+<stringmatch name="KUNA-AIFSTRING #4: the function after it is listed" min="1" max="1">0x8218 sub_8218</stringmatch>
+</decompilertest>

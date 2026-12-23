@@ -2073,6 +2073,7 @@ mod tests {
         // table (GH-299)
         // and kuna-aifpoolslide / no AIF entry starts on a literal-pool word
         // (GH-299)
+        // and kuna-aifstring / no AIF entry starts inside a string
         // and kuna-pushpadread / a register a callee only pushes above a call's
         // stack arguments is no argument it reads
         // and kuna-declorder / locals print in natural number order
@@ -2529,6 +2530,10 @@ mod tests {
         // and kuna-retbranch / an unoptimized branch whose two edges reach one exit keeps its if (option retbranch)
         // and kuna-guardwin / a slot past four elements read after an unbounded indexed frame store reads the array
         // and kuna-statedwrite / a slot inside the bytes a call states it writes past the gap is the buffer's
+        // and kuna-gapwalk-callee / a function only gap-walk functions call is in the inventory
+        // and kuna-closure-roots / the callee of pointer-table roots is a function (inventory closure)
+        // and kuna-thumbdyn / no relocation word is a code pointer and Thumb .dynamic entries decode as Thumb
+        // and kuna-dataptr / a function only a data pointer names is listed off ARM (ptrentry)
         // and kuna-wintypes / Windows library calls carry the SDK's parameters, typedef names and structures (option wintypes)
         // and kuna-varhomes / a local's comment names the one location it lives in (option varhomes)
         // and kuna-stringcalls / the string routines MSVC inlines print as calls (option stringcalls)
@@ -2551,7 +2556,7 @@ mod tests {
         // and kuna-sdkrecord / a Windows record keeps its slot through the merge's copies and a call taking it twice
         // and kuna-fileptr / a PE's msvcrt.dll stream slots are FILE * with that runtime's members (option libctypes)
         // and kuna-guimain / WinMain and DllMain named from the arguments an old MSVC startup passes them
-        assert_eq!(count, 1184, "corpus file count drifted");
+        assert_eq!(count, 1189, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors

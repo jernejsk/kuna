@@ -364,14 +364,16 @@ fn function_bounds(
 }
 
 /// Resolve the final entry-only declarations for private ARM extent
-/// measurement, and every declared start (sorted), which bounds the raw ARM
-/// mode spans. Flags precede assertions, just as in the ordinary replay.
+/// measurement, every declared start (sorted), which bounds the raw ARM
+/// mode spans, and the starts an odd address declares Thumb. Flags precede
+/// assertions, just as in the ordinary replay.
 pub(crate) fn raw_extent_roots(
     prog: &ConsoleProgram,
     flags: impl Iterator<Item = (u64, Option<u64>)>,
-) -> (BTreeSet<u64>, Vec<u64>) {
+) -> (BTreeSet<u64>, Vec<u64>, BTreeSet<u64>) {
     let mut roots = BTreeSet::new();
     let mut starts = Vec::new();
+    let mut thumb = BTreeSet::new();
     let assertions = prog.assertions().iter().filter_map(|directive| match &directive.body {
         Body::Function { start, end, .. } => Some((*start, *end)),
         _ => None,
@@ -379,6 +381,9 @@ pub(crate) fn raw_extent_roots(
     for (start, end) in flags.chain(assertions) {
         let Ok((addr, size)) = function_bounds(prog, start, end) else { continue };
         starts.push(addr.get_offset());
+        if start & 1 != 0 {
+            thumb.insert(addr.get_offset());
+        }
         if size == 0 {
             roots.insert(addr.get_offset());
         } else {
@@ -387,7 +392,7 @@ pub(crate) fn raw_extent_roots(
     }
     starts.sort_unstable();
     starts.dedup();
-    (roots, starts)
+    (roots, starts, thumb)
 }
 
 /// Scale a user address without treating its low bit as a function state bit.
@@ -547,6 +552,9 @@ pub(crate) fn apply_one_program_scoped(prog: &mut ConsoleProgram, slot: usize, b
     match body {
         Body::Function { start, end, name } => {
             let (addr, size) = function_bounds(prog, *start, *end)?;
+            if start & 1 != 0 {
+                prog.declare_thumb_start(&addr, size);
+            }
             prog.declare_function(addr, name.as_deref(), size)
                 .map(|_| ())
                 .map_err(|e| e.explain().to_string())
