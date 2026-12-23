@@ -2633,6 +2633,9 @@ of the stack-pointer or the frame register (`subtracts_bases`). A difference
 of two addresses inside the frames, such as `(char *)&a - loc`, prints as a
 difference of the two objects and keeps the realigned frame.
 
+(kuna) **Zero shifted by an unknown count** is zero (`RuleTrivialShift`).
+`kuna-cli/tests/zero_shift_cli.rs` pins it.
+
 `RuleMultiCollapse` keeps its operand traversal, marked-output list and
 temporary rewrite operands in local inline scratch. Wide or deeply nested
 phis can spill to owned buffers without changing visit order. Both success and

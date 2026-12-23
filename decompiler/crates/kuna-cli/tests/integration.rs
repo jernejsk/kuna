@@ -1200,3 +1200,6 @@ mod varhomes_cli;
 
 #[path = "cut_division_cli.rs"]
 mod cut_division_cli;
+
+#[path = "zero_shift_cli.rs"]
+mod zero_shift_cli;
