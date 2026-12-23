@@ -2717,6 +2717,9 @@ the case targets.
    `ActionDeterminedBranch` cuts the edges to the other cases (`fixed_edge`), and a call
    in front of the jump does not change a read-only table.
    `kuna-cli/tests/settled_switch_cli.rs` pins both.
+   Both hold where the entry reaches the jump through a join that nothing on the way
+   writes (`never_written`), and where the selected case lost its first operation:
+   `kuna-cli/tests/joined_constant_switch_cli.rs`.
 3. **Range.** For each meld candidate, `jumptable.rs
    (JumpBasicModel::calc_range)` seeds a range from what the Varnode itself
    proves (a constant; a boolean output = {0,1}; an AND-mask bound + power-of-2
