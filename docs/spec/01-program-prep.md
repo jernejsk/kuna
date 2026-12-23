@@ -4043,9 +4043,9 @@ moves.
   `__stack_chk_fail_local(a0 * 3)`. Only an import spelled exactly so matches,
   which in practice is a relocatable object's call relocation to the undefined
   symbol, and the known-names pass (§1.7) ends the flow at the same import. An
-  i386 object reaches the helper through an `R_386_PC32` relocation, which the
-  loader does not register as a code extern, so there the call stays an unnamed
-  `sub_` callee and is unchanged. A
+  i386 object reaches the helper through an `R_386_PC32` relocation, which names
+  data as well; the loader registers a code extern where the byte before the field
+  is the `E8` or `E9` of a `call` or `jmp` (`reloc_object.rs (is_x86_branch)`). A
   linked PIE or shared object defines the helper hidden in its own text, where
   `libgccsigs` (above) types it when that option is on; static glibc aliases it
   to `__stack_chk_fail`, so a by-name match there would retype that address for
