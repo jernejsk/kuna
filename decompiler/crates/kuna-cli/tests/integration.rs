@@ -1459,3 +1459,5 @@ mod zero_shift_cli;
 
 #[path = "nested_switch_break_cli.rs"]
 mod nested_switch_break_cli;
+#[path = "known_states_cli.rs"]
+mod known_states_cli;

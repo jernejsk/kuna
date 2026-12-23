@@ -2422,6 +2422,14 @@ impl JumpBasicModel {
             }
             let vni = self.path_meld.get_varnode(i as int4);
             self.calc_range(fd, vni, &mut rng);
+            // (kuna) Constants that select a row bound the table. One that is jumped to does not.
+            if rng.get_size() > maxsize.min(0xffff) && self.path_meld.is_load_in_path(fd, i as int4) {
+                if let Some(top) = crate::p2_lift::kuna_phibound::merged_constants(fd, vni).and_then(|values| values.last().copied()) {
+                    let mut states = CircleRange::new(0, top + 1, fd.vbank().get(vni).unwrap().get_size(), 1);
+                    states.intersect(&rng);
+                    rng = states;
+                }
+            }
             let sz = rng.get_size();
             if sz < maxsize {
                 // Don't accept a 1-byte switch var unless there is an explicit
@@ -2443,15 +2451,42 @@ impl JumpBasicModel {
         }
     }
 
+    /// (kuna) The bits of `vn = x & mask` that an OR in front of the mask sets: `(y | 10) & 7`
+    /// is 2, 3, 6 or 7.
+    fn bits_set_before(fd: &Funcdata, vn: VarnodeId, mask: uintb) -> uintb {
+        let def = |vn: VarnodeId| fd.vbank().get(vn).and_then(|v| v.get_def()).and_then(|def| fd.obank().get(def));
+        let constant = |vn: Option<VarnodeId>| vn.and_then(|vn| fd.vbank().get(vn)).filter(|vn| vn.is_constant()).map(|vn| vn.get_offset());
+        let mut from = def(vn).and_then(|and| and.get_in(0));
+        for _ in 0..4 {
+            let Some(op) = from.and_then(def) else { return 0 };
+            match op.code() {
+                OpCode::CPUI_INT_OR => return constant(op.get_in(1)).unwrap_or(0) & mask,
+                OpCode::CPUI_COPY | OpCode::CPUI_INT_ZEXT => from = op.get_in(0),
+                OpCode::CPUI_SUBPIECE if constant(op.get_in(1)) == Some(0) => from = op.get_in(0),
+                _ => return 0,
+            }
+        }
+        0
+    }
+
     /// (kuna) Leave out the values that a mask rules out: `x & 5` is 0, 1, 4 or 5. clang
     /// points the rows of the others past the end of the function.
     fn skip_masked_out(&mut self, fd: &Funcdata) {
         let vn = self.path_meld.get_varnode(self.varnode_index);
+        // A state machine's states are the constants that its cases set, and no value between.
+        let loads = self.path_meld.is_load_in_path(fd, self.varnode_index);
+        if let Some(mut values) = crate::p2_lift::kuna_phibound::merged_constants(fd, vn).filter(|_| loads) {
+            values.retain(|&value| self.jrange().contains(value).unwrap_or(false));
+            if !values.is_empty() {
+                self.set_exact(vn, values);
+            }
+            return;
+        }
         let masked = fd.vbank().get(vn).and_then(|v| v.get_def()).and_then(|def| fd.obank().get(def)).filter(|op| op.code() == OpCode::CPUI_INT_AND)
             .and_then(|op| op.get_in(1)).and_then(|mask| fd.vbank().get(mask)).is_some_and(|mask| mask.is_constant());
         let mask = JumpBasic::switch_nz_mask(fd, vn);
         let size = self.jrange().get_size();
-        if !masked || mask & mask.wadd(1) == 0 || !(2..=256).contains(&size) {
+        if !masked || (mask & mask.wadd(1) == 0 && Self::bits_set_before(fd, vn, mask) == 0) || !(2..=256).contains(&size) {
             return;
         }
         let (mut range, mut values) = (self.jrange().clone_box(), Vec::new());
@@ -2460,12 +2495,18 @@ impl JumpBasicModel {
             values.push(range.get_value());
             more = range.next().unwrap_or(false);
         }
-        let start = self.jrange().get_start_op();
         let count = values.len();
-        values.retain(|value| value & !mask == 0);
+        let set = Self::bits_set_before(fd, vn, mask);
+        values.retain(|value| value & !mask == 0 && value & set == set);
         if values.len() == count || values.len() < 2 {
             return;
         }
+        self.set_exact(vn, values);
+    }
+
+    /// (kuna) Let `vn` take just `values`.
+    fn set_exact(&mut self, vn: VarnodeId, values: Vec<uintb>) {
+        let start = self.jrange().get_start_op();
         let mut exact = JumpValuesRange::new();
         exact.set_values(values);
         exact.set_start_vn(vn);
