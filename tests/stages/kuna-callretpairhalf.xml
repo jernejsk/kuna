@@ -94,7 +94,7 @@ efffffeb0100a0e10088bde800482de9ebffffeb7110efe6010020e20088bde800482de9e6ffffeb
   <com>quit</com>
 </script>
 <stringmatch name="CALLRETPAIRHALF #1: the calls that hand back r1 are never bare statements" min="0" max="0">^  full\(a0\);$</stringmatch>
-<stringmatch name="CALLRETPAIRHALF #2: only the g32 control renders r1 as a local nothing assigns (the indirect control merges it with r0)" min="1" max="1">; // r1$</stringmatch>
+<stringmatch name="CALLRETPAIRHALF #2: r1 after the g32 control, which never writes it, is the caller's own argument" min="1" max="1">^  return a1 \+ 7;$</stringmatch>
 <stringmatch name="CALLRETPAIRHALF #3: the high byte is a SUBPIECE of the pair the call returns" min="1" max="1">return \(uint4\)\(\(uint8\)full\(a0\) >> 0x20\) &amp; 0xff;</stringmatch>
 <stringmatch name="CALLRETPAIRHALF #4: the high word plus a constant" min="1" max="1">return \(int4\)\(\(uint8\)full\(a0\) >> 0x20\) \+ 7;</stringmatch>
 <stringmatch name="CALLRETPAIRHALF #5: the high word moved into r0" min="1" max="1">return \(int4\)\(\(uint8\)full\(a0\) >> 0x20\);</stringmatch>

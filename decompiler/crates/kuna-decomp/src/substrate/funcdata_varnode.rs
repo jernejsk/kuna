@@ -2225,7 +2225,13 @@ impl Funcdata {
                     }
                     // (kuna) `varargsharedfloat`: see
                     // [`crate::p4_calls::kuna_varargsharedfloat`].
-                    return op == opmatch && self.kuna_shared_float_call() == Some(op);
+                    // (kuna) `f(1, 1)` is `mov r1,#1; mov r0,r1`: a callee that reads
+                    // the register takes the value in both.
+                    return op == opmatch
+                        && (self.kuna_shared_float_call() == Some(op)
+                            || self
+                                .kuna_callee_entry_dead(fc.get_entry_address())
+                                .is_some_and(|callee| callee.consumes_low_byte(trial.get_address(), trial.get_size())));
                 }
             } else if TraverseNode::is_alternate_path_valid(vn, fl, self.vbank(), self.obank()) {
                 return false;

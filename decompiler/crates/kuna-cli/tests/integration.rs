@@ -1200,3 +1200,6 @@ mod varhomes_cli;
 
 #[path = "kept_argument_cli.rs"]
 mod kept_argument_cli;
+
+#[path = "known_callee_cli.rs"]
+mod known_callee_cli;

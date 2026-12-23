@@ -2748,6 +2748,24 @@ classified:
   only add reads, so it cannot contradict one. A walk that met an undecodable
   instruction keeps nothing.
 
+  (kuna) The function's own code can be the reader. No compiler reads a register
+  a call may have clobbered, so a register that some path from the call reads
+  before writing it (`kuna_argkeep.rs (scan_own_reads)`; not `xor ecx,ecx`, nor a
+  `push` that makes a slot) was known to survive, and it does when the callee's
+  bodies prove it (`keeps_for_own_read`): `v = p[1]; leaf(p); return v * 3;` keeps
+  `v` in `r3`, and the product read a variable nothing assigns. The first return
+  register stays with the return-storage proof of chapter 03. With a reader shown,
+  the proof answers on ARM too, where every walk reads through a mode switch.
+
+  (kuna) A register that a prologue saves is no stack argument.
+  `push {r3,lr}` saves `r3` to keep the ARM stack aligned, where the fifth
+  argument of the call after it would stand: `f(a,b)` printed as
+  `f(a,b,a2,a3,a3)`. A trial whose slot was written by an instruction that stores
+  the return address too is refused (`kuna_savedslot.rs`). And `f(1, 1)`, set as
+  `mov r1,#1; mov r0,r1`, keeps both arguments where the callee's body reads the
+  second register (`CalleeEntryDead::consumes_low_byte`).
+  `kuna-cli/tests/known_callee_cli.rs` pins the three.
+
   (kuna) Where both bodies speak for a value, the other call that uses it does
   not count against it in `checkCallDoubleUse`
   (`decompiler/crates/kuna-decomp/src/substrate/funcdata_varnode.rs
