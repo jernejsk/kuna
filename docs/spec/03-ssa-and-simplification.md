@@ -4563,6 +4563,10 @@ of one value under a constant factor. The constants decide each rewrite: a facto
 accepted when its excess over `2^n / d` times the largest dividend stays below `2^n`,
 which is exact for every value the dividend can take.
 
+`RuleArithIdiom` also writes an arithmetic shift by the width of the value or more, the
+ARM `asr #32`, as the shift by the width less one: both are the sign, and C leaves the
+first undefined.
+
 `RuleTestIdiom` runs in the cleanup pool. `x * inv <= k` is `x % d == 0` when `inv` is
 the inverse of `d` modulo the word and `k` the largest quotient, also rotated for an
 even `d` and offset for a signed `x`; `x << n s< 0` and `(x >> n & 1) != 0` test a bit

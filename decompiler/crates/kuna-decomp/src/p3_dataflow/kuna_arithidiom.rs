@@ -246,6 +246,17 @@ fn divisibility(op: OpId, data: &mut Funcdata) -> Option<()> {
     Some(())
 }
 
+/// `x s>> n` for `n` at or past the width, as `x s>> (width - 1)`. ARM encodes
+/// `asr #32` for the sign of a word; C leaves the shift undefined, except where `x`
+/// is promoted to a wider `int`.
+fn whole_shift(op: OpId, data: &mut Funcdata) -> Option<()> {
+    let shift = data.obank().get(op)?;
+    let last = u64::try_from(size(data, shift.get_in(0)?)).ok()?.max(4) * 8 - 1;
+    constant(data, shift.get_in(1)?).filter(|&by| by > last)?;
+    let last = data.new_constant(4, last);
+    data.op_set_input(op, last, 1).ok()
+}
+
 /// The divisor `d` with `x * factor >> shift == x / d` for every `x` of `bits`
 /// bits: `factor` exceeds `2^shift / d` by too little to reach the next quotient.
 fn reciprocal(factor: u128, shift: u32, bits: u32) -> Option<u64> {
@@ -506,7 +517,7 @@ fn masked_test(data: &mut Funcdata, op: OpId, x: VarnodeId, mask: u64, code: OpC
 
 impl Rule for RuleArithIdiom {
     fn get_op_list(&self) -> Vec<OpCode> {
-        vec![CPUI_INT_RIGHT, CPUI_SUBPIECE, CPUI_INT_MULT, CPUI_INT_ADD]
+        vec![CPUI_INT_RIGHT, CPUI_INT_SRIGHT, CPUI_SUBPIECE, CPUI_INT_MULT, CPUI_INT_ADD]
     }
 
     fn clone_rule(&self, groups: &ActionGroupList) -> Option<Box<dyn Rule>> {
@@ -518,6 +529,7 @@ impl Rule for RuleArithIdiom {
     fn apply_op(&mut self, op: OpId, data: &mut Funcdata) -> i32 {
         let Some(code) = data.obank().get(op).map(|op| op.code()) else { return 0 };
         let done = match code {
+            CPUI_INT_SRIGHT => whole_shift(op, data),
             CPUI_INT_RIGHT | CPUI_SUBPIECE => division(op, data),
             CPUI_INT_MULT => rounded_quotient(op, data).or_else(|| one_term(op, data)),
             CPUI_INT_ADD => nested_remainder(op, data).or_else(|| rounded_term(op, data)),

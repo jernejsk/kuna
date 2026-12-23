@@ -86,3 +86,10 @@ fn a_bit_shifted_into_the_sign_is_tested_in_place() {
     let code = thumb(&[0xbf4c0543, 0x20022001, 0xbf004770]);
     assert!(code.contains("a0 & 0x400") && !code.contains("<<"), "{code}");
 }
+
+#[test]
+fn an_arithmetic_shift_by_the_whole_width_is_the_sign() {
+    // and.w r0,r0,r1,asr #32; bx lr
+    let code = thumb(&[0x0021ea00, 0xbf004770]);
+    assert!(code.contains(">> 0x1f") && !code.contains("0x20"), "{code}");
+}
