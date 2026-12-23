@@ -91,13 +91,13 @@ fn a_pointer_and_an_integer_of_one_width_agree_and_the_pointer_is_kept() {
     let name = Class::of(Some(&record(&f, &[(0, Ty::CharPtr), (8, Ty::Long)])), true).unwrap();
     let due = Class::of(Some(&record(&f, &[(0, Ty::Long), (0x18, Ty::Long)])), true).unwrap();
     for (a, b) in [(&name, &due), (&due, &name)] {
-        let u = a.join(b).unwrap();
+        let u = a.join(b, false).unwrap();
         assert_eq!(claimed(&u), vec![0, 8, 0x18]);
         assert!(u.claims[&0].0.pointer);
-        assert!(covers(&u.layout(), &due.layout()) && covers(&u.layout(), &name.layout()));
+        assert!(covers(&u.layout(), &due.layout(), false) && covers(&u.layout(), &name.layout(), false));
     }
     let real = Class::of(Some(&record(&f, &[(0, Ty::Double), (8, Ty::Long)])), true).unwrap();
-    assert!(real.join(&due).is_none() && due.join(&real).is_none());
+    assert!(real.join(&due, false).is_none() && due.join(&real, false).is_none());
 }
 
 /// A dispatcher hands one value to the handler of each variant: the variants
@@ -119,7 +119,7 @@ fn an_edge_whose_records_disagree_is_refused() {
     let wide = record(&f, &[(0, Ty::CharPtr), (8, Ty::Long)]);
     let inside = record(&f, &[(0, Ty::CharPtr), (0xc, Ty::Int), (0x10, Ty::Long)]);
     let (cw, ci) = (Class::of(Some(&wide), true).unwrap(), Class::of(Some(&inside), true).unwrap());
-    assert!(cw.join(&ci).is_none());
+    assert!(cw.join(&ci, false).is_none());
 }
 
 /// A value with no record of its own joins the records of every callee it is
@@ -295,6 +295,7 @@ fn minter<'a>(f: &'a TypeFactoryImpl, classes: &'a mut Classes) -> Minter<'a> {
         classes,
         types: f,
         ptr_size: 8,
+        whole: false,
         trace: false,
         done: BTreeMap::new(),
         open: BTreeSet::new(),

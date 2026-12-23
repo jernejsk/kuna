@@ -3018,6 +3018,21 @@ a superseded record again. A function the sweep's line budget does not reach
 keeps its protoorder statements, so its callers keep the record it had
 (`decompiler/crates/kuna-cli/src/decompile_all/callee_first.rs`).
 
+**(kuna) A record that its readers corroborate (`structmerge object`).** A helper that
+reads two members of a large record is out of the growth cap's reach, and one that reads
+a single member has no record at all, so a program that hands one structure to thirty
+helpers still named a dozen. `object` is `flow` with three changes. A class in which
+three different parameter records agree gives its union to every reader, whatever its
+size: one wrong edge joins two records, not three. A claim inside an integer another
+reader claims, the halfword at 10 of a word at 8, is a part of that member and no
+disagreement (`part_of`), and prints as one, `((unsigned short *)&p->field_0x8)[1]`. And
+a parameter without a record takes the union of the value it holds
+(`kuna_structflow.rs (reached)`): what it is handed to says so, or every call of its
+function passes a value of that one union; it joins no classes, so a `void *` sink
+still merges nothing. The sweep redoes up to a quarter of the output, at least 20,000
+lines. The `auto` mode below 500 KiB and the `aggressive` preset select it.
+`kuna-cli/tests/one_record_cli.rs` pins the three.
+
 **(kuna) The members of one record through a call (`structmerge flow`).** A
 pointer kept in a member is evidence of the same kind: every load of one member
 of one object yields the same pointee. The summary also records every pointer

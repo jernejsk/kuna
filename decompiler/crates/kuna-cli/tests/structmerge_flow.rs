@@ -41,7 +41,7 @@ fn members(out: &str, name: &str) -> Vec<String> {
 fn off_gives_each_reader_its_own_record() {
     let out = decompile_all(Some("off"));
     assert_ne!(param_record(&out, "job_name"), param_record(&out, "job_due"), "{out}");
-    assert_eq!(decompile_all(None), out, "the default is off");
+    assert_eq!(decompile_all(None), decompile_all(Some("object")), "a small file takes the aggressive preset");
 }
 
 #[test]
@@ -62,7 +62,6 @@ fn off_types_no_member_with_a_merged_record() {
     let out = decompile_fixture("structnest_x86_64", Some("off"));
     assert_ne!(param_record(&out, "job_owner"), param_record(&out, "job_due"), "{out}");
     assert_ne!(param_record(&out, "parent_key"), param_record(&out, "node_key"), "{out}");
-    assert_eq!(decompile_fixture("structnest_x86_64", None), out, "the default is off");
 }
 
 /// `job_owner` passes the job's member at 0x18 to `owner_name`, and
