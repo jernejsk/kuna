@@ -1596,6 +1596,11 @@ impl Rule for RuleSubNormal {
         // if n == k*8, then a shift is unnecessary
         c += k;
         n -= k * 8;
+        // (kuna) C has no 24-bit integer to shift. The upper part of `x >> 12` beside its low
+        // byte is `x >> 12` again.
+        if n != 0 && popcount(outsize as u64) != 1 {
+            return 0;
+        }
         if n == 0 {
             // Extra shift is unnecessary
             data.op_set_input(op, a, 0).expect("subnormal: opSetInput");
