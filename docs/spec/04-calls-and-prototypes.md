@@ -3068,6 +3068,10 @@ classified:
   `h(anything, b)` printed as `h(b)`. A register that the callee states and its whole body
   never takes, in front of one that the caller does pass, gets a zero.
   `kuna-cli/tests/unread_place_cli.rs` pins it.
+  The same goes for a register that the caller never mentions, so that heritage made no
+  trial for it, and an argument that the caller wrote and the callee's body reads by the
+  strict test of `calleereadarg` counts whatever else uses its value.
+  `kuna-cli/tests/unmentioned_register_cli.rs` pins the first.
 
 - **Callee-body evidence** (kuna, `decompiler/crates/kuna-decomp/src/p4_calls/kuna_calleedeadarg.rs`):
   every test above reasons on the *caller's* side of the call, and on that side
