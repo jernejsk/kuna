@@ -242,6 +242,8 @@ pub fn record(arch: &mut Architecture, entry: &Address, data: &Funcdata) {
         });
         (noted == addr && width == *size).then(|| (addr.clone(), *size, sign && signed))
     });
+    // `movzwl %ax,%eax` before the return picks two bytes of a result handed on.
+    let picked = stored.clone().filter(|s| s.1 == 2);
     match stored {
         Some(s) => {
             arch.kuna_voidret.storage.insert(own, s);
@@ -251,8 +253,6 @@ pub fn record(arch: &mut Architecture, entry: &Address, data: &Funcdata) {
         }
     }
     arch.kuna_voidret.unsettled.insert(own);
-    // `movzwl %ax,%eax` before the return picks two bytes of a result handed on.
-    let picked = word.as_ref().filter(|w| w.1 == 2).map(|w| (w.0.clone(), w.1));
     file_word(arch, own, word);
     if declared || !proto.has_store() || proto.is_input_locked() {
         arch.kuna_voidret.params.remove(&own);
