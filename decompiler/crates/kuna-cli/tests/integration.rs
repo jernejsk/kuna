@@ -1231,3 +1231,5 @@ mod raw_arm_starts_cli;
 
 #[path = "thumb_entry_it_cli.rs"]
 mod thumb_entry_it_cli;
+#[path = "format_contradiction_cli.rs"]
+mod format_contradiction_cli;

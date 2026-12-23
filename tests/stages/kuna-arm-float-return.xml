@@ -136,7 +136,7 @@
 <stringmatch name="armfloatreturn #8: on keeps the float return in s0 and takes the double parameter" min="1" max="1">float4 narrow\(float8 a0\)</stringmatch>
 <stringmatch name="armfloatreturn #9: off loses the double parameter of an integer function" min="1" max="1">unsigned int keep\(float8 \*a0\)</stringmatch>
 <stringmatch name="armfloatreturn #10: on keeps the integer return in r0 while d0 is also written" min="1" max="1">unsigned int keep\(float8 a0,float8 \*a1\)</stringmatch>
-<stringmatch name="armfloatreturn #11: off returns the parsed double of the linked PIE as an integer" min="1" max="1">return \(int4\)v1;</stringmatch>
+<stringmatch name="armfloatreturn #11: off returns the parsed double of the linked PIE as an integer" min="1" max="1">return \(int4\)\(\(union \{ double from; unsigned long long to; \}\)\{ \.from = v1 \}\)\.to;</stringmatch>
 <stringmatch name="armfloatreturn #12: on returns the parsed double of the linked PIE" min="1" max="1">float8 rd\(char \*a0\)</stringmatch>
 <stringmatch name="armfloatreturn #13: an int computed after a call returning a double stays the result in both passes" min="2" max="2">int4 bump\(int4 a0\)</stringmatch>
 <stringmatch name="armfloatreturn #14: off loses both double parameters of second" min="1" max="1">void second\(void\)</stringmatch>

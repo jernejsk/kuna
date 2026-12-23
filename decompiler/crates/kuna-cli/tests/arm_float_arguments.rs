@@ -682,12 +682,12 @@ fn a_double_handed_to_a_variadic_callee_on_the_stack_is_a_double_parameter() {
         let bytes = std::fs::read(fixtures.join(format!("armfloatargs_stackvararg_{build}.o"))).unwrap();
         let code = decompile_with(&bytes, &[]);
         for line in [
-            "void show_s(double a0,unsigned int a1,unsigned int a2)",
+            "void show_s(double a0,int a1,int a2)",
             "  __printf_chk(2,\"%d %d %lf\\n\",a1,a2,a0);",
             "  show_s((double)(long long)a0 + (double)(long long)a0,a0,a0); // tail-call\n",
-            "void show_ll(unsigned int a0,unsigned int a1,unsigned int a2,unsigned int a3)",
-            "void show_bits(unsigned long long a0,unsigned int a1,unsigned int a2)",
-            "void show_two(unsigned int a0,unsigned int a1,unsigned int a2,unsigned int a3)",
+            "  __printf_chk(2,\"%d %d %lld\\n\",a0,a1,CONCAT44(a3,a2));",
+            "void show_bits(unsigned long long a0,int a1,int a2)",
+            "void show_two(unsigned int a0,unsigned int a1,int a2,int a3)",
             "void show_mut(unsigned long long a0,unsigned int a1,unsigned int a2)",
         ] {
             assert!(code.contains(line), "{build}: lacks {line}\n{code}");
@@ -695,7 +695,7 @@ fn a_double_handed_to_a_variadic_callee_on_the_stack_is_a_double_parameter() {
     }
     let image = std::fs::read(fixtures.join("fmtlf_armhf")).unwrap();
     let code = decompile_with(&image, &[]);
-    assert!(code.contains("void show2(double a0,unsigned int a1)"), "{code}");
+    assert!(code.contains("void show2(double a0,int a1)"), "{code}");
     assert!(code.contains("  show2(v2 + v2,argc);"), "{code}");
 }
 

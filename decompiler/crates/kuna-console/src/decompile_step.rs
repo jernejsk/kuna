@@ -345,7 +345,7 @@ fn decompile_one_prefollowed_once(
     let mut discovered: Vec<(Address, PrototypePieces)> = Vec::new();
     if formatstring_mode.loop_pass() {
         if let Ok(fd) = &result {
-            for (callpoint, pieces) in extract_format_string_overrides(arch, fd) {
+            for (callpoint, pieces) in extract_format_string_overrides(arch, fd, false) {
                 // Only the call-site overrides not already installed (a
                 // hand-typed `override prototype` at the same callpoint wins).
                 if !proto_overrides.iter().any(|(a, _)| a == &callpoint)
@@ -361,6 +361,19 @@ fn decompile_one_prefollowed_once(
             }
         }
     }
+    // (kuna `formatstring static`) Where the load-time resolver does not run, on
+    // a relocatable object and off x86, a call whose arguments contradict its
+    // own format is driven again with what the format declares.
+    // The loader states the variadic convention of an image it read.
+    if formatstring_mode.statik() && !formatstring_mode.loop_pass() && arch.format_vararg_abi.is_some() {
+        if let Ok(fd) = &result {
+            discovered.extend(
+                extract_format_string_overrides(arch, fd, true)
+                    .into_iter()
+                    .filter(|(at, _)| !proto_overrides.iter().any(|(a, _)| a == at)),
+            );
+        }
+    }
     let redo_entry = entry.clone();
     let mut last_overrides: Vec<(Address, PrototypePieces)> = proto_overrides.to_vec();
     if !dropped.is_empty() || !discovered.is_empty() {
@@ -372,7 +385,11 @@ fn decompile_one_prefollowed_once(
         merged.extend(discovered.iter().cloned());
         last_overrides.clone_from(&merged);
         arch.format_override_callpoints.retain(|at| !dropped.contains(at));
-        arch.format_override_callpoints.extend(discovered.iter().map(|(a, _)| a.get_offset()));
+        // Such a call is left open past its declared arguments, except where one of
+        // them is a pair of core registers: only a closed call joins those.
+        let open = |pieces: &PrototypePieces| !kuna_decomp::kuna_armfloatargs::pairs_registers(arch, pieces);
+        let open: Vec<u64> = discovered.iter().filter(|(_, p)| open(p)).map(|(a, _)| a.get_offset()).collect();
+        arch.format_override_callpoints.extend(open);
         result = kuna_decomp::decompile_drive::decompile_func_full_with_objects(
             arch,
             name,
@@ -633,6 +650,38 @@ pub(crate) fn resolve_const_pointer(
     }
 }
 
+/// Every constant the format argument `vn` can be: the one it holds, or those a
+/// merge ahead of the call selects from. Empty when one of them is not constant.
+fn format_pointers(fd: &Funcdata, vn: kuna_decomp::context::VarnodeId) -> Vec<uintb> {
+    let mut found = Vec::new();
+    let mut work = vec![vn];
+    let mut seen = std::collections::BTreeSet::new();
+    while let Some(vn) = work.pop() {
+        if !seen.insert(vn) {
+            continue;
+        }
+        if seen.len() > 16 {
+            return Vec::new();
+        }
+        let constant = resolve_const_pointer(fd, vn)
+            .or_else(|| kuna_decomp::kuna_varargforward::constant_value(fd, vn, 0).map(|(value, _)| value));
+        if let Some(vma) = constant {
+            found.push(vma);
+            continue;
+        }
+        let Some(op) = fd.vbank().get(vn).and_then(|v| v.get_def()).and_then(|def| fd.obank().get(def)) else {
+            return Vec::new();
+        };
+        use kuna_num::opcodes::OpCode;
+        match op.code() {
+            OpCode::CPUI_COPY | OpCode::CPUI_CAST => work.extend(op.get_in(0)),
+            OpCode::CPUI_MULTIEQUAL => work.extend((0..op.num_input()).filter_map(|i| op.get_in(i))),
+            _ => return Vec::new(),
+        }
+    }
+    found
+}
+
 /// Read a NUL-terminated byte string out of the load image at `vma` (the kuna
 /// analog of Ghidra resolving the constant address to its defined string `Data`
 /// in `PcodeFunctionParser`).  Reads byte-by-byte via the architecture's
@@ -686,10 +735,16 @@ fn is_readonly_span(arch: &Architecture, vma: uintb, len: u64) -> bool {
 ///    spec list, build the override [`PrototypePieces`]
 ///    ([`apply::build_override_pieces`]).
 ///
+/// With `contradicted` only the calls whose printed arguments cannot be what the
+/// format consumes: another number of them, or a floating or double-word
+/// argument, which the recovery never pairs up on a 32-bit target and loses to
+/// the integer registers on a 64-bit one.
+///
 /// Returns the `(callpoint Address, PrototypePieces)` pairs to install.
 pub(crate) fn extract_format_string_overrides(
     arch: &Architecture,
     fd: &Funcdata,
+    contradicted: bool,
 ) -> Vec<(Address, PrototypePieces)> {
     use kuna_analysis::formatstring::{self, apply};
     use kuna_num::opcodes::OpCode;
@@ -725,37 +780,50 @@ pub(crate) fn extract_format_string_overrides(
         if !spec.is_dotdotdot() || num_params <= 0 {
             continue;
         }
-        // The call must actually pass arguments beyond the fixed ones (Ghidra
+        // The call must actually pass its fixed arguments (Ghidra
         // `callOp.getNumInputs() <= function.getParameterCount()` → skip, `:81`).
         if op.num_input() <= num_params {
             continue;
         }
+        let passed = op.num_input() - 1 - num_params;
         // (4) Read the format constant at the format-arg slot.
         let Some(fmt_vn) = op.get_in(num_params) else {
             continue;
         };
-        let Some(vma) = resolve_const_pointer(fd, fmt_vn) else {
+        // (5) Parse. Two formats merged ahead of the call (`c ? "a %d" : "b %d"`)
+        // have to consume the same arguments.
+        let specs_of = |vma: uintb| {
+            let fmt = read_cstring(arch, vma)?;
+            if !is_readonly_span(arch, vma, fmt.len() as u64 + 1) {
+                return None;
+            }
+            let specs = if is_output {
+                formatstring::parse_output_types(&fmt)
+            } else {
+                formatstring::parse_input_types(&fmt)
+            };
+            // A format without specifiers consumes nothing (Ghidra leaves it
+            // alone); one whose `%` did not parse says nothing.
+            (!specs.is_empty() || contradicted && !fmt.contains('%')).then_some(specs)
+        };
+        let formats = format_pointers(fd, fmt_vn);
+        let Some(specs) = formats.first().and_then(|&vma| specs_of(vma)) else {
             continue;
         };
-        let Some(fmt) = read_cstring(arch, vma) else {
-            continue;
-        };
-        // A format string without specifiers is a no-op (Ghidra parses but the
-        // empty type list yields no override).
-        if !fmt.contains('%') {
+        if !formats[1..].iter().all(|&vma| specs_of(vma).as_ref() == Some(&specs)) {
             continue;
         }
-        if !is_readonly_span(arch, vma, fmt.len() as u64 + 1) {
-            continue;
-        }
-        // (5) Parse + build the override pieces.
-        let specs = if is_output {
-            formatstring::parse_output_types(&fmt)
-        } else {
-            formatstring::parse_input_types(&fmt)
-        };
-        if specs.is_empty() {
-            continue;
+        if contradicted {
+            let pointer = types.get_size_of_pointer();
+            let unpaired = |ty: &Datatype| {
+                ty.get_metatype() == kuna_decomp::dtype::type_metatype::TYPE_FLOAT || ty.get_size() > pointer
+            };
+            let wide = specs
+                .iter()
+                .any(|spec| formatstring::spec_to_datatype(*spec, types, word_size).is_ok_and(|ty| unpaired(&ty)));
+            if !wide && passed as usize == specs.len() {
+                continue;
+            }
         }
         // Collect the callee's recovered *fixed* param types (the analog of
         // Ghidra `namesToParameters.get(callFunctionName)` = the declared params
@@ -777,6 +845,11 @@ pub(crate) fn extract_format_string_overrides(
         }
         // The callee return type (Ghidra `namesToReturn.get(...)`).
         let outtype = spec.proto().get_output().get_type().cloned();
+        let abi = if kuna_decomp::kuna_armfloatargs::applies(arch) {
+            kuna_decomp::kuna_formatstring::VarargAbi::Named
+        } else {
+            kuna_decomp::kuna_formatstring::target_vararg_abi(arch)
+        };
         match apply::build_override_pieces(
             spec.get_name(),
             outtype,
@@ -784,17 +857,11 @@ pub(crate) fn extract_format_string_overrides(
             &specs,
             types,
             word_size,
-            if kuna_decomp::kuna_armfloatargs::applies(arch) {
-                kuna_decomp::kuna_formatstring::VarargAbi::Named
-            } else {
-                kuna_decomp::kuna_formatstring::target_vararg_abi(arch)
-            },
+            abi,
             kuna_decomp::kuna_formatstring::long_double_vararg(&arch.archid, arch.image_android, types),
         ) {
             Ok(Some(mut pieces)) => {
-                if !kuna_decomp::kuna_armfloatargs::applies(arch)
-                    || kuna_decomp::kuna_armfloatargs::base_inputs(arch, &mut pieces)
-                {
+                if kuna_decomp::kuna_armfloatargs::place_varargs(arch, abi, &mut pieces) {
                     overrides.push((callpoint, pieces));
                 }
             }
