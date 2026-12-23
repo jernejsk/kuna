@@ -1373,3 +1373,6 @@ mod jump_target_garbage_cli;
 mod lowered_switch_value_cli;
 #[path = "handed_on_register_cli.rs"]
 mod handed_on_register_cli;
+
+#[path = "undefined_tail_call_cli.rs"]
+mod undefined_tail_call_cli;
