@@ -1200,3 +1200,6 @@ mod varhomes_cli;
 
 #[path = "shared_switch_entry_cli.rs"]
 mod shared_switch_entry_cli;
+
+#[path = "switch_temporary_cli.rs"]
+mod switch_temporary_cli;
