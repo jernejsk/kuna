@@ -1242,6 +1242,8 @@ mod arm_long_division_cli;
 #[path = "asm_debug_info_cli.rs"]
 mod asm_debug_info_cli;
 
+#[path = "whole_results_cli.rs"]
+mod whole_results_cli;
 #[path = "arith_idioms_cli.rs"]
 mod arith_idioms_cli;
 
@@ -1474,3 +1476,16 @@ mod nested_switch_break_cli;
 
 #[path = "number_added_to_cli.rs"]
 mod number_added_to_cli;
+#[path = "arm_aeabi_cli.rs"]
+mod arm_aeabi_cli;
+
+#[path = "thumb_named_facts_cli.rs"]
+mod thumb_named_facts_cli;
+
+#[path = "arm_long_division_cli.rs"]
+mod arm_long_division_cli;
+#[path = "i386_extern_call_cli.rs"]
+mod i386_extern_call_cli;
+
+#[path = "i386_long_division_cli.rs"]
+mod i386_long_division_cli;

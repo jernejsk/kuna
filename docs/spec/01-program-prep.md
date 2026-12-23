@@ -3927,7 +3927,11 @@ moves.
   (`ARM.cspec`, `uldivmod_le`), whose bodies are the `/` and the `%`; a name in
   `_le` is not installed on a big-endian core. A Thumb function is installed at
   its symbol's odd address and at its even entry, and a fact keyed by name
-  reaches both (`Architecture::query_global_function_entries`). On any ELF whose `int`
+  reaches both (`Architecture::query_global_function_entries`).
+  On i386 `__divdi3`, `__udivdi3`, `__moddi3` and `__umoddi3` are call fixups as well
+  (`x86gcc.cspec`), which take both operands from the stack: `return a / 1000;` had
+  printed as a call whose result was dropped.
+  `kuna-cli/tests/i386_long_division_cli.rs` pins it. On any ELF whose `int`
   is four bytes the bit counting helpers of the compiler runtime are listed as well
   (`protos/kuna_bitsigs.rs`): `__popcountdi2()` printed without the value it counts,
   because only the callee reads the register. The table also lists the C++ allocation

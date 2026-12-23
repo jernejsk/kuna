@@ -1118,6 +1118,9 @@ as the unsigned one does, `CONCAT44(a1,a0) % 12`. It prints
 `(long long)CONCAT44(a1,a0) % 12` (`coreaction_casts.rs (get_output_token_piece)`).
 The same goes for two joined bytes, `(short)CONCAT11(v2,v1) >= 3`.
 `kuna-cli/tests/signed_join_cli.rs` pins it.
+The low byte of a wider variable prints as a cast to its own type, which need not be that of
+the variable it was merged into, and an `==` against a constant looks at both.
+`kuna-cli/tests/partial_byte_cli.rs` pins it.
 
 (kuna) `POPCOUNT` and `LZCOUNT` of an operand narrower than `int` read it cast to the
 unsigned type of its width. The promotion of a signed byte would count 24 copies of its
