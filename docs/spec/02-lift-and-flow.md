@@ -3488,6 +3488,11 @@ function that has already spent the pipeline's cross-flow restart budget
 (`run_pipeline`, eight re-flows) keeps the switch it last installed. Measured
 byte-identical on the 675-assertion datatest corpus when the check was introduced.
 
+(kuna) An extension of a narrower value is judged by that value: when it is provably not
+even the low bytes of the recorded one, the switch is a wrong dispatch. `esi` held
+`x & 7` for the comparisons, and a short counter where the chain starts.
+`kuna-cli/tests/lowered_switch_value_cli.rs` pins it.
+
 ### The switch is the compare tree (DIV-183, part of `loweredswitch`)
 
 Three things made a re-rolled switch a different program from the cascade it
