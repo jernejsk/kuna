@@ -168,7 +168,7 @@ pub fn discover(
     }) == Some(1);
     let mut roots: Vec<u64> = seeds.to_vec();
     roots.extend(crate::loader::kuna_realmodecs::without_commits(arch, translate, || {
-        let swept = sweep_call_targets(translate, code_space, exec_ranges, mz, None, |_| {});
+        let swept = sweep_call_targets(translate, code_space, exec_ranges, mz, None, |_| 1, |_| {});
         match mz {
             Some(mz) => swept
                 .into_iter()
@@ -327,13 +327,16 @@ fn remove_discovered_roots(listing: &Listing, roots: &[u64], deferred: &mut BTre
 /// ([`crate::loader::kuna_realmodecs::without_commits`]): a branch decoded from
 /// data must not move the segment the code after its target decodes in.
 /// `decodes` keeps the decodes for the walks after it; `observe_decode` hears
-/// whether each was reused and so committed nothing.
+/// whether each was reused and so committed nothing. `align` is the alignment
+/// of the instruction set the bytes at an address decode in, where that is
+/// stricter than the language's (A32 beside Thumb).
 pub(super) fn sweep_call_targets(
     translate: &dyn Translate,
     code_space: &Rc<AddrSpace>,
     exec_ranges: &[(u64, u64)],
     mz: Option<&MzEvidence>,
     decodes: Option<&DecodeMemo>,
+    align: impl Fn(u64) -> u64,
     mut observe_decode: impl FnMut(bool),
 ) -> Vec<u64> {
     // An instruction can never start off the language's alignment, so that is
@@ -365,7 +368,7 @@ pub(super) fn sweep_call_targets(
             let Ok(len @ 1..) = len else {
                 out.truncate(before);
                 run.undecodable();
-                vma = next_aligned(vma, step);
+                vma = next_aligned(vma, step.max(align(vma)));
                 continue;
             };
             if let Some(mz) = mz {

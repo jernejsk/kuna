@@ -9991,7 +9991,24 @@ mode its address does not default to, even when no traversal wrote context. A re
 entry in the mode the constant states in both walks, so a boot stub's
 `ldr r0,=cont; bx r0` reaches A32 code inside Thumb input and a Thumb `bx r1`
 to an even constant reaches A32 code; the decoded spans are painted as any
-other opposite-mode span. Where the spans leave a stated start in
+other opposite-mode span. Such a jump also counts as a path to a return, so a
+call through a Thumb veneer (`ldr r3,=f; bx r3`) comes back where its A32
+target does. Past the last span of a function whose proof stopped at a call
+never shown to return or at a jump table, that span reaches to the next entry
+or the next instruction proven in the other mode: the flow arrives there in no
+other mode.
+
+`--isa` says how an image starts, not what all of it is, and an A32 boot stub
+is often followed by nothing but Thumb. Swept as A32, that code gives calls that
+do not exist and hides those that do. So the proof descent from the seeds runs
+first, and where it decodes any instruction in a mode its address does not
+default to, the call-target sweep reads each stretch in its own mode
+(`kuna_rawarmdiscover.rs (proven_modes)`): the proven one, or, between proven
+instructions, A32 where most nonzero words of a 128-byte block carry the
+condition AL and Thumb where they do not. Fewer than six decide nothing: such a
+block takes the mode proven on both sides of it, else its input mode. A mode found that way fills forward from the entry it is
+found at; a branch back out of that code, to a tail no entry names, is painted at
+its target. An A32 sweep steps by words and never decodes at a halfword. Where the spans leave a stated start in
 another mode, the start's mode is set there as a point paint after the
 spans and stops, running up to the next entry stop. A declared odd start is
 also painted Thumb when it is declared (`ConsoleProgram::declare_thumb_start`,

@@ -78,14 +78,21 @@ pub(super) fn discover(
     let decodes = memo.map_or_else(|| Rc::new(DecodeMemo::flows_only(ranges)), |memo| memo.decodes(ranges));
     let mut changed_context = false;
     let mut swept_modes: Vec<(u64, u32)> = Vec::new();
+    let plan = proven_modes(arch, translate, space, &field, hints, &decodes, ranges, seeds, stated);
     let mut entries = match memo.and_then(|memo| memo.get(ranges)) {
+        _ if !plan.is_empty() => {
+            changed_context = true;
+            swept_modes = sweep_in_modes(translate, space, &field, &decodes, ranges, &plan);
+            swept_modes.iter().map(|&(target, _)| target).collect()
+        }
         Some(sweep) => {
             changed_context = sweep.changed_context;
             swept_modes = sweep.modes;
             sweep.targets
         }
         None => {
-            let targets = sweep_call_targets(translate, space, ranges, None, Some(&decodes), |reused| {
+            let align = |addr: u64| if hints.at(addr) == 0 { 4 } else { 2 };
+            let targets = sweep_call_targets(translate, space, ranges, None, Some(&decodes), align, |reused| {
                 if reused {
                     return;
                 }
@@ -124,17 +131,13 @@ pub(super) fn discover(
             let mode = match (stated.get(&addr), &swept_modes[lo..hi]) {
                 (Some(&mode), _) if seed => mode,
                 (_, &[(_, mode)]) if !seed => mode,
+                (_, &[_, _, ..]) if !seed => painted_value(&plan, addr).unwrap_or_else(|| hints.at(addr)),
                 _ => hints.at(addr),
             };
             ModeAddress { addr, mode }
         })
         .collect();
-    let mut walk = Walk {
-        translate, space, field: &field, hints, decodes: &decodes,
-        ops: Vec::new(), functions: Vec::new(), pending: Vec::new(),
-        visited: FxHashSet::default(), visited_functions: FxHashSet::default(), call_modes: Vec::new(),
-        jumps: ConstJumps::new(arch, translate),
-    };
+    let mut walk = Walk::new(arch, translate, space, &field, hints, &decodes);
     walk.functions.extend(roots.iter().map(|&location| Item { location, called: false }));
     walk.call_modes.extend(
         roots.iter().filter(|root| root.mode != hints.at(root.addr)).map(|root| (root.addr, root.mode)),
@@ -199,6 +202,31 @@ pub(super) fn discover(
                 entry_modes.push(ContextPaint { addr, end: None, var: "TMode", value });
             }
         }
+        // Such an entry's mode fills forward from it, so a branch back out of
+        // it, to a body no entry names (`b.w` to a shared tail), needs the mode
+        // at its target, where the sweep read those bytes in that mode too.
+        let mut branch_modes = std::mem::take(&mut walk.branch_modes);
+        branch_modes.sort_unstable();
+        branch_modes.dedup();
+        let mut marks: Vec<(u64, u32)> = mode_paints.iter()
+            .flat_map(|paint| [Some((paint.addr, paint.value)), paint.end.map(|end| (end, hints.at(end)))])
+            .flatten()
+            .chain(entry_modes.iter().map(|paint| (paint.addr, paint.value)))
+            .collect();
+        marks.sort_by_key(|&(addr, _)| addr);
+        for (addr, value) in branch_modes {
+            let next = marks.partition_point(|&(at, _)| at <= addr);
+            let placed = next.checked_sub(1).map_or_else(|| hints.at(addr), |last| marks[last].1);
+            if value != hints.at(addr)
+                && value != placed
+                && !stated.contains_key(&addr)
+                && !painted(&alternate, addr)
+                && painted_value(&plan, addr) == Some(value)
+            {
+                entry_modes.push(ContextPaint { addr, end: None, var: "TMode", value });
+                marks.insert(next, (addr, value));
+            }
+        }
         // A start's own mode beats every other: where the spans leave it in
         // another, set it at the start, up to the next entry stop.
         for (&addr, &value) in stated {
@@ -228,6 +256,122 @@ pub(super) fn discover(
         listing,
         context_clean: true,
     })
+}
+
+/// The bytes one content check of [`proven_modes`] covers.
+const SWEEP_BLOCK: u64 = 128;
+
+/// How many nonzero words it takes to tell the mode of a block.
+const SWEEP_WORDS: u32 = 6;
+
+/// The modes to sweep `ranges` in, as sorted spans over all of them, or none
+/// when the code the seeds prove never leaves its input mode and the input
+/// modes stand. `--isa` states how an image starts, and an A32 boot stub is
+/// often followed by nothing but Thumb: swept as A32, that code gives calls that
+/// do not exist and hides those that do. A span is what the seeds prove; between
+/// two of them the bytes decide, since most A32 words carry the condition AL.
+#[allow(clippy::too_many_arguments)]
+fn proven_modes(
+    arch: &Architecture,
+    translate: &dyn Translate,
+    space: &Rc<AddrSpace>,
+    field: &ModeField,
+    hints: Hints<'_>,
+    decodes: &DecodeMemo,
+    ranges: &[(u64, u64)],
+    seeds: &[u64],
+    stated: &BTreeMap<u64, u32>,
+) -> Vec<(u64, u64, u32)> {
+    let coverage = proof_coverage(ranges);
+    let mut proof = Proof::default();
+    let mut walk = Walk::new(arch, translate, space, field, hints, decodes);
+    walk.enqueue_roots(seeds, stated);
+    walk.run(&coverage, Some(&mut proof), &mut true);
+    if !proof.has_alternate {
+        return Vec::new();
+    }
+    let mut proven: Vec<(u64, u64, u32)> =
+        proof.decoded.iter().map(|(at, insn)| (at.addr, at.addr + u64::from(insn.len), at.mode)).collect();
+    proven.sort_unstable();
+    let loader = arch.translate().loader_rc();
+    let big_endian = translate.is_big_endian();
+    // The mode the bytes `[lo, hi)` look like, or `undecided` where too few of
+    // them are set to tell.
+    let looks_like = |lo: u64, hi: u64, undecided: u32| {
+        let mut bytes = vec![0; (hi - lo) as usize];
+        if loader.borrow_mut().load_fill(&mut bytes, &Address::new(Rc::clone(space), lo)).is_err() {
+            return undecided;
+        }
+        let top = if big_endian { 0 } else { 3 };
+        let words = bytes.chunks_exact(4).filter(|word| word.iter().any(|&byte| byte != 0));
+        let (set, always) = words.fold((0, 0), |(set, always), word| (set + 1, always + u32::from(word[top] >> 4 == 0xe)));
+        if set < SWEEP_WORDS { undecided } else { u32::from(2 * always <= set) }
+    };
+    let mut plan: Vec<(u64, u64, u32)> = Vec::new();
+    let mut push = |lo: u64, hi: u64, mode: u32| match plan.last_mut() {
+        Some(last) if last.1 == lo && last.2 == mode => last.1 = hi,
+        _ => plan.push((lo, hi, mode)),
+    };
+    for &(lo, end) in coverage.iter() {
+        let first = proven.partition_point(|&(at, _, _)| at < lo);
+        let last = proven.partition_point(|&(at, _, _)| at < end);
+        let mut cur = lo;
+        let mut before = None;
+        for &(at, next, mode) in proven[first..last].iter().chain(&[(end, end, 0)]) {
+            while cur < at {
+                let stop = at.min((cur / SWEEP_BLOCK + 1) * SWEEP_BLOCK);
+                // A pool or a pad between two instructions decides nothing.
+                let mode = if at != end && at - cur < 16 { mode } else {
+                    // Proven code on both sides in one mode speaks for the gap.
+                    let undecided = before.filter(|&before| at == end || before == mode).unwrap_or_else(|| hints.at(cur));
+                    looks_like(cur.next_multiple_of(4).min(stop), stop, undecided)
+                };
+                push(cur, stop, mode);
+                cur = stop;
+            }
+            if next > cur {
+                push(cur, next, mode);
+                cur = next;
+            }
+            before = Some(mode);
+        }
+    }
+    plan
+}
+
+/// The target of every direct call in `ranges` swept in the modes of `plan`,
+/// with the mode the call gives it.
+fn sweep_in_modes(
+    translate: &dyn Translate,
+    space: &Rc<AddrSpace>,
+    field: &ModeField,
+    decodes: &DecodeMemo,
+    ranges: &[(u64, u64)],
+    plan: &[(u64, u64, u32)],
+) -> Vec<(u64, u32)> {
+    let mut reads = field.read_override(translate);
+    let mut ops = Vec::new();
+    let mut out = Vec::new();
+    for &(lo, hi, mode) in plan {
+        reads.set(Some(mode));
+        let align = if mode == 0 { 4 } else { 2 };
+        let mut vma = lo.next_multiple_of(align);
+        while vma < hi {
+            let Ok((len @ 1.., flow, reused)) = decodes.flow(translate, space, vma, &mut ops) else {
+                vma += align;
+                continue;
+            };
+            if !flow.calls().is_empty() {
+                let commits = if reused { Vec::new() } else { translate.last_context_commits() };
+                out.extend(
+                    flow.calls().iter().filter(|&&target| in_exec(ranges, target))
+                        .map(|&target| (target, field.successor(target, mode, &commits))),
+                );
+            }
+            vma += u64::from(len);
+        }
+    }
+    out
 }
 
 /// The flow ends, Thumb call-result reads and declared-root extents that the
@@ -287,11 +431,30 @@ struct Walk<'a> {
     visited_functions: FxHashSet<Item>,
     /// The `TMode` each direct call of the candidate walk gave its target.
     call_modes: Vec<(u64, u32)>,
+    /// The mode each branch of the candidate walk carries to its target.
+    branch_modes: Vec<(u64, u32)>,
     /// A register jump or call to a constant takes the mode its target states.
     jumps: Option<ConstJumps>,
 }
 
-impl Walk<'_> {
+impl<'a> Walk<'a> {
+    fn new(
+        arch: &Architecture,
+        translate: &'a dyn Translate,
+        space: &'a Rc<AddrSpace>,
+        field: &'a ModeField,
+        hints: Hints<'a>,
+        decodes: &'a DecodeMemo,
+    ) -> Self {
+        Walk {
+            translate, space, field, hints, decodes,
+            ops: Vec::new(), functions: Vec::new(), pending: Vec::new(),
+            visited: FxHashSet::default(), visited_functions: FxHashSet::default(), call_modes: Vec::new(),
+            branch_modes: Vec::new(),
+            jumps: ConstJumps::new(arch, translate),
+        }
+    }
+
     /// Each root in the mode it states, else its input mode. A stated mode is
     /// evidence, as a call's is, even where its address defaults to it: the
     /// default may hold only at the start (an A32 exception slot whose code
@@ -360,8 +523,10 @@ impl Walk<'_> {
                 } else {
                     None
                 };
+                let mut jump = None;
                 if let Some(transfer) = transfer {
                     let location = ModeAddress { addr: transfer.target, mode: transfer.mode };
+                    jump = (!transfer.call).then_some(location);
                     if proof.is_none() {
                         self.call_modes.push((transfer.target, transfer.mode));
                     }
@@ -386,8 +551,9 @@ impl Walk<'_> {
                 }
                 if let Some(proof) = &mut proof {
                     let hint = self.hints.at(addr);
-                    proof.record(item, len, flow, callee, hint, &self.ops, &mut self.pending);
+                    proof.record(item, len, flow, (callee, jump), hint, &self.ops, &mut self.pending);
                 } else {
+                    self.branch_modes.extend(flow.branches().iter().map(|&target| (target, mode)));
                     push_successors(item, &flow, &mut self.pending);
                 }
             }
@@ -441,6 +607,10 @@ struct ProofInsn {
     len: u32,
     called: bool,
     returns: bool,
+    /// A jump whose targets the walk does not know (a `tbb` table).
+    unresolved: bool,
+    /// The constant target of a register jump, which may switch the mode.
+    jump: Option<ModeAddress>,
     branches: SmallVec<[u64; 1]>,
     fall_through: Option<u64>,
 }
@@ -474,7 +644,7 @@ impl Proof {
         item: Item,
         len: u32,
         mut flow: Classified,
-        callee: Option<ModeAddress>,
+        (callee, jump): (Option<ModeAddress>, Option<ModeAddress>),
         hint: u32,
         ops: &[RawOp],
         pending: &mut Vec<Item>,
@@ -500,6 +670,8 @@ impl Proof {
             len,
             called: item.called,
             returns: return_evidence(flow.flow, false),
+            unresolved: return_evidence(flow.flow, true) && !flow.flow.is_terminal && jump.is_none(),
+            jump,
             branches: SmallVec::from_slice(flow.branches()),
             fall_through: flow.fall_through,
         });
@@ -508,10 +680,11 @@ impl Proof {
     /// Like the object walk, give callees a chance to establish a return.
     /// Unlike the object walk, an unresolved or budget-exhausted edge supplies
     /// no proof. Charge blocked-edge reconsideration against the same budget.
+    /// A call never shown to return stays in `held`.
     fn resume(&mut self, pending: &mut Vec<Item>, budget: &mut usize) -> bool {
         self.held.retain(|&(caller, next, callee)| {
             if *budget == 0 {
-                return false;
+                return true;
             }
             *budget -= 1;
             if !self.returns.find(callee, budget, false, |at, successors| {
@@ -520,9 +693,10 @@ impl Proof {
                     return true;
                 }
                 successors.extend(insn.successors().map(|&addr| ModeAddress { addr, ..at }));
+                successors.extend(insn.jump);
                 false
             }) {
-                return *budget != 0;
+                return true;
             }
             let insn = self.decoded.get_mut(&caller).expect("held caller is decoded");
             insn.fall_through = Some(next);
@@ -543,6 +717,8 @@ impl Proof {
         if !self.has_alternate {
             return Vec::new();
         }
+        let mut open: Vec<ModeAddress> = self.held.iter().map(|&(caller, ..)| caller).collect();
+        open.extend(self.decoded.iter().filter(|(_, insn)| insn.unresolved).map(|(&at, _)| at));
         let mut hint_spans = Vec::new();
         let mut alternate: [Vec<(u64, u64)>; 2] = [Vec::new(), Vec::new()];
         let mut by_mode: [Vec<(u64, u64)>; 2] = [Vec::new(), Vec::new()];
@@ -581,6 +757,8 @@ impl Proof {
             let mut blockers = [hint_spans.as_slice(), alternate[mode ^ 1].as_slice()].concat();
             merge_spans(&mut blockers);
             bridge_gaps(&mut alternate[mode], &blockers, entries, coverage);
+            let open = open.iter().filter(|at| at.mode as usize == mode).map(|at| at.addr);
+            extend_open_tails(&mut alternate[mode], open, &blockers, entries, coverage);
         }
         let mut spans: Vec<(u64, u64, u32)> = alternate
             .iter()
@@ -624,6 +802,35 @@ fn bridge_gaps(spans: &mut Vec<(u64, u64)>, hint_spans: &[(u64, u64)], entries: 
         used += 1;
     }
     spans.truncate(used);
+}
+
+/// Code after a call never shown to return, or reached only through a jump
+/// table, is not in the spans; past the last span of its function there is
+/// nothing to bridge to. Extend that span to the next entry or the next
+/// instruction proven in the other mode, so the rest of the function keeps
+/// the mode its flow arrives in.
+fn extend_open_tails(
+    spans: &mut Vec<(u64, u64)>,
+    open: impl Iterator<Item = u64>,
+    blockers: &[(u64, u64)],
+    entries: &[u64],
+    coverage: &[(u64, u64)],
+) {
+    for at in open {
+        let first = spans.partition_point(|&(_, hi)| hi <= at);
+        if spans.get(first).is_none_or(|&(lo, _)| lo > at) {
+            continue;
+        }
+        let limit = entries.get(entries.partition_point(|&addr| addr <= at)).copied().unwrap_or(u64::MAX);
+        let last = spans.partition_point(|&(lo, _)| lo < limit) - 1;
+        let end = spans[last].1;
+        let blocker = blockers.get(blockers.partition_point(|&(_, hi)| hi <= end)).map_or(u64::MAX, |&(lo, _)| lo);
+        let region = coverage.partition_point(|&(lo, _)| lo < end);
+        if region != 0 {
+            spans[last].1 = end.max(limit.min(blocker).min(coverage[region - 1].1));
+        }
+    }
+    merge_sorted_spans(spans);
 }
 
 /// The private sweep's commits no longer split the program context, so a mode
