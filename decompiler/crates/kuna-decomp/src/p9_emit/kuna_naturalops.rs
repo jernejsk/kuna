@@ -12,16 +12,21 @@
 //!   v3 + -0x80              v3 - 0x80
 //!   t / 0xe10 % 0x3c        t / 3600 % 60
 //!   reg = reg | 6           reg |= 6            (a volatile register)
+//!   *(int *)(a + i * 4)     ((int *)a)[i]
+//!   for (..; i = i + 1)     for (..; i++)
 //! ```
 //!
 //! The value is the same in every case. The range tests of
 //! [`crate::p9_emit::kuna_rangetest`] keep their order, `0x30 <= c && c <= 0x39`.
 
+use std::rc::Rc;
+
 use kuna_base::address::calc_mask;
 use kuna_num::opcodes::OpCode::*;
 
 use crate::context::{OpId, VarnodeId};
-use crate::dtype::type_metatype::{TYPE_INT, TYPE_UINT};
+use crate::dtype::type_metatype::{TYPE_FLOAT, TYPE_INT, TYPE_UINT, TYPE_UNKNOWN};
+use crate::dtype::Datatype;
 use crate::funcdata::Funcdata;
 use crate::printc::{display_format, tokens};
 use crate::printlanguage::OpToken;
@@ -154,6 +159,67 @@ pub(crate) fn volatile_update(fd: &Funcdata, op: OpId) -> Option<(&'static OpTok
         return Some((tok, inner, b));
     }
     (update.code() != CPUI_INT_SUB && reads_target(b)).then_some((tok, inner, a))
+}
+
+/// An access of one element of an array whose base has no pointer type.
+pub(crate) struct Element {
+    /// The cast to the element's pointer type, and that type.
+    pub cast: OpId,
+    pub pointer: Rc<Datatype>,
+    pub base: (VarnodeId, OpId),
+    pub index: (VarnodeId, OpId),
+}
+
+/// The `width`-byte access at `address`, `(T *)(base + index * sizeof(T))`, as an element.
+pub(crate) fn element(fd: &Funcdata, address: VarnodeId, width: i32) -> Option<Element> {
+    let implied = |vn: VarnodeId, code| {
+        let id = fd.vbank().get(vn).filter(|v| v.is_implied())?.get_def()?;
+        fd.obank().get(id).filter(|op| op.code() == code).map(|op| (id, op))
+    };
+    let (cast, op) = implied(address, CPUI_CAST)?;
+    let pointer = fd.vn_type_def_facing(address);
+    let pointee = pointer.get_ptr_to()?;
+    if width < 2 || pointee.get_size() != width || !matches!(pointee.get_metatype(), TYPE_INT | TYPE_UINT | TYPE_FLOAT | TYPE_UNKNOWN) {
+        return None;
+    }
+    let (sum, add) = implied(op.get_in(0)?, CPUI_INT_ADD)?;
+    let (a, b) = (add.get_in(0)?, add.get_in(1)?);
+    [(a, b), (b, a)].into_iter().find_map(|(base, term)| {
+        let (product, mult) = implied(term, CPUI_INT_MULT)?;
+        let scale = fd.vbank().get(mult.get_in(1)?).filter(|v| v.is_constant())?;
+        if scale.get_offset() != width as u64 {
+            return None;
+        }
+        // `(T *)(int)p` is `(T *)p`.
+        let base = match implied(base, CPUI_CAST) {
+            Some((id, inner)) if fd.vn_type_read_facing(inner.get_in(0)?, id).get_ptr_to().is_some() => (inner.get_in(0)?, id),
+            _ => (base, sum),
+        };
+        Some(Element { cast, pointer: Rc::clone(&pointer), base, index: (mult.get_in(0)?, product) })
+    })
+}
+
+/// How many steps the loop update `step` moves the variable that `out` belongs to, and
+/// whether down: `i + 1`, `i + -2`, `&p[1]`.
+pub(crate) fn advance(fd: &Funcdata, step: OpId, out: VarnodeId) -> Option<(u64, bool)> {
+    let op = fd.obank().get(step)?;
+    let high = |vn: VarnodeId| fd.vbank().get(vn).and_then(|v| v.get_high());
+    if !matches!(op.code(), CPUI_INT_ADD | CPUI_PTRADD) || high(op.get_in(0)?).is_none() || high(op.get_in(0)?) != high(out) {
+        return None;
+    }
+    if op.code() == CPUI_PTRADD {
+        let size = i64::from(fd.vn_type_def_facing(out).get_ptr_to()?.get_size());
+        if fd.vbank().get(op.get_in(2)?)?.get_offset() as i64 != size {
+            return None;
+        }
+    } else if !matches!(fd.vn_type_def_facing(out).get_metatype(), TYPE_INT | TYPE_UINT) {
+        return None;
+    }
+    let by = fd.vbank().get(op.get_in(1)?).filter(|v| v.is_constant() && v.get_size() <= 8)?;
+    let mask = calc_mask(by.get_size());
+    let down = by.get_offset() > mask >> 1;
+    let count = if down { by.get_offset().wrapping_neg() & mask } else { by.get_offset() };
+    (count != 0).then_some((count, down))
 }
 
 pub(crate) fn plan(fd: &Funcdata, tok: &'static OpToken, op: OpId) -> Option<Natural> {

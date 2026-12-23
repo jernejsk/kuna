@@ -1774,7 +1774,9 @@ print as C (`int`, `unsigned long`, `double`) whichever preset it selects; an
 explicit `--mode reliable` keeps the catalog's `int4`/`uint8`/`float8`. A
 partial access of a variable prints as a typed pointer access
 (`((short *)&v1)[2]`) in every mode, the catalog default of `partialaccess`;
-`--option partialaccess off` restores Ghidra's `v1._4_2_`. A later
+`--option partialaccess off` restores Ghidra's `v1._4_2_`. `auto` turns
+`naturalops` and `forstep on` on at every size as well, so `a >= 48`, `a[i]` and
+`for (...; i++)` print where the source has them. A later
 explicit `--option` wins over the resolved preset.
 Address-selected single-function decompilation suppresses a preset-provided
 `fast_funcdisc` whole-image walk because the requested entry is already known.

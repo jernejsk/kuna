@@ -48,15 +48,17 @@ front-end classifies the uploaded virtual file's byte length through the same
 Rust function. An explicit concrete `--mode` bypasses size selection, and a
 later explicit `--option` still overrides the selected preset.
 
-`auto` also carries an override of its own, `ctypes=on`, applied before the
+`auto` also carries overrides of its own, first `ctypes=on`, applied before the
 selected preset's list (`AUTO_OVERRIDES`, resolved together with the preset by
 `resolve_overrides_for_size`). The size policy trades discovery and recovery
 depth for latency; how the emitted C spells a type is not part of that trade,
 and `ctypes` costs nothing. Without it a binary of 500 KiB or more printed
 `int4`, `uint8` and `float8` where a smaller one printed `int`,
 `unsigned long` and `double`. An 8-byte element cast such as `((int8 *)a0)[4]`
-reads like a byte offset of 4 when the offset is 0x20 (GH-1063). `kuna modes`
-lists the override under `auto`. An explicit `--mode reliable` does not get
+reads like a byte offset of 4 when the offset is 0x20 (GH-1063). `naturalops=on`
+and `forstep=on` are such overrides too: operators, element accesses and counted
+loops print the way C is written at every size. `kuna modes`
+lists the overrides under `auto`. An explicit `--mode reliable` does not get
 it: that preset stays the catalog defaults, which is also what the datatest
 corpus runs. The same kind of choice for a partial access, `partialaccess`
 (a typed pointer access `((short *)&v1)[2]` instead of Ghidra's `v1._4_2_`,
