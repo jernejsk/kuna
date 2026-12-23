@@ -264,6 +264,8 @@ pub fn sanitize_symbol_name_bytes(name: &[u8], mode: NameChars) -> Cow<'_, [u8]>
     match mode {
         NameChars::Off => Cow::Borrowed(name),
         NameChars::Safe => sanitize_safe_bytes(name),
+        // `__popcountsi2` without its underscores is another symbol.
+        NameChars::Ident if is_identifier(name) => Cow::Borrowed(name),
         NameChars::Ident => {
             let safe = sanitize_safe_bytes(name);
             // `safe` guarantees valid UTF-8, so this decode never loses a byte.
@@ -284,6 +286,14 @@ pub fn sanitize_symbol_name_bytes(name: &[u8], mode: NameChars) -> Cow<'_, [u8]>
             }
         }
     }
+}
+
+/// Is `name` a C identifier, or identifiers joined by `::`?
+fn is_identifier(name: &[u8]) -> bool {
+    let word = |part: &str| {
+        !part.is_empty() && !part.starts_with(|c: char| c.is_ascii_digit()) && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    };
+    std::str::from_utf8(name).is_ok_and(|name| name.split("::").all(word))
 }
 
 /// [`sanitize_symbol_name_bytes`] for a name that is already a `str` (an

@@ -231,3 +231,12 @@ fn str_entry_point_agrees_with_the_byte_one() {
     }
     assert!(matches!(sanitize_symbol_name("main", NameChars::Safe), Cow::Borrowed(_)));
 }
+
+/// A name that is an identifier already keeps every character: without its underscores
+/// `__popcountsi2` is another symbol.
+#[test]
+fn ident_keeps_an_identifier() {
+    for name in ["__popcountsi2", "_x", "a__b_", "ns::__init"] {
+        assert_eq!(sanitize_symbol_name(name, NameChars::Ident), name);
+    }
+}
