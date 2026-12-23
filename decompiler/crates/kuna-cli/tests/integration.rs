@@ -1457,14 +1457,20 @@ mod wider_use_cli;
 #[path = "zero_shift_cli.rs"]
 mod zero_shift_cli;
 
-#[path = "nested_switch_break_cli.rs"]
-mod nested_switch_break_cli;
-#[path = "known_states_cli.rs"]
-mod known_states_cli;
 #[path = "entry_eax_cli.rs"]
 mod entry_eax_cli;
 
+#[path = "known_states_cli.rs"]
+mod known_states_cli;
+
 #[path = "masked_use_cli.rs"]
 mod masked_use_cli;
+
+#[path = "negative_long_cli.rs"]
+mod negative_long_cli;
+
+#[path = "nested_switch_break_cli.rs"]
+mod nested_switch_break_cli;
+
 #[path = "number_added_to_cli.rs"]
 mod number_added_to_cli;

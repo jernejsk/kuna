@@ -11,6 +11,13 @@ use kuna_num::opcodes::OpCode::*;
 use crate::context::OpId;
 use crate::funcdata::Funcdata;
 
+/// Is `value` a `long` that prints as the negative of an `unsigned int`? `-0xffffff01` is
+/// 0xff in C, and `-0xffffff01L` the `long`.
+pub(crate) fn negates_a_word(value: u64, size: i32) -> bool {
+    let magnitude = value.wrapping_neg();
+    size == 8 && value >> 63 != 0 && (0x8000_0000..=0xffff_ffff).contains(&magnitude)
+}
+
 /// Is the `size`-byte constant `value` the least integer of its width, read by `op` in an
 /// expression whose sign counts?
 pub(crate) fn reads_sign(data: &Funcdata, value: u64, size: i32, op: OpId) -> bool {
