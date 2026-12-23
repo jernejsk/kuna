@@ -1197,3 +1197,6 @@ mod memstated_round_trip;
 mod guardwin_round_trip;
 #[path = "varhomes_cli.rs"]
 mod varhomes_cli;
+
+#[path = "collected_terms_cli.rs"]
+mod collected_terms_cli;
