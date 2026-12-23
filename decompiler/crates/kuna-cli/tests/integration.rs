@@ -1371,3 +1371,5 @@ mod jump_target_garbage_cli;
 
 #[path = "lowered_switch_value_cli.rs"]
 mod lowered_switch_value_cli;
+#[path = "handed_on_register_cli.rs"]
+mod handed_on_register_cli;
