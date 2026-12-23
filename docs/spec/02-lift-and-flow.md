@@ -2774,6 +2774,8 @@ the case targets.
    Both hold where the entry reaches the jump through a join that nothing on the way
    writes (`never_written`), and where the selected case lost its first operation:
    `kuna-cli/tests/joined_constant_switch_cli.rs`.
+   Its table goes with the edges, as structuring looks for the cases of a block that has
+   one: `kuna-cli/tests/settled_table_cli.rs`.
    (kuna) An OR that is false, or an AND that is true, settles both of its
    operands, and the walk goes on through each (`both_operands`). The range check
    of a 64-bit switch value on a 32-bit target is `hi == 0 && lo <= 6`: without it

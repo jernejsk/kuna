@@ -1389,3 +1389,5 @@ mod table_row_labels_cli;
 
 #[path = "restarted_table_cli.rs"]
 mod restarted_table_cli;
+#[path = "settled_table_cli.rs"]
+mod settled_table_cli;
