@@ -1205,3 +1205,6 @@ mod loop_switch_cli;
 
 #[path = "table_row_labels_cli.rs"]
 mod table_row_labels_cli;
+
+#[path = "jumped_with_register_cli.rs"]
+mod jumped_with_register_cli;
