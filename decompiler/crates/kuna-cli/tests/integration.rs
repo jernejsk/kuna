@@ -1203,3 +1203,6 @@ mod kept_argument_cli;
 
 #[path = "known_callee_cli.rs"]
 mod known_callee_cli;
+
+#[path = "kept_registers_cli.rs"]
+mod kept_registers_cli;

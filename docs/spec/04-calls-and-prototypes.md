@@ -2757,6 +2757,14 @@ classified:
   register stays with the return-storage proof of chapter 03. With a reader shown,
   the proof answers on ARM too, where every walk reads through a mode switch.
 
+  The scan goes on until every path has written the register, up to 48 blocks and 800
+  operations, and visits a block again when a path comes to it that has written less. It
+  follows the scratch registers that pass no argument (AArch64 `x8` to `x17`, i386
+  `edx`) and the vector registers too, through the callee's own calls, and takes a push
+  for a read when this function set the register. A callee of two instructions, `mov
+  eax,-260; ret`, is no stub here, and a later call with a stated prototype is a reader
+  (`reader_reads`). `kuna-cli/tests/kept_registers_cli.rs` pins these.
+
   (kuna) A register that a prologue saves is no stack argument.
   `push {r3,lr}` saves `r3` to keep the ARM stack aligned, where the fifth
   argument of the call after it would stand: `f(a,b)` printed as

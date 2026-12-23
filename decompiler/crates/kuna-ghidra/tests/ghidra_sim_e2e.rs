@@ -650,8 +650,10 @@ const PIN_FAILLOG_VARDECL_UNRESOLVED: [usize; 3] = [0, 0, 0];
 // 1048 -> 1049, with every rendered pin above it unchanged. A callee whose own
 // walk stopped at a returning call has its call tree read, past those calls,
 // until a body writes the return storage: one instruction no earlier probe read.
-const PIN_FAILLOG_GETPCODE_TOTAL: u64 = 2388;
-const PIN_FAILLOG_DECODED_INSTS: usize = 1049;
+// (kuna) RAISED the total 2388 -> 2914 and the DISTINCT count 1049 -> 1154: the call trees of the callees are also read for
+// the scratch registers that the caller reads after the call.
+const PIN_FAILLOG_GETPCODE_TOTAL: u64 = 2914;
+const PIN_FAILLOG_DECODED_INSTS: usize = 1154;
 // Whole-session getMappedSymbols traffic: Phase 2 pinned this at 0 (the
 // providers did not exist); Phase 3 pins the real query-through traffic —
 // every distinct global address the pipeline probes, answered once (holes and
@@ -665,7 +667,9 @@ const PIN_FAILLOG_DECODED_INSTS: usize = 1049;
 // function with no declared extent asks whether its target is a known function
 // entry, an import stub it would call, and each target no earlier probe asked
 // is one query. A target that is not an entry is never decoded.
-const PIN_FAILLOG_GETMAPPED_TOTAL: u64 = 1530;
+// (kuna) RAISED the total 1530 -> 1531: a register read after a call, further on than the
+// scan went before, is followed through the callee, and one more target is asked for.
+const PIN_FAILLOG_GETMAPPED_TOTAL: u64 = 1531;
 
 /// The CLI arm of the differential runs `formatstring off` and `libcnames off`,
 /// like for like with the wire session (see `PIN_FAILLOG_DIFF_FLOOR`).
@@ -1707,7 +1711,7 @@ fn ghidra_sim_x86_callee_pops_come_from_the_host() {
     let nested = &run.docs[0].c_text;
     assert!(nested.contains("v2 = sub_401070(a0,&v3);"), "inner takes outer8's pushes:\n{nested}");
     assert!(
-        nested.contains("return sub_401080(v1,(int)a0 + 0x164,a2,0xd0198,a0,v2,v4,v5,v6);"),
+        nested.contains("return sub_401080(v1,(int)a0 + 0x164,a2,0xd0198,a0,v2,1,1,0);"),
         "outer8 loses its arguments or reads p a slot low:\n{nested}"
     );
     // lookup pops 8 under a one-parameter signature, so x and y stay in place.
@@ -1754,7 +1758,7 @@ fn ghidra_sim_x86_host_pops_yield_to_the_callee_and_the_caller() {
     let nested = &run.docs[0].c_text;
     assert!(nested.contains("v2 = sub_401070(a0,&v3);"), "inner keeps the host's pop:\n{nested}");
     assert!(
-        nested.contains("return sub_401080(v1,(int)a0 + 0x164,a2,0xd0198,a0,v2,v4,v5,v6);"),
+        nested.contains("return sub_401080(v1,(int)a0 + 0x164,a2,0xd0198,a0,v2,1,1,0);"),
         "outer8 reads its arguments a slot off:\n{nested}"
     );
     let joined = &run.docs[1].c_text;
