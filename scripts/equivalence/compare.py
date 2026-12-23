@@ -150,14 +150,16 @@ def driver(signatures, functions: dict[str, str], prelude: str, words: bool = Fa
         header = re.search(rf"(?m)^([\w ]+?) \*?{name}\(", functions[name])
         printed = header[1] if header and header[1] in SCALARS else result
         declared = parameters(name, functions[name])
-        kinds = ["bool" if at < len(declared) and re.match(r"bool\b", declared[at]) else kind
-                 for at, kind in zip(positions(arguments, declared, words), arguments)]
+        places = positions(arguments, declared, words)
+        kinds = ["bool" if at < len(declared) and re.match(r"bool\b", declared[at]) else kind for at, kind in zip(places, arguments)]
+        # The low word of a split argument is a `bool` of its own.
+        kinds = ["bool, u32" if kind == "bool" and words and source in ("u64", "i64") else kind for kind, source in zip(kinds, arguments)]
         out.append(f"{result} {name}({', '.join(arguments)}); {printed} K_{name}({', '.join(kinds)});\n")
         scalars = [at for at, kind in enumerate(arguments) if kind != "S*"]
         make = "".join(f"{arguments[at]} x{at} = ({arguments[at]})pick(); " for at in scalars)
         left = ", ".join("&m" if kind == "S*" else f"x{at}" for at, kind in enumerate(arguments))
         # The caller of a `bool` parameter passes 0 or 1, for the byte the function tests.
-        right = ", ".join("&o" if kind == "S*" else f"(u8)x{at} != 0" if kind == "bool" else f"x{at}" for at, kind in enumerate(kinds))
+        right = ", ".join("&o" if kind == "S*" else f"(u8)x{at} != 0" if kind == "bool" else f"(u8)x{at} != 0, (u32)((u64)x{at} >> 32)" if kind == "bool, u32" else f"x{at}" for at, kind in enumerate(kinds))
         shown, values = " ".join(f"x{at}=%llx" for at in scalars), "".join(f", (u64)x{at}" for at in scalars)
         width = f"sizeof(K_{name}({right}))"
         out.append(f"""static int test_{name}(void) {{
