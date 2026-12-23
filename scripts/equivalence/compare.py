@@ -133,14 +133,25 @@ static u64 pick(void) {
 """
 
 
-def driver(signatures, functions: dict[str, str], prelude: str) -> str:
+def positions(arguments: list[str], declared: list[str], words: bool) -> list[int]:
+    """The place of each argument in the printed list, where `words` splits a 64-bit one in two."""
+    out, at = [], 0
+    for kind in arguments:
+        out.append(at)
+        whole = at < len(declared) and "long long" in declared[at]
+        at += 2 if words and kind in ("u64", "i64") and not whole else 1
+    return out
+
+
+def driver(signatures, functions: dict[str, str], prelude: str, words: bool = False) -> str:
     """A program that calls each function and its printed form, `K_name`, on the same inputs."""
     out = [prelude, DRIVER]
     for name, result, arguments in signatures:
         header = re.search(rf"(?m)^([\w ]+?) \*?{name}\(", functions[name])
         printed = header[1] if header and header[1] in SCALARS else result
         declared = parameters(name, functions[name])
-        kinds = ["bool" if at < len(declared) and re.match(r"bool\b", declared[at]) else kind for at, kind in enumerate(arguments)]
+        kinds = ["bool" if at < len(declared) and re.match(r"bool\b", declared[at]) else kind
+                 for at, kind in zip(positions(arguments, declared, words), arguments)]
         out.append(f"{result} {name}({', '.join(arguments)}); {printed} K_{name}({', '.join(kinds)});\n")
         scalars = [at for at, kind in enumerate(arguments) if kind != "S*"]
         make = "".join(f"{arguments[at]} x{at} = ({arguments[at]})pick(); " for at in scalars)
@@ -232,7 +243,7 @@ def check(kuna: str, source: str, target: Target, work: Path, options: list[str]
         if done.returncode:
             raise RuntimeError(done.stderr[:400])
     prelude = SIGNATURE.split(source)[0].replace("u32 ext1(u32 x); u32 ext2(u32 x, u32 y);", "")
-    (work / "driver.c").write_text(driver([s for s in signatures if s[0] in usable], functions, prelude))
+    (work / "driver.c").write_text(driver([s for s in signatures if s[0] in usable], functions, prelude, target.host == "-m32"))
     linked = run([*host, "-no-pie", "-Wl,--unresolved-symbols=ignore-all", work / "driver.c", work / "source.c", work / "printed.o",
                   "-o", work / "driver"])
     if linked.returncode:
