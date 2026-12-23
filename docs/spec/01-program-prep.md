@@ -3890,7 +3890,11 @@ moves.
   (`ARM.cspec`, `uldivmod_le`), whose bodies are the `/` and the `%`; a name in
   `_le` is not installed on a big-endian core. A Thumb function is installed at
   its symbol's odd address and at its even entry, and a fact keyed by name
-  reaches both (`Architecture::query_global_function_entries`). The table also lists the C++ allocation
+  reaches both (`Architecture::query_global_function_entries`).
+  On i386 `__divdi3`, `__udivdi3`, `__moddi3` and `__umoddi3` are call fixups as well
+  (`x86gcc.cspec`), which take both operands from the stack: `return a / 1000;` had
+  printed as a call whose result was dropped.
+  `kuna-cli/tests/i386_long_division_cli.rs` pins it. The table also lists the C++ allocation
   operators by their Itanium names (`_Znwm`, `_Znam`, `_ZdlPv`, `_ZdlPvm`,
   `_ZdaPv`, their `nothrow_t` and `align_val_t` forms, and the `j` and `y`
   spellings where `size_t` is `unsigned int` or MinGW-w64's `unsigned long

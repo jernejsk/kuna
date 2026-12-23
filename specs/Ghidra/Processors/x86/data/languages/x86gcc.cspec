@@ -326,6 +326,63 @@
   </resolveprototype>
   <eval_current_prototype name="__cdecl/__regparm"/>
 
+  <!-- (kuna) 64-bit division: the operands are on the stack, the result is in edx:eax. -->
+  <callfixup name="divdi3">
+    <target name="__divdi3"/>
+    <pcode>
+      <body><![CDATA[
+      num:8 = (zext(*:4 (ESP + 8)) << 32) | zext(*:4 (ESP + 4));
+      den:8 = (zext(*:4 (ESP + 16)) << 32) | zext(*:4 (ESP + 12));
+      res:8 = num s/ den;
+      EAX = res:4;
+      EDX = res(4);
+      ESP = ESP + 4;
+      ]]></body>
+    </pcode>
+  </callfixup>
+
+  <callfixup name="udivdi3">
+    <target name="__udivdi3"/>
+    <pcode>
+      <body><![CDATA[
+      num:8 = (zext(*:4 (ESP + 8)) << 32) | zext(*:4 (ESP + 4));
+      den:8 = (zext(*:4 (ESP + 16)) << 32) | zext(*:4 (ESP + 12));
+      res:8 = num / den;
+      EAX = res:4;
+      EDX = res(4);
+      ESP = ESP + 4;
+      ]]></body>
+    </pcode>
+  </callfixup>
+
+  <callfixup name="moddi3">
+    <target name="__moddi3"/>
+    <pcode>
+      <body><![CDATA[
+      num:8 = (zext(*:4 (ESP + 8)) << 32) | zext(*:4 (ESP + 4));
+      den:8 = (zext(*:4 (ESP + 16)) << 32) | zext(*:4 (ESP + 12));
+      res:8 = num s% den;
+      EAX = res:4;
+      EDX = res(4);
+      ESP = ESP + 4;
+      ]]></body>
+    </pcode>
+  </callfixup>
+
+  <callfixup name="umoddi3">
+    <target name="__umoddi3"/>
+    <pcode>
+      <body><![CDATA[
+      num:8 = (zext(*:4 (ESP + 8)) << 32) | zext(*:4 (ESP + 4));
+      den:8 = (zext(*:4 (ESP + 16)) << 32) | zext(*:4 (ESP + 12));
+      res:8 = num % den;
+      EAX = res:4;
+      EDX = res(4);
+      ESP = ESP + 4;
+      ]]></body>
+    </pcode>
+  </callfixup>
+
   <callfixup name="get_pc_thunk_ax">
     <target name="__i686.get_pc_thunk.ax"/>
     <target name="__x86.get_pc_thunk.ax"/>

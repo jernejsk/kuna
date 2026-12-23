@@ -1218,3 +1218,6 @@ mod thumb_named_facts_cli;
 mod arm_long_division_cli;
 #[path = "i386_extern_call_cli.rs"]
 mod i386_extern_call_cli;
+
+#[path = "i386_long_division_cli.rs"]
+mod i386_long_division_cli;
