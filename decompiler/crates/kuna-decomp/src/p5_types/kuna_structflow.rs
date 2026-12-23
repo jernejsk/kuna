@@ -459,14 +459,16 @@ type Node = (Key, Source);
 /// an enumeration, a record).
 fn strength(k: &FieldKey) -> Option<u8> {
     if k.pointer {
-        return Some(3);
+        return Some(4);
     }
     if k.opaque {
-        return Some(2);
+        return Some(3);
     }
     match k.ty.split(':').next().unwrap_or("") {
-        "TYPE_INT" | "TYPE_UINT" | "TYPE_BOOL" => Some(1),
-        "TYPE_UNKNOWN" => Some(0),
+        "TYPE_INT" | "TYPE_UINT" => Some(2),
+        "TYPE_UNKNOWN" => Some(1),
+        // Another function may store a number there, which `bool` would turn into 1.
+        "TYPE_BOOL" => Some(0),
         _ => None,
     }
 }
@@ -477,7 +479,7 @@ fn strength(k: &FieldKey) -> Option<u8> {
 /// Two readers of one object may each type a member only as far as their own
 /// use shows: one dereferences it as `char *`, another only adds to it as a
 /// `long`. Claims of one width agree when one states more than the other -- a
-/// typed pointer over an opaque one over an integer over undefined bytes -- since
+/// typed pointer over an opaque one over an integer over undefined bytes over a `bool` -- since
 /// C converts between them without changing a bit; between two integers or two
 /// opaque pointers of one width the smaller spelling is kept, so the answer does
 /// not depend on the order. Two different typed pointers, a float, or another
@@ -493,7 +495,7 @@ fn stronger(a: &FieldKey, b: &FieldKey) -> Option<bool> {
     match sa.cmp(&sb) {
         std::cmp::Ordering::Greater => Some(true),
         std::cmp::Ordering::Less => Some(false),
-        std::cmp::Ordering::Equal if sa == 1 || sa == 2 => Some(a.ty <= b.ty),
+        std::cmp::Ordering::Equal if sa == 2 || sa == 3 => Some(a.ty <= b.ty),
         std::cmp::Ordering::Equal => None,
     }
 }
@@ -505,7 +507,7 @@ fn overlaps(a: &FieldKey, b: &FieldKey) -> bool {
 
 /// Is `b` a part of the integer `a`: a halfword or byte that a reader takes out of it?
 fn part_of(a: &FieldKey, b: &FieldKey) -> bool {
-    let integer = |k: &FieldKey| strength(k).is_some_and(|s| s < 2);
+    let integer = |k: &FieldKey| strength(k).is_some_and(|s| s < 3);
     b.width < a.width && a.offset <= b.offset && b.offset + b.width <= a.offset + a.width && integer(a) && integer(b)
 }
 

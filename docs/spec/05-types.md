@@ -1624,6 +1624,9 @@ reaches the printer.
   `unsigned char` (`kuna_boolbyte.rs (number_not_bool)`): a caller would pass `x != 0`.
   `kuna-cli/tests/number_not_bool_cli.rs` pins it.
   Adding to it is enough: `kuna-cli/tests/number_added_to_cli.rs`.
+  The same goes for a structure field: where one function stores a comparison and another a
+  number, `bool` is the weakest claim (`kuna_structsynth.rs (committed)`,
+  `kuna_structflow.rs (strength)`). `kuna-cli/tests/number_field_cli.rs` pins it.
 * **Where a byte lands in the speculative merge moves**, because §6 merges by
   type: a `bool` and a `char` in one storage stop being merge candidates and two
   `bool`s start. So a function can gain or lose a declaration, and an expression

@@ -330,6 +330,10 @@ impl Slot {
         if self.reinterpreted() || (integer && self.seen.signed && self.seen.unsigned) {
             return None;
         }
+        // One place stores `x == y` and another a number: `(bool)number` would store 1.
+        if ct.get_metatype() == type_metatype::TYPE_BOOL && (self.seen.signed || self.seen.unsigned) {
+            return None;
+        }
         Some(ct)
     }
 }
