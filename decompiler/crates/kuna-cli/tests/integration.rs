@@ -1312,3 +1312,5 @@ mod constant_switch_cli;
 
 #[path = "bool_argument_cli.rs"]
 mod bool_argument_cli;
+#[path = "kept_registers_cli.rs"]
+mod kept_registers_cli;

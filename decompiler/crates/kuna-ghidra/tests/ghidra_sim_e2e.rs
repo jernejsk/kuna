@@ -650,8 +650,10 @@ const PIN_FAILLOG_VARDECL_UNRESOLVED: [usize; 3] = [0, 0, 0];
 // 1048 -> 1049, with every rendered pin above it unchanged. A callee whose own
 // walk stopped at a returning call has its call tree read, past those calls,
 // until a body writes the return storage: one instruction no earlier probe read.
-const PIN_FAILLOG_GETPCODE_TOTAL: u64 = 2388;
-const PIN_FAILLOG_DECODED_INSTS: usize = 1049;
+// (kuna) RAISED the total 2388 -> 2914 and the DISTINCT count 1049 -> 1154: the call trees of the callees are also read for
+// the scratch registers that the caller reads after the call.
+const PIN_FAILLOG_GETPCODE_TOTAL: u64 = 2914;
+const PIN_FAILLOG_DECODED_INSTS: usize = 1154;
 // Whole-session getMappedSymbols traffic: Phase 2 pinned this at 0 (the
 // providers did not exist); Phase 3 pins the real query-through traffic —
 // every distinct global address the pipeline probes, answered once (holes and
@@ -665,7 +667,9 @@ const PIN_FAILLOG_DECODED_INSTS: usize = 1049;
 // function with no declared extent asks whether its target is a known function
 // entry, an import stub it would call, and each target no earlier probe asked
 // is one query. A target that is not an entry is never decoded.
-const PIN_FAILLOG_GETMAPPED_TOTAL: u64 = 1530;
+// (kuna) RAISED the total 1530 -> 1531: a register read after a call, further on than the
+// scan went before, is followed through the callee, and one more target is asked for.
+const PIN_FAILLOG_GETMAPPED_TOTAL: u64 = 1531;
 
 /// The CLI arm of the differential runs `formatstring off` and `libcnames off`,
 /// like for like with the wire session (see `PIN_FAILLOG_DIFF_FLOOR`).

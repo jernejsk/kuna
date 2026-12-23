@@ -2876,6 +2876,14 @@ classified:
   register stays with the return-storage proof of chapter 03. With a reader shown,
   the proof answers on ARM too, where every walk reads through a mode switch.
 
+  The scan goes on until every path has written the register, up to 48 blocks and 800
+  operations, and visits a block again when a path comes to it that has written less. It
+  follows the scratch registers that pass no argument (AArch64 `x8` to `x17`, i386
+  `edx`) and the vector registers too, through the callee's own calls, and takes a push
+  for a read when this function set the register. A callee of two instructions, `mov
+  eax,-260; ret`, is no stub here, and a later call with a stated prototype is a reader
+  (`reader_reads`). `kuna-cli/tests/kept_registers_cli.rs` pins these.
+
   (kuna) A tail call's stack arguments stand where the caller's own came in,
   outside the caller's local range, and `checkInputTrialUse` refuses what lies
   there: `return b(a0 + 1);` on i386 printed as `a0 += 1; return b();`. At a tail
@@ -2888,6 +2896,14 @@ classified:
   before the return is joined (`kuna_retpushedhalf.rs (drop_freed)`), where the pair
   counted as a second use of the argument and the call lost it.
   `kuna-cli/tests/i386_stack_arguments_cli.rs` pins both.
+
+  (kuna) A register that is written for a call is an argument of it. `p[1] = v;
+  take(v);` uses `v` twice, and the call printed as `take()`. Before heritage the
+  instructions still say it: the register is written, nothing reads it again, and the
+  call destroys it, or its old value was moved away to make room, `mov r3,r0; mov
+  r0,#77; str r0,[r3,#4]; b take` (`kuna_setforcall.rs (registers)`). It counts for a
+  callee that is not in the image; one that is answers by its code, since gcc can keep
+  the register over it. `kuna-cli/tests/written_for_a_call_cli.rs` pins it.
 
   (kuna) A callee that tests one byte of a register has a `bool` parameter, for
   which C turns every argument but 0 into 1: `k(a0 << 8)` passed true where the
@@ -11948,6 +11964,10 @@ the output is the unsigned integer of that size (`coreaction_protos.rs
 so `RulePullsubIndirect` leaves the INDIRECT creation of a possible result whole when only
 a higher part of it is read: `*p = (int)f(a) >> 25` cut down to a byte read the register's top
 byte, and the call lost its result. `kuna-cli/tests/whole_results_cli.rs` pins both.
+In the caller, half of a pair that the callee returns is cut to its register wherever C
+would use the rest, `(int)g(a0) == 5` for `long long g(..)`; a comparison with a constant
+and a count of bits are such places too, and a pair is found by its join
+(`kuna_voidret.rs (narrowed_call_result)`). `kuna-cli/tests/printed_widths_cli.rs` pins it.
 
 ### (kuna) A trial under heritage's lane joins (`kuna_laneglue.rs`)
 
