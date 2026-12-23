@@ -1399,3 +1399,6 @@ mod jumped_with_register_cli;
 mod split_register_argument_cli;
 #[path = "minus_product_cli.rs"]
 mod minus_product_cli;
+
+#[path = "unknown_byte_extension_cli.rs"]
+mod unknown_byte_extension_cli;
