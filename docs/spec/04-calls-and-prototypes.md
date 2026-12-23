@@ -2889,6 +2889,12 @@ classified:
   counted as a second use of the argument and the call lost it.
   `kuna-cli/tests/i386_stack_arguments_cli.rs` pins both.
 
+  (kuna) A callee that tests one byte of a register has a `bool` parameter, for
+  which C turns every argument but 0 into 1: `k(a0 << 8)` passed true where the
+  callee had tested a zero byte. When the lists are final, an argument that can hold
+  more than 0 or 1 is cut to that byte (`kuna_boolargs.rs (cut_to_tested_byte)`), and
+  prints as `k((unsigned char)(a0 << 8))`. `kuna-cli/tests/bool_argument_cli.rs` pins it.
+
   (kuna) `forceInactiveChain` drops an active trial behind more than two empty
   slots. `p->d = k(a, b, p, a + 7)` sets `r3` alone, because the function was
   called with the first three as they are, and printed as `k(a0)`. A register is

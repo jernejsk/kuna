@@ -1590,6 +1590,7 @@ impl Action for ActionActiveParam {
         // call once no call scores trials any more.
         if finalized {
             self.base.count += crate::p4_calls::kuna_stackcookie::shed_frame_cookies(data);
+            self.base.count += crate::p4_calls::kuna_boolargs::cut_to_tested_byte(data);
         }
         0
     }

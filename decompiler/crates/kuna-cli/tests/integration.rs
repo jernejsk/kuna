@@ -1309,3 +1309,6 @@ mod match_names_cli;
 
 #[path = "constant_switch_cli.rs"]
 mod constant_switch_cli;
+
+#[path = "bool_argument_cli.rs"]
+mod bool_argument_cli;
