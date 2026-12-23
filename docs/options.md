@@ -616,6 +616,9 @@ Three tiers:
 | if (!a) return 0; if (b) return 1; return 0; where the source returns a && b | [`boolbranch`](#boolbranch----fold--keep--return--tree-default-tree) |
 | return (a && b); where the source has two guards that return 0 | [`boolbranch`](#boolbranch----fold--keep--return--tree-default-tree) |
 | an optimized function's tail of guards returning 0 or 1 prints as one return | [`boolbranch`](#boolbranch----fold--keep--return--tree-default-tree) |
+| a table read adds a loop pointer into a different object ((int)table + (int)&p[-0x10008030]) | [`loopindex`](#loopindex----on--off-default-on) |
+| a loop over registers prints &Stack00000000 with a large negative index | [`loopindex`](#loopindex----on--off-default-on) |
+| a large constant is subtracted from a pointer that started at that constant | [`loopindex`](#loopindex----on--off-default-on) |
 | a comparison has its constant on the left (0x30 <= c) | [`naturalops`](#naturalops----on--off-default-off) |
 | x <= -1 or 1 <= x where the source compares with 0 | [`naturalops`](#naturalops----on--off-default-off) |
 | a + b * -8 where the source subtracts | [`naturalops`](#naturalops----on--off-default-off) |
@@ -2408,6 +2411,14 @@ The control surface: each of these can make output worse on the wrong source sha
 - **When to flip:** tree (default) folds the 0/1 return tails of optimized functions into one returned `&&`/`||` expression and is otherwise return. Against return on the decbench corpus it makes 234 more functions structurally exact and 28 fewer (361 closer, 126 further): an optimizing compiler duplicates the 0 and 1 returns of `return a && b;` into separate guards, and the losses are sources that wrote those guards (`if (p == q) return 0; return *q == '=';`), which compile to the same bytes. Set return for the guards in optimized code. return prints the branches the binary has except in a function that only returns a short-circuit test; keep prints them everywhere: unoptimized code materializes `if (c) return 1; return 0;` and `if (c) v = 1; else v = 0;` with a jump, while a source `return a < b;` compiles to `setcc`, `cmov` or an ARM IT block, which still fold. On the decbench corpus it turns 171 functions at -O0 and 45 at -O2 (ARM firmware built with branches rather than IT blocks) into exact matches of the source's control flow and loses 3. Flip to fold for upstream Ghidra's output, or where a source wrote `return c ? 1 : 0;` and the compiler used a jump for it, which the binary cannot tell apart from the `if`. Against keep on the decbench corpus (main d85062bb5) `return` makes 94 more functions at -O0 and 10 more at -O2 without inlining (ARM firmware; x86 gcc materializes those with setcc) structurally exact and 4 fewer at -O0 (+90: +59 on one half of the projects, +31 on the other; -O2 +10: +2 and +8); the source of every site has one return of the condition (`return path != NULL && path[0] == '/';`) where the binary has two constant returns, and the losses are sources that wrote the `if`. Set keep for the two returns: `if (c >= '0' && c <= '9') return 1; else return 0;` compiles to the same bytes. A simple condition stays an `if` under return: an unoptimizing compiler sets a flag for `return a == b;`, so its branch is the author's `if`; rewriting it, a guard after other statements or a chain of guards loses more functions than it gains on the same corpus.
 - **Where / provenance:** P3/simplification-quiescence · kuna · structure-recovery · decbench-boolbranch
 - **Example:** `option boolbranch keep`
+
+### `loopindex` -- on | off, default `on`
+
+- **Symptoms:** a table read adds a loop pointer into a different object ((int)table + (int)&p[-0x10008030]); a loop over registers prints &Stack00000000 with a large negative index; a large constant is subtracted from a pointer that started at that constant.
+- **What it does:** Count the turns of a loop whose pointer also indexes another array. For `REG[i] = table[i]` with `REG` at a constant address a compiler keeps the pointer into `REG` only and reads the table at `table - REG + p`, which prints as `*(int *)((int)table + (int)&p[-0x10008000])`. `on` replaces the pointer by `REG + i * step`, so the constant cancels and both accesses print the index `i`; the loop's comparisons test the count. Applies to a pointer that starts at a constant address and advances by a constant, and only where some address or value subtracts that start again.
+- **When to flip:** Default. Set off to see the pointer the machine code keeps, or to diff against upstream Ghidra output.
+- **Where / provenance:** P3/rule-pool · kuna · presentation · kuna-loopindex
+- **Example:** `option loopindex off`
 
 ### `naturalops` -- on | off, default `off`
 

@@ -1407,6 +1407,8 @@ pub struct ArchContext {
     /// (kuna) The language is x86-32, where callee pops decide whether a GCC
     /// frame's outgoing slots line up (`p4_calls/kuna_varargstale.rs`).
     pub x86_32_slots: bool,
+    /// (kuna `loopindex`) Count the turns of a loop that walks two arrays by one pointer.
+    pub loop_index: bool,
     /// (kuna `naturalops`) Name byte swaps and shift before masking.
     pub natural_ops: bool,
     /// (kuna) The language is x86-64 or AArch64, where every write of a
@@ -2111,6 +2113,7 @@ impl ArchContext {
             x64_syscall_memory_target: false,
             x64_float_lane: false,
             x86_32_slots: false,
+            loop_index: true,
             natural_ops: false,
             zext_word_writes: false,
             stack_args_from_registers: false,

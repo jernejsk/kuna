@@ -1611,6 +1611,9 @@ pub struct Architecture {
     /// (kuna `tailjoin`) A function tail the compiler copied into a returning
     /// `if` arm prints once, after the `if` ([`crate::p8_structure::kuna_tailjoin`]).
     pub tail_join: bool,
+    /// (kuna `loopindex`) Count the turns of a loop whose pointer also indexes another
+    /// array ([`crate::p3_dataflow::kuna_loopindex`]).
+    pub loop_index: bool,
     /// (kuna `naturalops`) Print integer operators the way C is written
     /// ([`crate::p9_emit::kuna_naturalops`]).
     pub natural_ops: bool,
@@ -3101,6 +3104,7 @@ impl Architecture {
             flag_hoist: false, // (kuna) option flaghoist; reset_defaults sets the shipped default
             bool_ret_tree: false, // (kuna) option boolbranch tree; reset_defaults sets the shipped default
             tail_join: false, // (kuna) option tailjoin; reset_defaults sets the shipped default
+            loop_index: true, // (kuna) option loopindex
             natural_ops: false, // (kuna) option naturalops
             select_arith: crate::p9_emit::kuna_selectarith::SelectArith::Keep, // (kuna) option selectarith; reset_defaults sets the shipped default
             acle_intrinsics: false, // (kuna) option acleintrinsics; reset_defaults sets the shipped default
@@ -3512,6 +3516,7 @@ impl Architecture {
         self.bool_ret_tree = true; // (kuna) option boolbranch default tree: the 0/1 return tails of optimized functions too
         self.tail_join = true; // (kuna) option tailjoin default on
         self.type_merge = crate::kuna_typemerge::TypeMerge::Evident; // (kuna) option typemerge default evident: same-typed values join only in one -O0 frame slot or one reloaded address
+        self.loop_index = true; // (kuna) option loopindex
         self.natural_ops = false; // (kuna) option naturalops
         self.select_arith = crate::p9_emit::kuna_selectarith::SelectArith::Auto; // (kuna) option selectarith default auto: arithmetic over one comparison prints as the select it computes in optimized functions
         self.acle_intrinsics = true; // (kuna) option acleintrinsics default-on; reads the AArch64 `ShowMemTag` context and AArch64 user-op names only, so inert on every other target
@@ -4442,6 +4447,7 @@ impl Architecture {
         ctx.x64_syscall = self.x64_syscall; // (kuna) x64syscall
         ctx.x64_syscall_memory_target = self.archid == "x86:LE:64:default:gcc";
         ctx.x64_float_lane = self.archid.starts_with("x86:LE:64:");
+        ctx.loop_index = self.loop_index;
         ctx.natural_ops = self.natural_ops;
         ctx.x86_32_slots = self.archid.starts_with("x86:LE:32:");
         ctx.zext_word_writes = self.archid.starts_with("x86:LE:64:") || self.archid.starts_with("AARCH64:");

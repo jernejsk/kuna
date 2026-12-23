@@ -907,6 +907,7 @@ kuna_options! { self, p1;
     },
     "poolconst" => on_off!(pool_const, "Raw ARM literal pool constants"),
     "unmappedvolatile" => on_off!(unmapped_volatile, "Volatile memory outside a raw image"),
+    "loopindex" => on_off!(loop_index, "Loop index for a pointer into two arrays"),
     "naturalops" => on_off!(natural_ops, "Natural C operators"),
     "selectarith" => {
         let (mode, msg) = crate::kuna_selectarith::SelectArith::parse(p1)?;

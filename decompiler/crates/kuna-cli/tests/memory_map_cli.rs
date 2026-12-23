@@ -133,7 +133,7 @@ fn zero_filled_ram_is_read_and_a_pool_into_flash_folds() {
         .collect();
     assert_eq!(names, [(0x0, "sub_0"), (0x18, "start")]);
     let code = doc["functions"][0]["code"].as_str().unwrap();
-    assert!(code.contains("(dat_20000014 & 1) * 4 + 0x2000000c"), "{code}");
+    assert!(code.contains("((unsigned int *)0x2000000c)[dat_20000014 & 1]"), "{code}");
 
     // `--addr` both seeds and selects, as on a raw image.
     let map = two_regions(dir.path(), "");
@@ -297,7 +297,7 @@ fn one_function_decompiles_as_in_the_whole_run() {
     let map = two_regions(dir.path(), "entry 0x0\nentry 0x19=start\n");
     let all = json(&["decompile-all", &map, "--memory-map", "--json", "--addr", "0x0"]);
     let expected = all["functions"][0]["code"].as_str().unwrap();
-    assert!(expected.contains("(dat_20000014 & 1) * 4 + 0x2000000c"), "{expected}");
+    assert!(expected.contains("((unsigned int *)0x2000000c)[dat_20000014 & 1]"), "{expected}");
     assert_eq!(ok(&["decompile", &map, "0x0", "--memory-map"]).trim_end(), expected.trim_end());
     let doc = json(&["decompile", &map, "start", "--memory-map", "--json"]);
     assert_eq!(doc["functions"][0]["address"], 0x18, "{doc}");
@@ -371,7 +371,7 @@ fn overlays_apply_to_a_map_load() {
     ]);
     assert_eq!(status, 0, "{stderr}");
     assert!(code.starts_with("u32 pick(void)"), "{code}");
-    assert!(code.contains("/* picks a word */") && code.contains("(selector & 1)"), "{code}");
+    assert!(code.contains("/* picks a word */") && code.contains("[selector & 1]"), "{code}");
     let doc = json(&["functions", &map, "--memory-map", "--json", "--define-function", "0x18-0x28=start"]);
     assert_eq!(doc["functions"][1]["name"], "start", "{doc}");
 

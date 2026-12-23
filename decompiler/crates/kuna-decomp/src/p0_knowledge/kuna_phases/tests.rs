@@ -56,9 +56,9 @@ fn surface_count_is_102() {
 }
 
 #[test]
-fn settable_count_is_295() {
-    assert_eq!(kuna_num_settables(), 295);
-    assert_eq!(SETTABLE_TABLE.len(), 295);
+fn settable_count_is_296() {
+    assert_eq!(kuna_num_settables(), 296);
+    assert_eq!(SETTABLE_TABLE.len(), 296);
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn tier_counts_are_56_core_166_transform_70_analysis() {
             other => panic!("invalid tier {other:?} on {}", s.option),
         }
     }
-    assert_eq!((core, transform, analysis), (58, 167, 70));
+    assert_eq!((core, transform, analysis), (58, 168, 70));
 }
 
 #[test]
@@ -1012,7 +1012,7 @@ fn option_values_live_value_present_for_78() {
     // +1 for `flaghoist` (live_field = flag_hoist).
     // +1 for `tailjoin` (live_field = tail_join).
     // +1 for `retbranch` (live_field = ret_branch).
-    assert_eq!(with_live, 112);
+    assert_eq!(with_live, 113);
 }
 
 #[test]
@@ -1301,7 +1301,8 @@ fn emit_catalog_json_static_form_brackets_and_commas() {
     // +1 for `poolconst`.
     // +1 for `unmappedvolatile`.
     // +1 for `naturalops`.
-    assert_eq!(json.matches("},\n").count(), 294);
+    // +1 for `loopindex`.
+    assert_eq!(json.matches("},\n").count(), 295);
     // +1 for `calleefilledarg`; its P4 row sits after `stackaddrargtrial`.
     // +1 for `copiedconst`; its P4 row sits after `calleefilledarg`.
 }
