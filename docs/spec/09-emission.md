@@ -656,7 +656,9 @@ a comparison around when its constant is on the left and compares with 0 where t
 constant is 1 or -1 (`0x30 <= c` is `c >= 0x30`, `n <= -1` is `n < 0`), subtracts a
 product with a negative constant and a negative constant itself (`a - b * 8`), prints a
 divisor in decimal unless it is a power of two above 1024, and prints an update of a
-volatile location as one, `reg |= 6`. The two comparisons of a `rangetest` split keep
+volatile location as one, `reg |= 6`. An access through a base that has no pointer type
+prints as an element, `((int *)a)[i]` for `*(int *)(a + i * 4)` (`element`), and the
+update of a `for` header as `i++`, `p--` or `p += 2` (`advance`). The two comparisons of a `rangetest` split keep
 their order. Two rules take part under the same option.
 `p3_dataflow/kuna_naturalbits.rs` follows each byte of a value back through shifts,
 masks, extensions and pieces in the cleanup pool: the bytes of another value in reverse
@@ -1105,6 +1107,11 @@ revisited), skipping unprinted ops and existing CASTs. Per op, in a fixed
 order: repair PTRADD/PTRSUB ops whose pointer type no longer fits (below),
 give every unresolved union edge a last chance to resolve, cast the *inputs*
 first (the output token may depend on them), then the output.
+
+(kuna) The output token of a PIECE read by one signed operation is unsigned, whatever
+its variable is: `CONCAT44(a,b)` is bits, and without a cast the signed remainder printed
+as the unsigned one does, `CONCAT44(a1,a0) % 12`. It prints
+`(long long)CONCAT44(a1,a0) % 12` (`coreaction_casts.rs (get_output_token_piece)`).
 
 (kuna) `POPCOUNT` and `LZCOUNT` of an operand narrower than `int` read it cast to the
 unsigned type of its width. The promotion of a signed byte would count 24 copies of its
