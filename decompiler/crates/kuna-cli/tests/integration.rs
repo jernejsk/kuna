@@ -1433,3 +1433,5 @@ mod zero_shift_cli;
 mod vector_constant_cli;
 #[path = "kept_past_a_switch_cli.rs"]
 mod kept_past_a_switch_cli;
+#[path = "hidden_result_tree_cli.rs"]
+mod hidden_result_tree_cli;

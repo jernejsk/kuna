@@ -195,6 +195,15 @@ pub fn seed(arch: &mut Architecture, data: &mut Funcdata) {
         }
         let Some((_, regs)) = models.iter().find(|(m, _)| std::ptr::eq(*m, model)) else { continue };
         let regs = regs.clone();
+        // Also the register of the hidden result pointer, which every caller may leave set.
+        for entry_of in model.input().get_entry().iter().filter(|e| e.get_type() == crate::dtype::type_class::TYPECLASS_HIDDENRET) {
+            let hidden = (entry_of.get_space().get_index(), entry_of.get_base(), entry_of.get_size());
+            if entry_of.get_space().get_type() == spacetype::IPTR_PROCESSOR && !regs.contains(&hidden)
+                && !untaken.iter().any(|(x, y)| x == entry && *y == hidden) && hands_on(data, entry, hidden)
+            {
+                untaken.push((entry.clone(), hidden));
+            }
+        }
         let own = scan_own_reads(data, fc.get_op());
         if !w.is_complete() {
             for &(idx, off, size) in &own {
