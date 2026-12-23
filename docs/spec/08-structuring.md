@@ -1857,6 +1857,11 @@ so the rewrite matches the source only when the source used a ternary;
 default `auto` value of `iteregion` replaces the
 guess with what the binary records (see *iteregion auto* below).
 
+Two arms can use one register for two variables, `if (c) v = A; else a0 = B;` with both in
+`eax`. For values that are not tied to their storage the variable decides, not the
+register (`same_storage`): the `?:` assigned `v` on both sides.
+`kuna-cli/tests/printed_widths_cli.rs` pins it.
+
 ### iteboolean — short-circuit `0`/`1` re-rolling (decbench)
 
 `decompiler/crates/kuna-decomp/src/p8_structure/kuna_iteboolean.rs

@@ -1341,7 +1341,8 @@ differed the same way whenever the top bit was set. `coreaction_casts.rs
 other sign than the compared type, unless the nonzero-bit mask of either side
 says its top bit is clear (a constant like `0x7f`, a value masked to seven
 bits): such a side promotes the same either way, and the comparison then holds
-exactly when the bytes do (`promotes_with_other_sign`). The constant
+exactly when the bytes do (`promotes_with_other_sign`). A byte of no known type
+prints as a `char` and counts as signed. The constant
 above is retyped and prints `0x80`, and a variable prints `(unsigned char)v`.
 The more ordered type can also be `bool`, and casting an integer to `bool`
 turns every nonzero value into 1: `(bool)*a0 == (a1 != 0)` held for a byte of 2
@@ -3761,6 +3762,12 @@ every such constant vetoes. On the castbench corpus that leaves two
 declarations unsigned that would otherwise be re-signed, both beside hex
 literals: `ls` O2 `(v17 & v25) != 0xffffffffffffffff` (five casts) and `tar` O0
 `v12 != 0xffffffffffffffff`.
+
+**The variable that prints decides.** A loop's bottom test can print at the top
+(`looptest`), under the name of the variable there. Whether its cast is a no-op is asked
+of that variable (`SignPlan::drop_cast_of`, `PrintedForms::shown`): `while (v2 % 25)` over
+an `unsigned v2` had lost the `(int)` that the `int` at the bottom did not need.
+`kuna-cli/tests/printed_widths_cli.rs` pins it.
 
 **A flip must remove a cast** (`kuna_castsign.rs (drops_printed_cast)`). A high
 this option admits is re-declared only when one of its declared members is read

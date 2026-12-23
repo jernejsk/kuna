@@ -1316,3 +1316,10 @@ mod bool_argument_cli;
 mod kept_registers_cli;
 #[path = "arith_shapes_cli.rs"]
 mod arith_shapes_cli;
+#[path = "whole_results_cli.rs"]
+mod whole_results_cli;
+#[path = "arith_idioms_cli.rs"]
+mod arith_idioms_cli;
+
+#[path = "printed_widths_cli.rs"]
+mod printed_widths_cli;

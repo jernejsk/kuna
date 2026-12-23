@@ -434,11 +434,17 @@ pub(crate) fn printed_ops(data: &Funcdata, bb: BlockId) -> Vec<OpId> {
 
 /// Do two varnodes render as the **same variable** — same storage space, offset,
 /// and size?  (The two post-SSA COPY outputs of a merged diamond share storage.)
+/// One register can hold two variables, `if (c) v = A; else a0 = B;` with both in
+/// `eax`, so for values that are not tied to their storage the variable decides.
 pub(crate) fn same_storage(data: &Funcdata, a: VarnodeId, b: VarnodeId) -> bool {
     let (ra, rb) = match (data.vbank().get(a), data.vbank().get(b)) {
         (Some(x), Some(y)) => (x, y),
         _ => return false,
     };
+    let tied = ra.is_addr_tied() || rb.is_addr_tied();
+    if !tied && ra.get_high().is_some() && rb.get_high().is_some() && ra.get_high() != rb.get_high() {
+        return false;
+    }
     let aa = ra.get_addr();
     let ab = rb.get_addr();
     let a_space = aa.get_space().map(|s| s.get_name().to_string());
