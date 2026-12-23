@@ -2675,6 +2675,10 @@ instead of a new one. The bits consumed of it were those of its first reader, an
 `ActionVarnodeProps` took `x << 24` beside a reader of its low half for zero. It now counts
 as read whole (`RulePullsubMulti::read_whole`). `kuna-cli/tests/reused_cut_cli.rs` pins it.
 
+(kuna) **No shift of three bytes.** `RuleSubNormal` leaves `SUBPIECE(x >> 12, 1)` where a
+shift would remain on 3, 5, 6 or 7 bytes, which C has no integer for; beside the low byte
+it joins to `x >> 12` again. `kuna-cli/tests/odd_width_shift_cli.rs` pins it.
+
 `RuleMultiCollapse` keeps its operand traversal, marked-output list and
 temporary rewrite operands in local inline scratch. Wide or deeply nested
 phis can spill to owned buffers without changing visit order. Both success and

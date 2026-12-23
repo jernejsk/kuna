@@ -1493,3 +1493,6 @@ mod i386_long_division_cli;
 mod switch_temporary_cli;
 #[path = "reused_cut_cli.rs"]
 mod reused_cut_cli;
+
+#[path = "odd_width_shift_cli.rs"]
+mod odd_width_shift_cli;
