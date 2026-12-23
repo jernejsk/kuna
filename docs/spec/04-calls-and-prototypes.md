@@ -1126,6 +1126,17 @@ SysV, four on Win64. And it never makes a trial active that was not already
 active, so a register the body does not read before writing is still not a
 parameter.
 
+Where the ABI has no home area, which is every one but Win64, the bytes above the return
+address are the caller's outgoing arguments and nothing else, and a stack trial the body
+reads first is protected as well (`ParamActive::is_own_stack_gap`): i386
+`f(u64, S *, char b, int c)` that uses `b` and `c` alone printed as `f(void)` reading two
+locals nothing assigns. The gap may hold eight slots, since the untouched words of a
+structure passed by value are no parameters, and the rule stands down when every
+floating-point argument register is taken, where the next such argument is on the stack
+however many integer registers are unused. A function that reads no argument register
+at all may have ignored four slots, the registers of ARM, before its first argument;
+behind the six or eight of other ABIs the convention passes everything on the stack.
+
 Step 4's *promotion* half has a boundary problem of its own, and this one is a
 statement about the ABI rather than about evidence. The rule fills interior holes
 so that the recovered list is contiguous, which is right inside the register

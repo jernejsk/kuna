@@ -1397,6 +1397,9 @@ pub struct ParamActive {
     /// recovery, with the register-gap tolerance enabled?  Set by
     /// `ActionInputPrototype`; see [`crate::p4_calls::kuna_inputparamgap`].
     own_input_gap: bool,
+    /// (kuna) `inputparamgap`: with [`Self::own_input_gap`], does the tolerance reach
+    /// the incoming stack arguments, on an ABI without a home area?
+    own_stack_gap: bool,
     /// (kuna) A call output trial only a RETURN reads: no `callsite` entry
     /// for this call. See [`crate::p4_calls::kuna_callsiteout`].
     callsite_blocked: bool,
@@ -1449,6 +1452,7 @@ impl ParamActive {
             join_reverse: false,
             vararg_stack_split: false, // (kuna) varargstackargs
             own_input_gap: false,      // (kuna) inputparamgap
+            own_stack_gap: false,      // (kuna) inputparamgap
             callsite_blocked: false,   // (kuna) callsiteout
             stack_arg_gap: false,      // (kuna) stackarggap
             callee_reads_registers: false, // (kuna) calleereginputs
@@ -1587,6 +1591,16 @@ impl ParamActive {
     /// site's trials keep the upstream chain rule.
     pub fn set_own_input_gap(&mut self, val: bool) {
         self.own_input_gap = val;
+    }
+
+    /// (kuna) `inputparamgap`: does the tolerance reach the incoming stack arguments?
+    pub fn is_own_stack_gap(&self) -> bool {
+        self.own_stack_gap
+    }
+
+    /// (kuna) `inputparamgap`: see [`Self::is_own_stack_gap`].
+    pub fn set_own_stack_gap(&mut self, val: bool) {
+        self.own_stack_gap = val;
     }
 
     /// (kuna) Keep `callsite` output entries out of this call's fill-in.

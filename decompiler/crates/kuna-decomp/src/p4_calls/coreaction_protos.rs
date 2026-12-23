@@ -2127,6 +2127,7 @@ impl Action for ActionInputPrototype {
             // evidence against a later one.  See
             // [`crate::p4_calls::kuna_inputparamgap`].
             active.set_own_input_gap(true);
+            active.set_own_stack_gap(!data.get_arch().win64_home_slots);
             let mut triallist: Vec<crate::context::VarnodeId> = Vec::new();
             let input_vns: Vec<crate::context::VarnodeId> =
                 data.vbank().iter_def_flag(crate::varnode::varnode_flags::input).collect();

@@ -140,6 +140,24 @@ fn a_stack_trial_behind_a_register_gap_is_not_protected() {
     assert_eq!(used_groups(&active, &model), vec![0]);
 }
 
+/// Without a home area the incoming stack word is an argument, up to a gap no
+/// signature explains.
+#[test]
+fn a_stack_trial_behind_a_short_gap_is_kept_without_a_home_area() {
+    for (offset, kept) in [(0, true), (0x40, false)] {
+        let (model, reg, stk, mgr) = sysv_like_model();
+        let mut active = ParamActive::new(false);
+        active.register_trial(&addr(&reg, 0x10), 4);
+        active.get_trial_mut(0).mark_active();
+        active.register_trial(&addr(&stk, offset), 4);
+        active.get_trial_mut(1).mark_active();
+        active.set_own_input_gap(true);
+        active.set_own_stack_gap(true);
+        model.fillin_map(&mut active, &mgr).expect("fillin_map");
+        assert_eq!(used_groups(&active, &model).len() > 1, kept, "{offset:#x}");
+    }
+}
+
 /// The predicate itself: a call site's trials are never protected, whatever the
 /// architecture flag says, because nothing sets the flag on them.
 #[test]
