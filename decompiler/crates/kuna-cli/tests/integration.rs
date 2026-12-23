@@ -1205,3 +1205,11 @@ mod arith_idioms_cli;
 
 #[path = "printed_widths_cli.rs"]
 mod printed_widths_cli;
+#[path = "arm_aeabi_cli.rs"]
+mod arm_aeabi_cli;
+
+#[path = "thumb_named_facts_cli.rs"]
+mod thumb_named_facts_cli;
+
+#[path = "arm_long_division_cli.rs"]
+mod arm_long_division_cli;

@@ -1093,6 +1093,10 @@ first (the output token may depend on them), then the output.
 in upstream. The negative of the least value of a type does not fit the type, so
 `-(short)-a` printed as `-(int)-a`; `INT_2COMP` is an unknown promotion here and keeps
 the cast (`cast.rs (int_promotion_type)`).
+(kuna) The output token of a PIECE read by one signed operation is unsigned, whatever
+its variable is: `CONCAT44(a,b)` is bits, and without a cast the signed remainder printed
+as the unsigned one does, `CONCAT44(a1,a0) % 12`. It prints
+`(long long)CONCAT44(a1,a0) % 12` (`coreaction_casts.rs (get_output_token_piece)`).
 
 **The decision oracle.** The per-edge question — "does this conversion need a
 visible token?" — is delegated to the language's cast strategy,
