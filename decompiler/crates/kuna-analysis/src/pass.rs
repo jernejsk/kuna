@@ -542,6 +542,9 @@ pub struct AnalysisOutput {
     /// walk's `funcboundflow` bound ends a call's fall-through at one. Empty
     /// without the Listing and on every other target.
     pub arm_pool_extents: Vec<(u64, u64)>,
+    /// (kuna `formatstring`) Unnamed functions that take a `printf` format, with the
+    /// index of that parameter ([`crate::formatstring::kuna_formatlike`]).
+    pub format_functions: Vec<(u64, usize)>,
     /// Extra read-only address ranges (e.g. `.got` after relocation).
     pub readonly: Vec<(u64, u64)>,
     /// (kuna) Ranges whose loaded contents are constant by construction, each
@@ -1025,6 +1028,7 @@ impl AnalysisOutput {
         self.call_returns.extend(other.call_returns);
         self.kernel_bugs.extend(other.kernel_bugs);
         self.arm_pool_extents.extend(other.arm_pool_extents);
+        self.format_functions.extend(other.format_functions);
         self.readonly.extend(other.readonly);
         self.const_ranges.extend(other.const_ranges);
         self.objc_self_types.extend(other.objc_self_types);

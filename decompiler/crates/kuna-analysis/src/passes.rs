@@ -743,6 +743,11 @@ fn listing_consumer_passes(arch: &Architecture) -> Vec<(bool, Box<dyn AnalysisPa
                     && kuna_decomp::kuna_armfloatargs::applies(arch)),
             Box::new(crate::formatstring::kuna_fmtstatic::FormatStringStaticPass),
         ),
+        (
+            arch.analysis_formatstring != kuna_decomp::kuna_formatstring::FormatStringMode::Off
+                && arch.archid.starts_with("ARM:"),
+            Box::new(crate::formatstring::kuna_formatlike::FormatLikePass),
+        ),
     ]
 }
 
@@ -2030,7 +2035,8 @@ mod tests {
                 ("itaniumrtti", true),
                 ("flirt", false),
                 ("vftableshape", false),
-                ("formatstring", false)
+                ("formatstring", false),
+                ("formatlike", false)
             ]
         );
 

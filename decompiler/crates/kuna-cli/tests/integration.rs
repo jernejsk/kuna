@@ -1280,3 +1280,5 @@ mod loop_index_cli;
 
 #[path = "device_read_return_cli.rs"]
 mod device_read_return_cli;
+#[path = "unnamed_format_cli.rs"]
+mod unnamed_format_cli;

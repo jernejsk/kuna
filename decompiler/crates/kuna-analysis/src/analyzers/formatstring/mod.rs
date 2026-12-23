@@ -65,6 +65,7 @@
 pub mod apply;
 
 pub mod kuna_fmtstatic;
+pub mod kuna_formatlike;
 
 use std::rc::Rc;
 

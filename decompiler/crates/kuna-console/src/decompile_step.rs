@@ -365,7 +365,10 @@ fn decompile_one_prefollowed_once(
     // a relocatable object and off x86, a call whose arguments contradict its
     // own format is driven again with what the format declares.
     // The loader states the variadic convention of an image it read.
-    if formatstring_mode.statik() && !formatstring_mode.loop_pass() && arch.format_vararg_abi.is_some() {
+    if formatstring_mode.statik()
+        && !formatstring_mode.loop_pass()
+        && (arch.format_vararg_abi.is_some() || !arch.format_functions.is_empty())
+    {
         if let Ok(fd) = &result {
             discovered.extend(
                 extract_format_string_overrides(arch, fd, true)
@@ -750,6 +753,7 @@ pub(crate) fn extract_format_string_overrides(
     use kuna_num::opcodes::OpCode;
 
     let mut overrides = Vec::new();
+    let mut agreeing = Vec::new();
     let (_addr_size, word_size) = arch.data_org();
     let types = arch.types();
 
@@ -768,7 +772,9 @@ pub(crate) fn extract_format_string_overrides(
         }
         let callpoint = op.get_addr().clone();
         // (2) Classify the callee name (printf/scanf family).
-        let Some(is_output) = apply::classify_variadic_call(spec.get_name()) else {
+        let mut agrees = false;
+        let unnamed = arch.format_functions.get(&(spec.get_entry_address().get_offset() & !1)).copied();
+        let Some(is_output) = unnamed.map(|_| true).or_else(|| apply::classify_variadic_call(spec.get_name())) else {
             continue;
         };
         // (3) usesVariadicFormatString: recovered proto must be varargs with a
@@ -776,8 +782,11 @@ pub(crate) fn extract_format_string_overrides(
         // least one fixed param; the format string is the *last* fixed param,
         // at CALL input slot `num_params` (slot 0 is the call target — Ghidra
         // `getInput(getParameterCount())`, `:99`).
-        let num_params = spec.proto().num_params();
-        if !spec.is_dotdotdot() || num_params <= 0 {
+        // A function without a name declares nothing: what stands before its format
+        // is one word each.
+        let declared = spec.is_dotdotdot().then(|| spec.proto().num_params());
+        let num_params = unnamed.map(|slot| slot as int4 + 1).or(declared).unwrap_or(0);
+        if num_params <= 0 {
             continue;
         }
         // The call must actually pass its fixed arguments (Ghidra
@@ -794,7 +803,8 @@ pub(crate) fn extract_format_string_overrides(
         // have to consume the same arguments.
         let specs_of = |vma: uintb| {
             let fmt = read_cstring(arch, vma)?;
-            if !is_readonly_span(arch, vma, fmt.len() as u64 + 1) {
+            // The literals of an unnamed function were seen to be constant.
+            if unnamed.is_none() && !is_readonly_span(arch, vma, fmt.len() as u64 + 1) {
                 return None;
             }
             let specs = if is_output {
@@ -822,7 +832,10 @@ pub(crate) fn extract_format_string_overrides(
                 .iter()
                 .any(|spec| formatstring::spec_to_datatype(*spec, types, word_size).is_ok_and(|ty| unpaired(&ty)));
             if !wide && passed as usize == specs.len() {
-                continue;
+                if unnamed.is_none() {
+                    continue;
+                }
+                agrees = true;
             }
         }
         // Collect the callee's recovered *fixed* param types (the analog of
@@ -831,7 +844,13 @@ pub(crate) fn extract_format_string_overrides(
         let mut fixed: Vec<Rc<Datatype>> =
             Vec::with_capacity(num_params as usize);
         let mut ok = true;
-        for p in 0..num_params {
+        if unnamed.is_some() {
+            let mut specs = vec![formatstring::Spec::UInt; num_params as usize - 1];
+            specs.push(formatstring::Spec::CharPtr);
+            fixed.extend(specs.into_iter().filter_map(|spec| formatstring::spec_to_datatype(spec, types, word_size).ok()));
+            ok = fixed.len() == num_params as usize;
+        }
+        for p in 0..if unnamed.is_some() { 0 } else { num_params } {
             match spec.proto().get_param(p).and_then(|pp| pp.get_type().cloned()) {
                 Some(ty) => fixed.push(ty),
                 None => {
@@ -862,12 +881,17 @@ pub(crate) fn extract_format_string_overrides(
         ) {
             Ok(Some(mut pieces)) => {
                 if kuna_decomp::kuna_armfloatargs::place_varargs(arch, abi, &mut pieces) {
-                    overrides.push((callpoint, pieces));
+                    if agrees { &mut agreeing } else { &mut overrides }.push((callpoint, pieces));
                 }
             }
             Ok(None) => {}
             Err(_) => {} // a spec→datatype build failure: skip this call site.
         }
+    }
+    // A corrected call takes other registers, and its neighbours would then be scored
+    // anew: nothing but the format declares an unnamed function's arguments.
+    if !overrides.is_empty() {
+        overrides.append(&mut agreeing);
     }
     overrides
 }
