@@ -665,11 +665,15 @@ fn promotes_with_other_sign(
     reqtype: &Datatype,
 ) -> bool {
     let Some(v) = data.vbank().get(vn) else { return false };
-    let integer = |t: &Datatype| matches!(t.get_metatype(), type_metatype::TYPE_INT | type_metatype::TYPE_UINT);
-    if v.get_size() >= strat.promote_size() || !integer(slottype) || !integer(reqtype) {
-        return false;
-    }
-    if (slottype.get_metatype() == type_metatype::TYPE_INT) == (reqtype.get_metatype() == type_metatype::TYPE_INT) {
+    // A byte of no known type prints as a `char`.
+    let signed = |t: &Datatype| match t.get_metatype() {
+        type_metatype::TYPE_INT => Some(true),
+        type_metatype::TYPE_UINT => Some(false),
+        type_metatype::TYPE_UNKNOWN if t.get_size() == 1 && data.get_arch().unknown_byte_is_char => Some(true),
+        _ => None,
+    };
+    let (Some(from), Some(to)) = (signed(slottype), signed(reqtype)) else { return false };
+    if v.get_size() >= strat.promote_size() || from == to {
         return false;
     }
     let top_bit_clear = |vn: VarnodeId| {

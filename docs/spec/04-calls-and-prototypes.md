@@ -11762,6 +11762,10 @@ the output is the unsigned integer of that size (`coreaction_protos.rs
 so `RulePullsubIndirect` leaves the INDIRECT creation of a possible result whole when only
 a higher part of it is read: `*p = (int)f(a) >> 25` cut down to a byte read the register's top
 byte, and the call lost its result. `kuna-cli/tests/whole_results_cli.rs` pins both.
+In the caller, half of a pair that the callee returns is cut to its register wherever C
+would use the rest, `(int)g(a0) == 5` for `long long g(..)`; a comparison with a constant
+and a count of bits are such places too, and a pair is found by its join
+(`kuna_voidret.rs (narrowed_call_result)`). `kuna-cli/tests/printed_widths_cli.rs` pins it.
 
 ### (kuna) A trial under heritage's lane joins (`kuna_laneglue.rs`)
 

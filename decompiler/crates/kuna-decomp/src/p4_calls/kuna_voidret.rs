@@ -74,7 +74,7 @@ fn held(data: &Funcdata, outvn: crate::context::VarnodeId) -> Option<Held> {
         pointer: meta == crate::dtype::type_metatype::TYPE_PTR,
         float: meta == crate::dtype::type_metatype::TYPE_FLOAT,
         arithmetic,
-        signed: signed_use(data, outvn, false).is_some(),
+        signed: signed_use(data, outvn, false, false).is_some(),
     })
 }
 
@@ -85,9 +85,10 @@ fn held(data: &Funcdata, outvn: crate::context::VarnodeId) -> Option<Held> {
 /// which C would carry past the narrow value, any equality or zero-extension
 /// does. With
 /// `inline`, only within the expression the result is printed in: a value
-/// assigned to a variable is converted by the assignment. The answer says
-/// whether the use is a zero-extension, which wants the word unsigned.
-fn signed_use(data: &Funcdata, outvn: crate::context::VarnodeId, inline: bool) -> Option<bool> {
+/// assigned to a variable is converted by the assignment. With `pair`, the rest of the
+/// result is a register of its own, and any equality uses the width. The answer says
+/// whether the use is a zero-extension or a count of bits, which want the word unsigned.
+fn signed_use(data: &Funcdata, outvn: crate::context::VarnodeId, inline: bool, pair: bool) -> Option<bool> {
     use kuna_num::opcodes::OpCode::*;
     let mut work = vec![(outvn, false)];
     let mut seen = BTreeSet::new();
@@ -107,12 +108,13 @@ fn signed_use(data: &Funcdata, outvn: crate::context::VarnodeId, inline: bool) -
                 | CPUI_INT_RIGHT | CPUI_INT_SRIGHT | CPUI_INT_DIV | CPUI_INT_SDIV | CPUI_INT_REM | CPUI_INT_SREM
                 | CPUI_FLOAT_INT2FLOAT => return Some(false),
                 CPUI_INT_ZEXT if carried => return Some(true),
+                CPUI_LZCOUNT | CPUI_POPCOUNT => return Some(true),
                 CPUI_INT_EQUAL | CPUI_INT_NOTEQUAL => {
                     let widened = (0..2)
                         .filter_map(|k| o.get_in(k))
                         .filter(|&k| k != v)
                         .filter_map(|k| data.vbank().get(k))
-                        .any(|k| carried || !k.is_constant() || k.get_offset() & sign != 0);
+                        .any(|k| carried || pair || !k.is_constant() || k.get_offset() & sign != 0);
                     if widened {
                         return Some(false);
                     }
@@ -1280,11 +1282,22 @@ pub fn narrowed_call_result(
         return None;
     }
     let (addr, size) = data.kuna_callee_return_storage(k)?.clone();
-    let register = addr.get_space().is_some_and(|s| s.get_type() == spacetype::IPTR_PROCESSOR);
-    if !register || size > 8 || !crate::kuna_zextreturn::wider_over(&addr, size, out.get_addr(), out.get_size()) {
+    let space = addr.get_space()?;
+    let holds = match space.get_type() {
+        spacetype::IPTR_PROCESSOR => crate::kuna_zextreturn::wider_over(&addr, size, out.get_addr(), out.get_size()),
+        // The low register of a pair.
+        spacetype::IPTR_JOIN => {
+            let pair = data.get_arch().manage().find_join(addr.get_offset()).ok()?;
+            let low = pair.get_piece(pair.num_pieces() - 1);
+            low.get_addr() == *out.get_addr() && low.size as int4 == out.get_size()
+        }
+        _ => false,
+    };
+    if !holds || size > 8 {
         return None;
     }
-    let unsigned = signed_use(data, o.get_out()?, true)?;
+    let word = data.get_arch().manage().get_default_code_space().map_or(8, |space| space.get_addr_size() as int4);
+    let unsigned = signed_use(data, o.get_out()?, true, size > word)?;
     let stated = data.kuna_callret_stated(k).filter(|s| s.size == size && s.ct.get_size() == size);
     let wide = match stated {
         Some(s) => std::rc::Rc::clone(&s.ct),
