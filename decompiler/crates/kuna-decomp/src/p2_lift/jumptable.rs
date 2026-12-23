@@ -1568,6 +1568,12 @@ impl JumpModel for JumpModelTrivial {
 // JumpBasic static helpers (jumptable.hh:374, jumptable.cc:425-547)
 // ---------------------------------------------------------------------------
 
+/// (kuna) How many addresses `table` names. A table read by the value its index is worked
+/// out from has a row for each of those.
+fn distinct(table: &[Address]) -> usize {
+    table.iter().collect::<BTreeSet<_>>().len()
+}
+
 /// (kuna) The one edge into the block `bl` that is no back edge, where a loop starts there.
 fn loop_entry(fd: &Funcdata, bl: BlockId) -> Option<int4> {
     let block = fd.bblocks_ref().block(bl);
@@ -7070,7 +7076,7 @@ impl JumpTable {
     /// adopts the targets the late model recorded with the multistage hint, so
     /// flow follows every case of the table.
     pub fn kuna_adopt_multistage_targets(&mut self, targets: &[Address], restored_reentry: bool) -> bool {
-        if targets.len() > self.addresstable.len()
+        if distinct(targets) > distinct(&self.addresstable)
             && (self.addresstable.len() == 1 && !restored_reentry || self.addresstable.iter().all(|address| targets.contains(address))) {
             self.addresstable = targets.to_vec();
             self.row_loads = None;
@@ -7162,15 +7168,17 @@ impl JumpTable {
     fn request_multistage(&self, fd: &mut Funcdata) -> bool {
         let Some(model) = self.jmodel.as_ref() else { return false };
         if self.addresstable.is_empty()
-            || model.get_table_size() <= self.addresstable.len() as int4
+            || model.get_table_size() <= distinct(&self.addresstable) as int4
             || fd.get_override().query_multistage_jumptable(&self.opaddress)
         {
             return false;
         }
-        // The rows a cut dropped are another function's.
+        // The rows a cut dropped are another function's. A bounds check that was found
+        // superfluous since bounds the table still: `x * x & 7` is never above 6.
+        let guarded = model.as_any().downcast_ref::<JumpBasicModel>().is_some_and(|model| !model.selectguards.is_empty());
         let cut = self.origmodel.as_ref()
             .and_then(|model| model.as_any().downcast_ref::<JumpBasicModel>())
-            .is_some_and(|model| model.shortened || model.run_on);
+            .is_some_and(|model| model.shortened || model.run_on || !model.selectguards.is_empty() && !guarded);
         if cut && self.addresstable.len() > 1 {
             return false;
         }
@@ -7184,7 +7192,7 @@ impl JumpTable {
         }
         let mut targets = Vec::new();
         if model.build_addresses(fd, indirect, &mut targets, None, None).is_err()
-            || targets.len() <= self.addresstable.len()
+            || distinct(&targets) <= distinct(&self.addresstable)
             || self.addresstable.len() > 1 && !self.addresstable.iter().all(|address| targets.contains(address))
         {
             return false;
@@ -7403,7 +7411,7 @@ impl JumpTable {
         let Some(addr) = self.indirect.and_then(|op| fd.obank().get(op)).map(|op| op.get_addr().clone()) else {
             return Ok(false);
         };
-        let wider = fd.get_override().multistage_targets(&addr).is_some_and(|targets| targets.len() > self.addresstable.len());
+        let wider = fd.get_override().multistage_targets(&addr).is_some_and(|targets| distinct(targets) > distinct(&self.addresstable));
         if (self.addresstable.len() == 1 || wider) && fd.get_override().query_multistage_jumptable(&addr) {
             self.partial_table = true; // Mark that we need additional recovery
             return Ok(true);

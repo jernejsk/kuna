@@ -1386,3 +1386,6 @@ mod least_int_cli;
 mod sign_field_cli;
 #[path = "table_row_labels_cli.rs"]
 mod table_row_labels_cli;
+
+#[path = "restarted_table_cli.rs"]
+mod restarted_table_cli;
