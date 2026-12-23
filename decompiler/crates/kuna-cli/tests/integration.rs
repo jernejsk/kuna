@@ -1216,3 +1216,6 @@ mod arm_long_division_cli;
 
 #[path = "compared_widths_cli.rs"]
 mod compared_widths_cli;
+
+#[path = "signed_join_cli.rs"]
+mod signed_join_cli;

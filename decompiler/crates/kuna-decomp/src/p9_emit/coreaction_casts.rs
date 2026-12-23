@@ -1225,7 +1225,7 @@ fn get_output_token_piece(data: &mut Funcdata, op: OpId) -> Rc<Datatype> {
     // (kuna) `CONCAT44(a,b)` is bits, so a signed operation on it needs a cast:
     // upstream lets the join claim the sign of its variable, and `(a:b) s% 12` printed
     // as the remainder of an unsigned value. Assigned to that variable it needs none.
-    let signed_use = meta == type_metatype::TYPE_INT && out_size >= 4 && read_signed(data, outvn);
+    let signed_use = meta == type_metatype::TYPE_INT && out_size >= 2 && read_signed(data, outvn);
     if (meta == type_metatype::TYPE_INT && !signed_use) || meta == type_metatype::TYPE_UINT {
         return dt;
     }
