@@ -1352,3 +1352,6 @@ mod collected_terms_cli;
 
 #[path = "compared_widths_cli.rs"]
 mod compared_widths_cli;
+
+#[path = "result_pieces_cli.rs"]
+mod result_pieces_cli;
