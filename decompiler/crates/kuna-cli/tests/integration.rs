@@ -1228,3 +1228,6 @@ mod raw_endless_loop_cli;
 
 #[path = "raw_arm_starts_cli.rs"]
 mod raw_arm_starts_cli;
+
+#[path = "thumb_entry_it_cli.rs"]
+mod thumb_entry_it_cli;
