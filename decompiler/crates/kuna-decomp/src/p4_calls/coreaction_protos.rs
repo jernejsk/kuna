@@ -1511,7 +1511,9 @@ impl Action for ActionActiveParam {
                 // register this caller never wrote ends the argument list when
                 // the next slot is on the stack -- the ABI reaches the stack
                 // only past a full register file.
-                fc.get_active_input().set_stack_arg_gap(true);
+                // At a tail call such a register still holds the caller's own argument.
+                let tail = crate::p4_calls::kuna_callkeep::is_tail_call(data, &fc);
+                fc.get_active_input().set_stack_arg_gap(!tail);
                 let (stored, takes, untaken) = crate::p4_calls::kuna_passthrough::forwarded_evidence(data, &fc);
                 fc.get_active_input().set_forwarded_evidence(stored, takes, untaken);
                 let reads = fc.callee_reg_model().is_some_and(|m| fc.proto().has_matching_model(m));
@@ -1967,6 +1969,7 @@ impl Action for ActionReturnRecovery {
             crate::kuna_retsysreg::drop_set_aside(data, &mut active, &return_ops);
             crate::p4_calls::kuna_x87emptyreturn::drop_empty(data, &mut active, &return_ops);
             crate::p4_calls::kuna_quotientreturn::drop_quotient(data, &mut active, &return_ops);
+            crate::p4_calls::kuna_retpushedhalf::drop_freed(data, &mut active);
             crate::p4_calls::kuna_epiloguepop::yield_to_other_class(data, &mut active);
             let own_input = crate::kuna_retcallhalf::accept(data, &mut active, &return_ops);
             crate::p4_calls::kuna_callwide::retain_pair(data, &mut active, &return_ops);

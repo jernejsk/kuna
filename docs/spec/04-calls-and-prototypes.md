@@ -2748,6 +2748,19 @@ classified:
   only add reads, so it cannot contradict one. A walk that met an undecodable
   instruction keeps nothing.
 
+
+  (kuna) A tail call's stack arguments stand where the caller's own came in,
+  outside the caller's local range, and `checkInputTrialUse` refuses what lies
+  there: `return b(a0 + 1);` on i386 printed as `a0 += 1; return b();`. At a tail
+  call whose stack pointer is back at the entry's, a slot the function wrote is an
+  argument, and one that still holds the function's own argument is where the
+  callee's code reads that far (`kuna_callsitestackargs.rs (tail_argument)`). A
+  register that nothing set does not end the list in front of a stack argument
+  there, since it still holds the caller's own. And `push eax; call g; pop edx`
+  frees the argument of `g` into a return register: such a register is retired
+  before the return is joined (`kuna_retpushedhalf.rs (drop_freed)`), where the pair
+  counted as a second use of the argument and the call lost it.
+  `kuna-cli/tests/i386_stack_arguments_cli.rs` pins both.
   (kuna) Where both bodies speak for a value, the other call that uses it does
   not count against it in `checkCallDoubleUse`
   (`decompiler/crates/kuna-decomp/src/substrate/funcdata_varnode.rs
