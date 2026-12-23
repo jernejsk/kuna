@@ -1278,11 +1278,21 @@ impl MergeContext for Funcdata {
             // single high after `mergeRangeMust`, so its representative Varnode's
             // high is the group's high.
             let mut group_with: Vec<(HighVariableId, int4, HighVariableId)> = Vec::new();
-            if groups.len() > 1 {
-                let (off1, _) = groups[0].0;
-                let high1 = self.vbank().get(groups[0].1[0]).and_then(|v| v.get_high());
+            // (kuna) Only storage that is tied itself takes part. The return register is
+            // tied as a whole, its sub-registers are values of their own: grouped with
+            // it, the PIECE that joins them back counted as a copy of the register to
+            // itself and was hidden, and `ax &= x` before `return eax` was lost.
+            let tied: Vec<&((uintb, int4), Vec<VarnodeId>)> = groups
+                .iter()
+                .filter(|(_, lst)| {
+                    lst.iter().filter_map(|&vn| self.vbank().get(vn)).any(|v| v.is_addr_tied() || v.is_proto_partial())
+                })
+                .collect();
+            if tied.len() > 1 {
+                let (off1, _) = tied[0].0;
+                let high1 = self.vbank().get(tied[0].1[0]).and_then(|v| v.get_high());
                 if let Some(high1) = high1 {
-                    for (k, lst) in groups.iter().skip(1) {
+                    for (k, lst) in tied.iter().skip(1) {
                         if let Some(high2) = self.vbank().get(lst[0]).and_then(|v| v.get_high()) {
                             // cast: uintb difference -> int4 storage offset, the C++
                             // `(int4)` narrowing; an in-window offset delta is small.

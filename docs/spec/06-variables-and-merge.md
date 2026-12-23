@@ -1626,6 +1626,15 @@ recover missing ABI information. A mapped or name-locked root is deliberately
 left unchanged, so renaming that root can disable this split. Functions with no
 inserted bridge bypass the additional speculative-merge scans.
 
+(kuna) **A register's pieces are grouped only when they are tied themselves.** The return
+register is tied as a whole (`mark_output_storage_addr_tied`), while its sub-registers
+are values of their own. `mergeAddrTied` groups every overlapping location once one of
+them is tied, and `markInternalCopies` then takes the PIECE that joins `ax` back into
+`eax` for a copy of the register to itself and hides it: `ax &= x; return eax;` returned
+the old value. `funcdata_merge.rs (addr_tied_ranges)` leaves untied, not proto-partial
+locations out of the group, and the join prints.
+`kuna-cli/tests/register_pieces_cli.rs` pins it.
+
 ## 6.2 The stack frame
 
 Stack locals do not exist until this phase builds them; before it, the frame

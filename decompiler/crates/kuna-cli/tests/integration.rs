@@ -1260,3 +1260,6 @@ mod bit_helpers_cli;
 
 #[path = "aarch64_addv_cli.rs"]
 mod aarch64_addv_cli;
+
+#[path = "register_pieces_cli.rs"]
+mod register_pieces_cli;
