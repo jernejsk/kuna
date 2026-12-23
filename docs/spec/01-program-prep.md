@@ -10339,7 +10339,8 @@ found at; a branch back out of that code, to a tail no entry names, is painted a
 its target. An A32 sweep steps by words and never decodes at a halfword. The sweep
 reads data as code too, so its targets have to look like starts
 (`ImageCode::may_start`): not text, an A32 one not on a conditional instruction,
-in A32 input a Thumb one not on A32 code. Between A32 code on both sides a block has to be
+in A32 input a Thumb one not on A32 code, and on a `push`
+of `lr` where the seeds prove no Thumb code at all. Between A32 code on both sides a block has to be
 almost free of AL to read as Thumb. Calls that disagree about a target's mode
 leave it to the mode the sweep read its bytes in. Where the spans leave a stated start in
 another mode, the start's mode is set there as a point paint after the

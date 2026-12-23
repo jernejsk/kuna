@@ -339,11 +339,13 @@ fn an_entry_or_a_declared_start_states_its_own_mode() {
 fn a_swept_word_that_names_no_start_adds_no_function() {
     // A32 at 0x8000: `bx lr`; then data whose words read as `bl 0x8014`, a
     // conditional instruction, `bl 0x8018`, text, and `bl 0x8028`, `mov r0,#1`.
+    // `blx 0x8030` reaches Thumb `movs r0,#1`, no frame, and `blx 0x8034` `push {lr}`.
     let words = [0xe12fff1e_u32, 0xeb000002, 0xeb000002, 0xeb000005, 0, 0x1a2b3c4d,
-        0x6f727265, 0x6b5b2072, 0x7b205d31, 0x207d326b, 0xe3a00001, 0xe12fff1e];
+        0x6f727265, 0x6b5b2072, 0x7b205d31, 0x207d326b, 0xe3a00001, 0xe12fff1e, 0x47702001, 0xbd00b500,
+        0xfafffffc, 0xfafffffc];
     let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
     let image = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(image.path(), bytes).unwrap();
     let rows = functions(image.path(), "functions", "0x8000", "arm", &["0x8000"]);
-    assert_eq!(addresses(&rows), [0x8000, 0x8028], "{rows:?}");
+    assert_eq!(addresses(&rows), [0x8000, 0x8028, 0x8034], "{rows:?}");
 }
