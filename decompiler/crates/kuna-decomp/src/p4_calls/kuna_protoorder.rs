@@ -2028,7 +2028,9 @@ fn arity_claim_sound(
         return false;
     }
     let next = next_slot_storage(pieces, arch);
-    let next_read = next.as_ref().is_some_and(|(a, sz)| facts.proves_input(a, *sz));
+    // Thumb's `push {r3, lr}` stores `r3` to keep the stack aligned, and reads no argument.
+    let pad = |a: &Address, sz: int4| facts.stores_below_another(a, sz) && !facts.reads_low_byte(a, sz, false, false);
+    let next_read = next.as_ref().is_some_and(|(a, sz)| facts.proves_input(a, *sz) && !pad(a, *sz));
     if next_read || ends_at_the_register_boundary(storage.last(), next) {
         return false;
     }

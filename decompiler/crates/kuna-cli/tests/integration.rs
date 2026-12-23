@@ -1211,3 +1211,6 @@ mod known_callee_cli;
 
 #[path = "kept_registers_cli.rs"]
 mod kept_registers_cli;
+
+#[path = "unread_past_a_pad_cli.rs"]
+mod unread_past_a_pad_cli;

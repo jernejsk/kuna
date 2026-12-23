@@ -8392,7 +8392,9 @@ at a direct, unlocked, non-variadic CALL is an argument when all of these hold:
   three parameters and saves three more registers), the list does not end on the
   last argument register, and the model would put those types where recovery
   found them. The next-slot read is asked without the register-zeroing idiom:
-  `xor %esi,%esi` writes a constant;
+  `xor %esi,%esi` writes a constant,
+  nor does Thumb's `push {r3, lr}`, which aligns the stack, read `r3`
+  (`kuna-cli/tests/unread_past_a_pad_cli.rs` pins it);
 - the callee's body reads `R` before writing it on some path, for a value that
   reaches something (`calleedeadarg`'s `proves_input`), or hands it on to
   something that does (*What a body takes*, below), so the parameter is not an
