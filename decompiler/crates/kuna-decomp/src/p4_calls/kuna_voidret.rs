@@ -977,6 +977,10 @@ fn operated_bits(data: &Funcdata, out: crate::context::VarnodeId, size: int4) ->
                         CPUI_INT_OR => !c,
                         _ => u64::MAX,
                     };
+                    // `f(x) & 0xffff` keeps the bits above a byte that `f` returns.
+                    if o.code() == CPUI_INT_AND && c & c.wrapping_add(1) == 0 && valid & !c != 0 {
+                        bits |= to_result(valid & c, shift);
+                    }
                     work.push((next, shift, valid & kept));
                     continue;
                 }

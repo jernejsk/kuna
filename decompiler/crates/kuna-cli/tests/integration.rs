@@ -1463,3 +1463,6 @@ mod nested_switch_break_cli;
 mod known_states_cli;
 #[path = "entry_eax_cli.rs"]
 mod entry_eax_cli;
+
+#[path = "masked_use_cli.rs"]
+mod masked_use_cli;

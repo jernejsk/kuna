@@ -12862,6 +12862,9 @@ global; e2fsck's `ext2fs_iblk_set` and `set_undo_io_backup_file`
 goes from `char` to `unsigned long`, its reader only renumbered; and dash's
 `hashvar` and bash -O0's `pshash_getbucket`, which compute a pointer in 32 bits,
 return 64-bit values (a `char *` for bash).
+A mask that keeps bits above the callee's byte, `k(x) & 0xffff`, computes with them
+even where the function only returns the result.
+`kuna-cli/tests/masked_use_cli.rs` pins it.
 
 ### Raw caller reads prove a return outside callee-first settling (`kuna_callerreads.rs`)
 
