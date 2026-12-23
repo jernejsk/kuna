@@ -1219,3 +1219,6 @@ mod compared_widths_cli;
 
 #[path = "signed_join_cli.rs"]
 mod signed_join_cli;
+
+#[path = "partial_byte_cli.rs"]
+mod partial_byte_cli;

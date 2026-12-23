@@ -587,7 +587,12 @@ fn get_input_cast_equal(
     let standard = strat.cast_standard(&reqtype, &slottype, false, false);
     let other = if slot == 0 { in1 } else { in0 };
     if standard.is_none() {
-        if promotes_with_other_sign(data, strat, slotvn, other, &slottype, &reqtype) {
+        // The low byte of a wider variable prints as a cast to its own type, which need not be
+        // that of the variable it was merged into.
+        let own = data.vbank().get(slotvn).filter(|vn| !vn.is_constant() && !vn.get_type().needs_resolution()).map(|vn| Rc::clone(vn.get_type()));
+        if promotes_with_other_sign(data, strat, slotvn, other, &slottype, &reqtype)
+            || own.is_some_and(|own| promotes_with_other_sign(data, strat, slotvn, other, &own, &reqtype))
+        {
             return Some(reqtype);
         }
         if let Some(word) = compared_word_type(data, strat, op, slotvn, other, &reqtype) {

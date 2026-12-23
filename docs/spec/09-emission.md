@@ -1095,6 +1095,9 @@ first (the output token may depend on them), then the output.
 
 The same goes for two joined bytes, `(short)CONCAT11(v2,v1) >= 3`.
 `kuna-cli/tests/signed_join_cli.rs` pins it.
+The low byte of a wider variable prints as a cast to its own type, which need not be that of
+the variable it was merged into, and an `==` against a constant looks at both.
+`kuna-cli/tests/partial_byte_cli.rs` pins it.
 (kuna) `intPromotionType` takes the negation of a sign-extended value for sign-extended
 in upstream. The negative of the least value of a type does not fit the type, so
 `-(short)-a` printed as `-(int)-a`; `INT_2COMP` is an unknown promotion here and keeps
