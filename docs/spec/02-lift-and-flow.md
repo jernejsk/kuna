@@ -3144,6 +3144,20 @@ functions' tables to judge its rows gets them, as a first read does
 (`flow.rs (FlowInfo::recover_jump_tables)`). `kuna-cli/tests/loop_switch_cli.rs` pins both
 forms.
 
+(kuna) What counts as more is the number of different targets: a first table read by the
+value behind the index has a row for each of its 256 values and names two. A late model
+without a guard adds nothing to a table that had one, as the check may have been found
+superfluous (`x * x & 7` is never above 6) and the rows behind it are still not the
+table's. `kuna-cli/tests/restarted_table_cli.rs` pins both.
+
+(kuna) Where no late model labels the rows, because the cases of a loop go straight back
+to the jump or an unrolled loop has no single check, the jump's address can still depend
+on one variable through additions, extensions and the one load
+(`decompiler/crates/kuna-decomp/src/p2_lift/kuna_tablerowlabels.rs (label_rows)`). If
+exactly one run of consecutive values of it gives the settled rows in order, those are the
+labels, and the switch is on that variable instead of `dat_402830[v1] + 0x402830`.
+`kuna-cli/tests/table_row_labels_cli.rs` pins it.
+
 ### The late check: labels, normalization folding, guard folding
 
 A table recovered mid-simplification may disagree with fully-simplified

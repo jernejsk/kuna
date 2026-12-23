@@ -1200,3 +1200,6 @@ mod varhomes_cli;
 
 #[path = "loop_switch_cli.rs"]
 mod loop_switch_cli;
+
+#[path = "table_row_labels_cli.rs"]
+mod table_row_labels_cli;

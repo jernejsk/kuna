@@ -7015,6 +7015,9 @@ impl JumpTable {
             .and_then(|m| LabelRows::new(m, &self.addresstable, self.row_loads.as_ref()))
             .map(|rows| Rc::new(rows.with_default(self.default_addresses())));
         self.recover_model(fd, rows.clone())?; // Create a current instance of the model
+        if self.jmodel.is_none() {
+            self.label_by_selector(fd);
+        }
         // (kuna) Unlike upstream, keep labelling this pass: when the drive's
         // restart budget is spent, this pass is the one printed, under its own
         // restart warning rather than the model-drop one.
@@ -7126,11 +7129,26 @@ impl JumpTable {
             .collect()
     }
 
+    /// (kuna) Take the labels from the variable the jump still reads the table with
+    /// ([`crate::p2_lift::kuna_tablerowlabels`]).
+    fn label_by_selector(&mut self, fd: &Funcdata) -> bool {
+        let rows = self.indirect.and_then(|op| crate::p2_lift::kuna_tablerowlabels::label_rows(fd, op, &self.addresstable));
+        let found = rows.is_some();
+        if let Some(rows) = rows {
+            self.origmodel = None;
+            self.jmodel = Some(Box::new(rows));
+        }
+        found
+    }
+
     /// Drop the model of a table whose flow-time rows no recovered model can
     /// label, so the trivial model labels each case by address: by the
     /// flow-time table values that reach it. `warn` adds the header warning; a
     /// pass that has requested a multistage restart is not the final one.
     fn drop_model_for_rows(&mut self, fd: &mut Funcdata, warn: bool) {
+        if self.label_by_selector(fd) {
+            return;
+        }
         self.case_values = self
             .block2addr
             .iter()
