@@ -3098,6 +3098,8 @@ classified:
   trial for it, and an argument that the caller wrote and the callee's body reads by the
   strict test of `calleereadarg` counts whatever else uses its value.
   `kuna-cli/tests/unmentioned_register_cli.rs` pins the first.
+  A call's result counts as written once it moved to another register, `bl f; mov r1,r0`:
+  `kuna-cli/tests/moved_result_cli.rs`.
 
 - **Callee-body evidence** (kuna, `decompiler/crates/kuna-decomp/src/p4_calls/kuna_calleedeadarg.rs`):
   every test above reasons on the *caller's* side of the call, and on that side

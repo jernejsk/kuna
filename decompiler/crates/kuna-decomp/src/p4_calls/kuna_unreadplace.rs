@@ -47,7 +47,7 @@ pub fn hold(fc: &mut FuncCallSpecs, data: &mut Funcdata) {
         // reason against the argument.
         let written = found.map(|i| fc.active_input().get_trial(i)).filter(|trial| !trial.is_unref() && trial.get_slot() > 0).is_some_and(|trial| {
             data.obank().get(fc.get_op()).and_then(|call| call.get_in(trial.get_slot())).and_then(|vn| data.vbank().get(vn)).is_some_and(|vn| {
-                !vn.is_constant() && if vn.is_input() { vn.get_addr() != at } else { computed(data, vn) }
+                !vn.is_constant() && if vn.is_input() { vn.get_addr() != at } else { computed(data, vn) || moved_result(data, vn, at) }
             })
         });
         if !written || !crate::p4_calls::kuna_entryreads::callee_takes(data, &entry, at, *size, true) {
@@ -91,6 +91,13 @@ pub fn hold(fc: &mut FuncCallSpecs, data: &mut Funcdata) {
         }
         trial.mark_active();
     }
+}
+
+/// Is `vn` the result of a call that the function moved to `at`: `bl f; mov r1,r0`?
+fn moved_result(data: &Funcdata, vn: &crate::varnode::Varnode, at: &Address) -> bool {
+    vn.get_def().and_then(|def| data.obank().get(def)).is_some_and(|def| {
+        (def.is_call() || def.is_indirect_creation()) && vn.get_addr() != at
+    })
 }
 
 /// Is `vn` the result of an instruction, and not of a call or of paths that join?

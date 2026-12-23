@@ -1214,3 +1214,6 @@ mod kept_registers_cli;
 
 #[path = "unread_past_a_pad_cli.rs"]
 mod unread_past_a_pad_cli;
+
+#[path = "moved_result_cli.rs"]
+mod moved_result_cli;
