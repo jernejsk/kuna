@@ -1238,3 +1238,6 @@ mod thumb_named_facts_cli;
 
 #[path = "arm_long_division_cli.rs"]
 mod arm_long_division_cli;
+
+#[path = "asm_debug_info_cli.rs"]
+mod asm_debug_info_cli;
