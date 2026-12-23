@@ -3958,9 +3958,11 @@ macro zext_rh(reg)
 	reg[16,48] = 0;
 }
 
+# One write of all of the register, as the integer instructions do: with the upper half
+# written apart, a pointer that a function passes on in x0 was cut to 32 bits.
 macro zext_rs(reg)
 {
-	reg[32,32] = 0;
+	reg = zext(reg:4);
 }
 
 # SECTION instructions

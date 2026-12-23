@@ -1332,3 +1332,5 @@ mod written_for_a_call_cli;
 
 #[path = "stack_store_halves_cli.rs"]
 mod stack_store_halves_cli;
+#[path = "aarch64_word_writes_cli.rs"]
+mod aarch64_word_writes_cli;

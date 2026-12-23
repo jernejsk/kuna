@@ -261,6 +261,12 @@ AArch64 `addv` into a byte register clears bytes 1 to 31 of the vector register.
 vendored spec cleared only the bytes above 16, so a population count (`cnt`; `addv`;
 `fmov w0,s0`) kept the per-byte counts above its low byte.
 
+A SIMD or FP instruction with a W-register result (`fmov`, `umov`, `fcvtzs`) wrote the two
+halves of the X register apart (macro `zext_rs`), so heritage split `x0` in every function
+that has one, and a pointer passed on in `x0` was cut to 32 bits. It is one write of the
+zero-extended result now, as in the integer instructions.
+`kuna-cli/tests/aarch64_word_writes_cli.rs` pins it.
+
 The AArch64 X-register forms of `CASP`, `CASPA`, `CASPL` and `CASPAL`
 compare the first register against the doubleword at the base address and
 the second against the doubleword at base plus eight, in both byte orders.
