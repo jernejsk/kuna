@@ -3616,6 +3616,13 @@ and edits of opcodes that can carry such a path invalidate it. Temporary
 trace marks and comparison flips leave the path intact. Failed searches,
 cycles and constants never establish a proof.
 
+(kuna) A truncation to the logical size stands for itself in the web, and the walk may
+meet its output, as the input of a sign extension, before it meets the wide variable it
+truncates. Upstream then passes over it as visited, and it keeps reading the wide
+variable; where that is an input, `replaceInput` has moved it to a location no caller
+sets. `patch_seen_piece` makes such a truncation read the narrow value like any other.
+`kuna-cli/tests/seen_truncation_cli.rs` pins it.
+
 **When it refuses** (`subflow.rs (SubvariableFlow::set_replacement)`), roughly
 in decision order (the constant-sext check actually sits in the constant arm
 first; the sext size-mismatched-input refusal is bypassed in aggressive mode;
@@ -4561,6 +4568,29 @@ shifted into the high half is followed through its 4-byte register as well, so
 the first step keeps that form when its dividend is a constant.
 `tests/stages/kuna-divnarrow.xml` pins each shape.
 
+(kuna) **Two steps of the division rules that changed the value.** `sub(sext(V),c)` is
+the sign of `V`, a shift at the width of `V` (`RuleSignForm`); upstream kept the width of
+the SUBPIECE, and `RuleDoubleArithShift` then read the amount against that, so one byte of
+the sign of a `short` became `V s>> 7`. And `V + (V * m >> 32)`, the 33-bit reciprocal
+`RuleDivTermAdd` and `RuleDivTermAdd2` form, needs one bit more than the 64-bit product
+has. It is right as a step to the division `RuleDivOpt` makes of it, so it is formed only
+where that rule can match every reader, or where no value of `V` reaches the carry
+(`loses_carry`). `kuna-cli/tests/reciprocal_carry_cli.rs` pins an ARM division whose last
+shift is predicated.
+
+(kuna) **A loop that walks one array and indexes another** (`option loopindex`, default
+on; `decompiler/crates/kuna-decomp/src/p3_dataflow/kuna_loopindex.rs`). For
+`REG[i] = table[i]` with `REG` at a constant address a compiler keeps the pointer into
+`REG` and reads the table at `table - REG + p`, which printed as
+`*(int *)((int)table + (int)&p[-0x10008030])`. `RuleLoopIndex` replaces a phi that
+starts at a constant address and advances by a constant with `start + i * step`, `i`
+counting from zero, where a reader adds a constant that takes the start away again. The
+start then cancels, and a comparison of the pointer with a constant becomes one of the
+count: the pointer passes every value from its start in steps, so the first turn that
+decides differently is the same. The count is advanced as late in the turn as its
+readers let it, so the loop prints as a `for`. `kuna-cli/tests/loop_index_cli.rs` pins
+both spellings.
+
 (kuna) **More reciprocals, and bits tested in place** (always on;
 `decompiler/crates/kuna-decomp/src/p3_dataflow/kuna_arithidiom.rs`). `RuleArithIdiom`
 runs beside `divopt` and `modopt` in the repeated analysis pool and reads the shapes
@@ -4571,6 +4601,10 @@ quotient (`x / 60 - (x / 3600) * 60` is `(x / 60) % 60`), and a sum of two multi
 of one value under a constant factor. The constants decide each rewrite: a factor is
 accepted when its excess over `2^n / d` times the largest dividend stays below `2^n`,
 which is exact for every value the dividend can take.
+
+`RuleArithIdiom` also writes an arithmetic shift by the width of the value or more, the
+ARM `asr #32`, as the shift by the width less one: both are the sign, and C leaves the
+first undefined.
 
 `RuleTestIdiom` runs in the cleanup pool. `x * inv <= k` is `x % d == 0` when `inv` is
 the inverse of `d` modulo the word and `k` the largest quotient, also rotated for an
@@ -5462,6 +5496,13 @@ LOAD, so it also removes the re-reads the eventual-constant hold kept for
 shallow addresses. It does not reach an operand whose address is a constant at
 lift time: those reads are memory varnodes from the start, not LOADs, and each
 becomes its own `read_volatile`.
+
+(kuna) A device is also read through a pointer that walks its registers. A LOAD whose
+pointer is a constant base in volatile storage plus an index, or a phi whose every start
+is such a base (`kuna_volatileload.rs (walks)`), is kept like one with a constant
+address, so the discarded first read of `for (; p != end; p++) { *p; sum += *p; }`
+prints. A constant below 64 KiB, or that close below the end of the space, is an offset
+and no base.
 
 The evaluation respects operation widths, never reads memory, and declines phi
 nodes, unknown inputs and cycles; constant leaves are free, and one proof may

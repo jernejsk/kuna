@@ -1266,3 +1266,6 @@ mod register_pieces_cli;
 
 #[path = "sized_prologue_cli.rs"]
 mod sized_prologue_cli;
+
+#[path = "reciprocal_carry_cli.rs"]
+mod reciprocal_carry_cli;
