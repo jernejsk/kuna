@@ -2658,6 +2658,15 @@ addition, whose output then has another value under the known zero bits of the o
 computed again (`ruleaction_1.rs (refresh_partial_sums)`).
 `kuna-cli/tests/collected_terms_cli.rs` pins it.
 
+(kuna) **Two shifts that extend a sign.** `(b << k) s>> k` is `-b` only for a field of one
+bit, `width - k == 1`. A wider field whose top bit is known clear is `b` itself, and any
+other stays (`kuna_booleanmask.rs (RuleBoolSignShift)`). A count of at most 2 in a
+seven-bit field was negated. `kuna-cli/tests/sign_field_cli.rs` pins it.
+
+(kuna) **A division that its reader cut.** `RuleDivNarrow` also takes a 16-byte division
+of which fewer bytes are left, 12 say, and divides at 8.
+`kuna-cli/tests/cut_division_cli.rs` pins it.
+
 `RuleMultiCollapse` keeps its operand traversal, marked-output list and
 temporary rewrite operands in local inline scratch. Wide or deeply nested
 phis can spill to owned buffers without changing visit order. Both success and
@@ -4609,9 +4618,12 @@ ones. Where only an upper part is read and the joined value is not returned as i
 reads as zero (`kuna_entrygarbage.rs (RuleEntryGarbage)`).
 `kuna-cli/tests/entry_garbage_cli.rs` pins it.
 On either x86 the upper part of a register that on some path still holds the address a
-switch jumped to reads as zero too (`is_jump_target`): `jmp *%rax; ..; mov al,2; ret`
+switch jumped to reads as zero too (`is_leftover`): `jmp *%rax; ..; mov al,2; ret`
 returned the table's address with a 2 in its low byte.
 `kuna-cli/tests/jump_target_garbage_cli.rs` pins it.
+The same goes on i386 for what the caller left in `eax`, `ecx` or `edx` where nothing
+else reads it than the join of the paths.
+`kuna-cli/tests/leftovers_on_a_path_cli.rs` pins it.
 
 (kuna) **A loop that walks one array and indexes another** (`option loopindex`, default
 on; `decompiler/crates/kuna-decomp/src/p3_dataflow/kuna_loopindex.rs`). For

@@ -1391,3 +1391,5 @@ mod table_row_labels_cli;
 mod restarted_table_cli;
 #[path = "settled_table_cli.rs"]
 mod settled_table_cli;
+#[path = "leftovers_on_a_path_cli.rs"]
+mod leftovers_on_a_path_cli;
