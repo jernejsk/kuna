@@ -1198,3 +1198,6 @@ mod deadtail_round_trip;
 mod memstated_round_trip;
 #[path = "guardwin_round_trip.rs"]
 mod guardwin_round_trip;
+
+#[path = "raw_arm_starts_cli.rs"]
+mod raw_arm_starts_cli;

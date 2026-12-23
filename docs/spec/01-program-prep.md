@@ -10627,7 +10627,12 @@ one executable region with its data in it, so a 64-bit one based at 0x10000 or
 above is read whole (`engine.rs (raw_words_name_code)`): an aligned 64-bit word
 that holds one of its addresses is a pointer, where a 32-bit word or a smaller
 address may be two fields or a size. There a target that itself holds such a word
-is data, a table one entry of which points at another. In a raw image or a memory
+is data, a table one entry of which points at another. The 32-bit words of a raw
+ARM32 image are read under the same base, and taken only where the target pushes
+`lr` (`kuna_ptrentry.rs (pushes_lr)`). There such a frame right behind a return
+is a start without any word naming it (`starts_after_returns`, under
+`funcstart_patterns`): both are full encodings, so data does not hold the pair by
+chance. In a raw image or a memory
 map the target of a 64-bit word at 0x10000 or above may leave its gap as one a
 relocation names may: `mov w3, #1; b do_ls`, where nothing else reaches `do_ls`,
 is a stub and not a misread word. Every target

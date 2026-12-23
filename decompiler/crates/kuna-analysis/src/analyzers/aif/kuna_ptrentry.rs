@@ -788,6 +788,52 @@ pub fn region_pointer_sites(
     sites
 }
 
+/// Whether the instruction in the first bytes of `code` pushes `lr`: A32
+/// `stmdb sp!,{..,lr}` or `str lr,[sp,#-n]!`, Thumb `push {..,lr}` in either size.
+pub fn pushes_lr(code: &[u8], thumb: bool, big_endian: bool) -> bool {
+    let half = |at: usize| {
+        let bytes: Option<[u8; 2]> = code.get(at..at + 2).and_then(|b| b.try_into().ok());
+        bytes.map_or(0, |b| u32::from(if big_endian { u16::from_be_bytes(b) } else { u16::from_le_bytes(b) }))
+    };
+    let (first, second) = (half(0), half(2));
+    if thumb {
+        return first & 0xff00 == 0xb500 || first == 0xe92d && second & 0x4000 != 0;
+    }
+    let word = if big_endian { first << 16 | second } else { second << 16 | first };
+    word & 0xffff_4000 == 0xe92d_4000 || word & 0xffff_ff00 == 0xe52d_e000
+}
+
+/// The addresses in ARM32 `code`, which starts at `base`, where an instruction
+/// that pushes `lr` directly follows a return, each with its mode (`TMode`). Both
+/// halves of the pattern are full encodings, so data does not hold it by chance.
+pub fn starts_after_returns(base: u64, code: &[u8], big_endian: bool) -> Vec<(u64, u32)> {
+    let half = |at: usize| {
+        let bytes: [u8; 2] = code[at..at + 2].try_into().unwrap_or_default();
+        if big_endian { u16::from_be_bytes(bytes) } else { u16::from_le_bytes(bytes) }
+    };
+    let word = |at: usize| {
+        let bytes: [u8; 4] = code[at..at + 4].try_into().unwrap_or_default();
+        if big_endian { u32::from_be_bytes(bytes) } else { u32::from_le_bytes(bytes) }
+    };
+    let mut starts = Vec::new();
+    for at in (4..code.len().saturating_sub(3)).step_by(2) {
+        let vma = base + at as u64;
+        let a32_return = || matches!(word(at - 4), 0xe12f_ff1e) || word(at - 4) & 0xffff_8000 == 0xe8bd_8000;
+        if vma.is_multiple_of(4) && pushes_lr(&code[at..], false, big_endian) && a32_return() {
+            starts.push((vma, 0));
+        }
+        // `bx lr`, `pop {..,pc}` in either size, and a `nop` that aligns.
+        let end = if half(at - 2) == 0xbf00 { at - 2 } else { at };
+        let thumb_return = half(end - 2) == 0x4770
+            || half(end - 2) & 0xff00 == 0xbd00
+            || end >= 4 && half(end - 4) == 0xe8bd && half(end - 2) & 0x8000 != 0;
+        if thumb_return && pushes_lr(&code[at..], true, big_endian) {
+            starts.push((vma, 1));
+        }
+    }
+    starts
+}
+
 /// (kuna `ptrentry`) The function entries only a word in a data region of a
 /// raw image or memory map reaches ([`region_pointer_sites`]), with the mode
 /// each states on ARM32. Each target passes [`probe_target`], decoded in the

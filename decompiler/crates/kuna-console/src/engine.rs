@@ -3410,13 +3410,15 @@ impl ConsoleProgram {
 
     /// (kuna `ptrentry`) Whether the words of a raw image itself are read as
     /// pointers: it is one region that states no permission, so its data lies in
-    /// the code. Only 64-bit words of an image based at 64 KiB or above are strong
-    /// enough for that: a smaller address, or a 32-bit word, is often a count, a
-    /// size or two packed fields.
+    /// the code. Only the words of an image based at 64 KiB or above are strong
+    /// enough for that: a smaller address is often a count or a size. A 32-bit
+    /// word can still be two packed fields, so only ARM32 words are read, and
+    /// only where the target pushes `lr` ([`Self::data_pointer_entries`]).
     fn raw_words_name_code(&self) -> bool {
         self.memory_map.is_none()
             && self.container == ProgramContainer::Raw
-            && self.analysis_code_space.as_ref().is_some_and(|space| space.get_addr_size() == 8)
+            && (is_arm32_language(&self.arch().archid)
+                || self.analysis_code_space.as_ref().is_some_and(|space| space.get_addr_size() == 8))
             && self.sections().iter().all(|&(vma, _, _)| vma >= kuna_analysis::aif::kuna_ptrentry::MIN_WIDE_POINTER)
     }
 
@@ -3454,7 +3456,22 @@ impl ConsoleProgram {
             arm_mode: if arm32 { Some(&mode_at) } else { None },
         };
         let exec = listing.exec_ranges().to_vec();
-        let sites = kuna_analysis::aif::kuna_ptrentry::region_pointer_sites(&words, &exec);
+        let mut sites = kuna_analysis::aif::kuna_ptrentry::region_pointer_sites(&words, &exec);
+        if raw && arm32 {
+            sites.retain(|&vma, (_, mode)| {
+                self.read_bytes(vma, 4).is_some_and(|code| {
+                    kuna_analysis::aif::kuna_ptrentry::pushes_lr(&code, *mode == Some(1), code_space.is_big_endian())
+                })
+            });
+            // Nothing has to name a start for a frame right behind a return.
+            if arch.analysis_funcstart_patterns {
+                for (base, bytes) in &data {
+                    for (vma, mode) in kuna_analysis::aif::kuna_ptrentry::starts_after_returns(*base, bytes, code_space.is_big_endian()) {
+                        sites.entry(vma).or_insert_with(|| (Vec::new(), Some(mode)));
+                    }
+                }
+            }
+        }
         // A Thumb word into A32 input is probed as Thumb; discovery then states
         // it. The probes decode in a scope that drops the paint and the context
         // the decodes commit, or the next round would read them as input.
