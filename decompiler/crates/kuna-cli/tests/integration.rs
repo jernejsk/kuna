@@ -1397,3 +1397,5 @@ mod leftovers_on_a_path_cli;
 mod jumped_with_register_cli;
 #[path = "split_register_argument_cli.rs"]
 mod split_register_argument_cli;
+#[path = "minus_product_cli.rs"]
+mod minus_product_cli;

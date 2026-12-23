@@ -7886,6 +7886,20 @@ impl PrintC {
         true
     }
 
+    /// (kuna `naturalops`) `value`, the constant operand of `op` without its sign, with the
+    /// suffix that widens the other operand where that one's cast is left out.
+    fn push_magnitude(&mut self, fd: &Funcdata, arch: &Architecture, value: uintb, size: int4, op: OpId) {
+        let constant = fd.obank().get(op).and_then(|o| (0..o.num_input()).rev().filter_map(|slot| o.get_in(slot)).find(|&vn| fd.vbank().get(vn).is_some_and(|v| v.is_constant())));
+        let Some((unsigned, vn)) = constant.and_then(|vn| Some((self.widen_suffix(fd, arch, vn, op)?, vn))) else {
+            self.push_constant_ir(value, size, op);
+            return;
+        };
+        let ct = fd.vn_type_read_facing(vn, op);
+        let mut lit = self.integer_literal(fd, arch, vn, &ct);
+        lit.suffix_as_long(arch, unsigned);
+        self.push_constant_ir_fmt_sign_flags(value, size, op, lit.display_fmt, false, lit.force_unsigned, lit.force_sized, lit.size_suffix);
+    }
+
     /// (kuna `naturalops`) `op` as [`crate::kuna_naturalops`] plans it.
     fn op_natural_ir(&mut self, fd: &Funcdata, arch: &Architecture, tok: &'static OpToken, op: OpId) -> bool {
         use crate::kuna_naturalops::Natural;
@@ -7902,7 +7916,7 @@ impl PrintC {
             Natural::MinusConstant { left, value, size } => {
                 self.push_op(&tokens::BINARY_MINUS, Some(op_key(op)));
                 self.push_vn_ir(fd, arch, left, op);
-                self.push_constant_ir(value, size, op);
+                self.push_magnitude(fd, arch, value, size, op);
             }
             Natural::MinusProduct { left, product, factor, value, size } => {
                 if self.narrow_multiply_plan(fd, arch, product).is_some() {
@@ -7912,7 +7926,7 @@ impl PrintC {
                 self.push_vn_ir(fd, arch, left, op);
                 self.push_op(&tokens::MULTIPLY, Some(op_key(product)));
                 self.push_vn_ir(fd, arch, factor, product);
-                self.push_constant_ir(value, size, product);
+                self.push_magnitude(fd, arch, value, size, product);
             }
             Natural::Decimal => {
                 self.push_op(tok, Some(op_key(op)));
