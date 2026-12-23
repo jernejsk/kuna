@@ -1327,3 +1327,5 @@ mod printed_widths_cli;
 mod entry_garbage_cli;
 #[path = "object_constants_cli.rs"]
 mod object_constants_cli;
+#[path = "written_for_a_call_cli.rs"]
+mod written_for_a_call_cli;

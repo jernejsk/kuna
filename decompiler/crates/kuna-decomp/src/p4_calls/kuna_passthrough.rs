@@ -1285,6 +1285,11 @@ fn claim_untouched_registers_mode(data: &mut Funcdata, pass: ClaimPass) {
                 .filter(|&op| stores_first_stack_arg(data, op))
                 .collect();
             data.kuna_set_passthrough_stack_arg_calls(stack);
+            let set = (0..data.num_calls())
+                .map(|i| data.get_call_specs(i).get_op())
+                .map(|op| (op, crate::p4_calls::kuna_setforcall::registers(data, op)))
+                .collect();
+            data.kuna_record_set_for_calls(set);
         }
     }
     let first = first_calls(data);
@@ -2381,14 +2386,14 @@ pub fn capture(fc: &mut FuncCallSpecs, data: &Funcdata) -> Option<PendingPassThr
 }
 
 /// The stated width of the parameter at `[addr, addr+size)` when the callee's body never
-/// reads it and the caller computed `vn` there.
+/// reads it and `vn` is a value the caller computed there or was itself called with.
 fn unread_width(data: &Funcdata, fc: &FuncCallSpecs, vn: VarnodeId, addr: &Address, size: int4) -> Option<int4> {
     let entry = fc.get_entry_address();
     let stated = data.kuna_protoorder_types(entry).filter(|stated| stated.arity_sound)?;
     let callee = data.kuna_callee_entry_dead(entry).filter(|callee| callee.is_complete())?;
     let computed = data.vbank().get(vn)?.get_def().and_then(|def| data.obank().get(def)).is_some_and(|def| {
         !matches!(def.code(), OpCode::CPUI_INDIRECT | OpCode::CPUI_MULTIEQUAL | OpCode::CPUI_CALL | OpCode::CPUI_CALLIND)
-    });
+    }) || carries_own_value(data, fc.get_op(), vn, addr, size);
     let (_, width, _) = stated.inputs.iter().find(|(a, _, _)| a == addr)?;
     let unread = computed && *width == size && general_purpose(fc.proto(), addr, size) && callee.never_takes(addr, size);
     unread.then_some(size)

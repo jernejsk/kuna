@@ -1517,6 +1517,7 @@ impl Action for ActionActiveParam {
                 // At a tail call such a register still holds the caller's own argument.
                 let tail = crate::p4_calls::kuna_callkeep::is_tail_call(data, &fc);
                 fc.get_active_input().set_stack_arg_gap(!tail);
+                crate::p4_calls::kuna_setforcall::activate(data, &mut fc);
                 let (stored, takes, untaken) = crate::p4_calls::kuna_passthrough::forwarded_evidence(data, &fc);
                 let sure = crate::p4_calls::kuna_surearg::sure_registers(data, &fc);
                 let stored = stored || !sure.is_empty() && crate::p4_calls::kuna_surearg::stores_stack_argument(data, &fc);
