@@ -44,6 +44,7 @@ mod kuna_crtcdecl;
 mod kuna_crtsigs;
 pub mod kuna_libgcc;
 mod kuna_libcnames;
+mod kuna_aeabisigs;
 pub mod kuna_libcsigs;
 pub mod kuna_libctypes;
 pub mod kuna_win32sigs;
@@ -73,6 +74,8 @@ enum Ty {
     Long,
     /// Signed DI-mode integer (exactly eight bytes in the compiler runtime ABI).
     Int64,
+    /// Unsigned DI-mode integer (eight bytes).
+    UInt64,
     /// `char *`.
     CharPtr,
     /// `char **`.
@@ -247,6 +250,7 @@ fn build_ty(
         Ty::Size => types.get_base(ptr, type_metatype::TYPE_UINT),
         Ty::Long => types.get_base(ptr, type_metatype::TYPE_INT),
         Ty::Int64 => types.get_base(8, type_metatype::TYPE_INT),
+        Ty::UInt64 => types.get_base(8, type_metatype::TYPE_UINT),
         Ty::CharPtr => {
             let c = types.get_type_char(types.get_size_of_char())?;
             types.get_type_pointer(ptr, c, word_size)
@@ -725,6 +729,10 @@ impl AnalysisPass for LibProtoPass {
         let (_addr_size, word_size) = ctx.arch.data_org();
         seed_named_prototypes(&mut out, &present, LIBC, types, word_size, L);
         seed_resolved_prototypes(&mut out, &imports, LIBC, types, word_size, L);
+        if crate::loadimage_object::is_arm32_language(&ctx.arch.archid) {
+            seed_named_prototypes(&mut out, &present, kuna_aeabisigs::AEABI, types, word_size, L);
+            seed_resolved_prototypes(&mut out, &imports, kuna_aeabisigs::AEABI, types, word_size, L);
+        }
         out.c_runtime_imports = crate::loader::pe_iat::c_runtime_import_names(ctx.bytes);
         kuna_crtcdecl::bind(ctx, &imports, &mut out);
         out.c_runtime_imports.extend(

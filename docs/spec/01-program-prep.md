@@ -3881,7 +3881,10 @@ moves.
   constants — this typing, plus the read-only markup, is what turns `puts(0x400915)`
   into `puts("Username: ")`. LOSS: the built-in table is not a header archive, so
   it covers only the names it lists; every other libc callee leaves its caller's
-  argument an inferred integer. The table also lists the C++ allocation
+  argument an inferred integer. On ARM32 the integer and memory helpers of the
+  run-time ABI are listed too (`protos/kuna_aeabisigs.rs`): the ABI fixes them, and
+  without `udiv` every `a % b` is an `__aeabi_uidivmod(a,b)` whose remainder comes
+  back in `r1`, the high word of the 8-byte result it is declared with. The table also lists the C++ allocation
   operators by their Itanium names (`_Znwm`, `_Znam`, `_ZdlPv`, `_ZdlPvm`,
   `_ZdaPv`, their `nothrow_t` and `align_val_t` forms, and the `j` and `y`
   spellings where `size_t` is `unsigned int` or MinGW-w64's `unsigned long
