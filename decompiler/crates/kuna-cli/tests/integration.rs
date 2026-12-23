@@ -1208,3 +1208,11 @@ mod printed_widths_cli;
 
 #[path = "returned_width_cli.rs"]
 mod returned_width_cli;
+#[path = "arm_aeabi_cli.rs"]
+mod arm_aeabi_cli;
+
+#[path = "thumb_named_facts_cli.rs"]
+mod thumb_named_facts_cli;
+
+#[path = "arm_long_division_cli.rs"]
+mod arm_long_division_cli;
