@@ -1619,6 +1619,10 @@ reaches the printer.
   Counts of the intrinsic therefore go *down* with the option on, never up:
   whole-binary, `tar` -O2 4 -> 1, `ls` -O2 1 -> 0, `du` -O0 1 -> 0, `grep` -O2
   0 -> 0; over the 100 functions the option changes at all, 7 -> 0.
+* **A callee's `bool` is no evidence about a number.** A byte that is passed for a `bool`
+  parameter and that the function also computes with, or works out by arithmetic, stays an
+  `unsigned char` (`kuna_boolbyte.rs (number_not_bool)`): a caller would pass `x != 0`.
+  `kuna-cli/tests/number_not_bool_cli.rs` pins it.
 * **Where a byte lands in the speculative merge moves**, because §6 merges by
   type: a `bool` and a `char` in one storage stop being merge candidates and two
   `bool`s start. So a function can gain or lose a declaration, and an expression

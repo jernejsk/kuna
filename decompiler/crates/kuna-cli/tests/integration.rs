@@ -1446,3 +1446,6 @@ mod unread_past_a_pad_cli;
 
 #[path = "wider_use_cli.rs"]
 mod wider_use_cli;
+
+#[path = "number_not_bool_cli.rs"]
+mod number_not_bool_cli;

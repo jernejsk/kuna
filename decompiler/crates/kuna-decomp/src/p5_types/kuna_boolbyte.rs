@@ -152,6 +152,80 @@ pub fn truth_value_type(
     Some(cand)
 }
 
+/// `voted`, or an unsigned byte when `voted` is the `bool` of a parameter `vn` is passed to
+/// and the function also computes with `vn`: `t(x); return x % 4;` takes no truth value,
+/// and a caller would pass `x != 0`.
+pub fn number_not_bool(data: &Funcdata, vn: VarnodeId, voted: Rc<Datatype>) -> Rc<Datatype> {
+    let byte = voted.get_metatype() == type_metatype::TYPE_BOOL
+        && data.vbank().get(vn).is_some_and(|v| !v.is_type_lock() && v.get_size() == 1)
+        && if data.vbank().get(vn).is_some_and(|v| v.is_input()) { computed_with(data, vn) } else { worked_out(data, vn) };
+    if !byte {
+        return voted;
+    }
+    data.get_arch().types().and_then(|types| types.get_base(1, type_metatype::TYPE_UINT).ok()).unwrap_or(voted)
+}
+
+/// Is `vn` on some path the result of arithmetic, which can be more than 1?
+fn worked_out(data: &Funcdata, vn: VarnodeId) -> bool {
+    let (mut seen, mut at) = (vec![vn], 0);
+    while at < seen.len() && at < 32 {
+        let value = data.vbank().get(seen[at]);
+        at += 1;
+        let Some(value) = value.filter(|value| value.get_nz_mask() > 1) else { continue };
+        let Some(op) = value.get_def().and_then(|def| data.obank().get(def)) else { continue };
+        match op.code() {
+            OpCode::CPUI_COPY | OpCode::CPUI_MULTIEQUAL | OpCode::CPUI_CAST => {
+                for from in (0..op.num_input()).filter_map(|slot| op.get_in(slot)) {
+                    if !seen.contains(&from) {
+                        seen.push(from);
+                    }
+                }
+            }
+            OpCode::CPUI_SUBPIECE => seen.extend(op.get_in(0)),
+            OpCode::CPUI_INT_ADD | OpCode::CPUI_INT_SUB | OpCode::CPUI_INT_MULT | OpCode::CPUI_INT_2COMP | OpCode::CPUI_INT_NEGATE
+            | OpCode::CPUI_INT_LEFT | OpCode::CPUI_INT_RIGHT | OpCode::CPUI_INT_SRIGHT | OpCode::CPUI_INT_DIV | OpCode::CPUI_INT_SDIV
+            | OpCode::CPUI_INT_REM | OpCode::CPUI_INT_SREM => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Does an operation read more of `start`, or of a copy, than whether it is zero?
+fn computed_with(data: &Funcdata, start: VarnodeId) -> bool {
+    let mut seen: Vec<VarnodeId> = vec![start];
+    let mut at = 0;
+    while at < seen.len() && at < 64 {
+        let vn = seen[at];
+        at += 1;
+        let Some(value) = data.vbank().get(vn) else { continue };
+        for reader in value.descend_iter().filter_map(|id| data.obank().get(id)).filter(|op| !op.is_dead()) {
+            let constant = (0..reader.num_input()).filter_map(|slot| reader.get_in(slot)).filter_map(|other| data.vbank().get(other)).find(|other| other.is_constant()).map(|other| other.get_offset());
+            match reader.code() {
+                OpCode::CPUI_COPY | OpCode::CPUI_INT_ZEXT | OpCode::CPUI_MULTIEQUAL => {
+                    if let Some(out) = reader.get_out().filter(|out| !seen.contains(out)) {
+                        seen.push(out);
+                    }
+                }
+                OpCode::CPUI_INT_AND | OpCode::CPUI_INT_EQUAL | OpCode::CPUI_INT_NOTEQUAL => {
+                    if constant.is_some_and(|value| value > 1) {
+                        return true;
+                    }
+                }
+                OpCode::CPUI_INT_SEXT | OpCode::CPUI_INT_DIV | OpCode::CPUI_INT_SDIV | OpCode::CPUI_INT_REM | OpCode::CPUI_INT_SREM
+                | OpCode::CPUI_INT_RIGHT | OpCode::CPUI_INT_SRIGHT | OpCode::CPUI_INT_NEGATE => return true,
+                OpCode::CPUI_INT_LESS | OpCode::CPUI_INT_LESSEQUAL | OpCode::CPUI_INT_SLESS | OpCode::CPUI_INT_SLESSEQUAL => {
+                    if constant.is_some_and(|value| value > 1) {
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
 /// Whether the candidate `cand` is more specific than the current vote `cur`,
 /// the same fold `getLocalType` applies to every other candidate.
 pub fn folds_over(cand: &Rc<Datatype>, cur: &Rc<Datatype>) -> bool {

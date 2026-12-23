@@ -624,7 +624,7 @@ fn build_localtypes(data: &mut Funcdata, order: &[VarnodeId]) {
         let ct = if data.get_arch().bool_byte && vn_size == 1 && !from_seed {
             match crate::kuna_boolbyte::truth_value_type(data, vn, &ct) {
                 Some(cand) => cand,
-                None => ct,
+                None => crate::kuna_boolbyte::number_not_bool(data, vn, ct),
             }
         } else {
             ct
