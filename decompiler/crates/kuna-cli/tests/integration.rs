@@ -1200,3 +1200,6 @@ mod varhomes_cli;
 
 #[path = "arm_aeabi_cli.rs"]
 mod arm_aeabi_cli;
+
+#[path = "thumb_named_facts_cli.rs"]
+mod thumb_named_facts_cli;
