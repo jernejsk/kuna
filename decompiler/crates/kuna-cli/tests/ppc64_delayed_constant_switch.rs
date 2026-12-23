@@ -105,7 +105,7 @@ fn decompile_both(name: &str, words: &[u32]) -> Vec<(Endianness, String, String)
     for endian in [Endianness::Big, Endianness::Little] {
         std::fs::write(&path, image(endian, words)).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_kuna"))
-            .args(["decompile", path.to_str().unwrap(), "select"])
+            .args(["decompile", "--option", "naturalops", "off", path.to_str().unwrap(), "select"])
             .output()
             .unwrap();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));

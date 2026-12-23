@@ -78,6 +78,8 @@ pub(crate) mod kuna_smodpow2;
 pub mod kuna_opaquepredicate;
 pub mod kuna_cancelbytearithmetic;
 pub mod kuna_wideslice;
+pub(crate) mod kuna_naturalbits;
+pub(crate) mod kuna_splitaccess;
 pub(crate) mod kuna_arithidiom;
 pub(crate) mod kuna_divnarrow;
 pub mod kuna_devectorize;

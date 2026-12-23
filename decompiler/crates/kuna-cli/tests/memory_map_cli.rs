@@ -62,7 +62,12 @@ fn a_map_of_the_sections_matches_the_linked_image() {
     let raw = ["--raw-image", "--target", "ARM:LE:32:v7:default", "--base", "0x10000", "--isa", "arm", "--entry", "0x10000"];
     for command in ["functions", "decompile-all"] {
         let from_map = json(&[command, &map, "--memory-map", "--json"]);
-        let from_elf = json(&[command, &elf, "--isa", "arm", "--json"]);
+        let from_elf = if command == "functions" {
+            json(&[command, &elf, "--isa", "arm", "--json"])
+        } else {
+            // A map states its volatile regions, so the image is read without the assumption.
+            json(&[command, &elf, "--isa", "arm", "--json", "--option", "unmappedvolatile", "off"])
+        };
         assert_eq!(without_sizes(from_map.clone()), without_sizes(from_elf), "{command}");
         assert_eq!(from_map["count"], 5, "{from_map}");
         // Extents follow the headerless rule, as for the same code as a raw image.

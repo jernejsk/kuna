@@ -27,7 +27,7 @@ const PANIC: &str = "10402de9000000eb1080bde810402de9000050e30200001a00009fe5020
 #[test]
 fn a_call_to_an_endless_loop_does_not_run_into_the_pool_behind_it() {
     let all = decompile_all(PANIC, "arm");
-    assert!(all.contains("sub_1002c(dat_10020); // no-return") && !all.contains("halt_"), "{all}");
+    assert!(all.contains("sub_1002c((void *)0x4863bfec); // no-return") && !all.contains("halt_"), "{all}");
     // The logger returns, and so does the caller's other path.
     assert!(!all.contains("sub_1003c(a0); // no-return") && all.contains("return a0 + 1;"), "{all}");
 }

@@ -1258,6 +1258,11 @@ impl Funcdata {
     /// Buffer an analysis warning comment for the function header (C++
     /// `Funcdata::warningHeader`, `funcdata.cc:135`): emitted in the block comment
     /// printed right before the prototype, indexed at the function entry address.
+    /// Is a buffered comment that ends in `txt` waiting to be published?
+    pub fn has_pending_comment(&self, txt: &str) -> bool {
+        self.pending_comments.iter().any(|(_, _, msg)| msg.ends_with(txt))
+    }
+
     pub fn warning_header(&mut self, txt: &str) {
         let msg = self.warning_prefix() + txt;
         let entry = self.baseaddr.clone();

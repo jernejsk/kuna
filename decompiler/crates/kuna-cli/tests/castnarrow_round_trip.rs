@@ -166,7 +166,7 @@ fn a_narrowing_into_a_destination_of_its_type_round_trips_through_the_printed_c(
     for &(image, lines) in IMAGES {
         let path = common::fixture(image);
         for opt in ["off", "on"] {
-            let mut args = vec!["decompile-all", path.as_str(), "--functions", funcs.as_str()];
+            let mut args = vec!["decompile-all", "--option", "naturalops", "off", path.as_str(), "--functions", funcs.as_str()];
             for p in PROTOTYPES {
                 args.extend_from_slice(&["--assert", p]);
             }

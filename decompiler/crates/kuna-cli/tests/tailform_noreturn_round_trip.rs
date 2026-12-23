@@ -111,7 +111,7 @@ fn a_no_return_tail_round_trips_through_the_printed_c() {
         let path = common::fixture(image);
         for opt in ["off", "on"] {
             let args = [
-                "decompile-all", path.as_str(), "--functions", funcs.as_str(), "--option", "tailform", opt, "--option",
+                "decompile-all", "--option", "naturalops", "off", path.as_str(), "--functions", funcs.as_str(), "--option", "tailform", opt, "--option",
                 "guardarm", "off", "--option", "loopcondhoist", "off",
             ];
             let (text, err, rc) = common::run_kuna(&args);

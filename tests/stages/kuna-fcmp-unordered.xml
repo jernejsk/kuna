@@ -124,7 +124,7 @@ c3
 <stringmatch name="FCMPUN #12: ARM bgt is false for a NaN" min="1" max="1">if \(!\(a1 &lt; a0\)\)</stringmatch>
 <stringmatch name="FCMPUN #13: ARM bge is false for a NaN" min="1" max="1">if \(!\(a1 &lt;= a0\)\)</stringmatch>
 <stringmatch name="FCMPUN #14: ARM blt is true for a NaN" min="1" max="1">if \(a1 &lt;= a0\)</stringmatch>
-<stringmatch name="FCMPUN #15: ARM ble after vcmp against 88.0f is false for a NaN" min="1" max="1">if \(88\.0f &lt; a0\)</stringmatch>
+<stringmatch name="FCMPUN #15: ARM ble after vcmp against 88.0f is false for a NaN" min="1" max="1">if \(a0 &gt; 88\.0f\)</stringmatch>
 <stringmatch name="FCMPUN #16: Thumb compare with 0.0f is false for a NaN" min="1" max="1">if \(0\.0f &lt; a0\) \{</stringmatch>
 <stringmatch name="FCMPUN #17: AArch64 cset gt on a loaded double is false for a NaN" min="1" max="1">\(uint2\)\(0\.0 &lt; a0-&gt;field_0x0\)</stringmatch>
 <stringmatch name="FCMPUN #18: no ordered-and-unequal spelling true for a NaN" min="0" max="0">!= [a-z0-9.f]+ &amp;&amp; !\(</stringmatch>

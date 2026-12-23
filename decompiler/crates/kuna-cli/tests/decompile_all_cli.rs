@@ -67,7 +67,7 @@ fn explicit_isa_does_not_pin_uniform_recovery_spans() {
     let bin = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures/arm_interwork_stubs_o0_le32");
     let code = |isa: &str, addresses: &[u64]| -> Vec<String> {
         let (stdout, stderr, ok) = run_kuna(&[
-            "decompile-all", bin.to_str().unwrap(), "--json", "--isa", isa,
+            "decompile-all", "--option", "naturalops", "off", bin.to_str().unwrap(), "--json", "--isa", isa,
             "--mode", "reliable", "--option", "funcstart_patterns", "on",
             "--option", "armframes", "on", "--option", "aif", "on",
         ]);
@@ -148,7 +148,7 @@ fn inventory_and_decompile_all_include_nested_dialog_callbacks() {
     );
 
     let (whole, stderr, ok) =
-        run_kuna(&["decompile-all", &bin, "--json", "--sleighpath", &sp]);
+        run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--json", "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     for (address, body) in [("0x401000", "sub_401000"), ("0x401410", "sub_401410")] {
         assert!(
@@ -340,7 +340,7 @@ fn decompile_all_refuses_an_executable_section_iat_slot() {
         .to_string();
     let (stdout, stderr, ok) = run_kuna(&[
         "decompile-all",
-        &bin,
+        "--option", "naturalops", "off", &bin,
         "--addr",
         "0x401000",
         "--json",
@@ -367,7 +367,7 @@ fn decompile_all_skips_an_iat_slot_among_other_selectors() {
         .to_string();
     let (stdout, stderr, ok) = run_kuna(&[
         "decompile-all",
-        &bin,
+        "--option", "naturalops", "off", &bin,
         "--addr",
         "0x401000",
         "--addr",
@@ -386,7 +386,7 @@ fn decompile_all_skips_an_iat_slot_among_other_selectors() {
 
     let (stdout, stderr, ok) = run_kuna(&[
         "decompile-all",
-        &bin,
+        "--option", "naturalops", "off", &bin,
         "--addr",
         "0x401000",
         "--functions",
@@ -403,7 +403,7 @@ fn decompile_all_skips_an_iat_slot_among_other_selectors() {
 
     let (stdout, stderr, ok) = run_kuna(&[
         "decompile-all",
-        &bin,
+        "--option", "naturalops", "off", &bin,
         "--addr",
         "0x401000",
         "--functions",
@@ -424,7 +424,7 @@ fn decompile_all_emits_json_for_main() {
     let bin = fauxware();
     let (stdout, stderr, ok) = run_kuna(&[
         "decompile-all",
-        &bin,
+        "--option", "naturalops", "off", &bin,
         "--functions",
         "main,authenticate",
         "--json",
@@ -481,7 +481,7 @@ fn fast_mode_matches_explicit_options_and_user_override_wins() {
     let sp = specs();
     let run = |extra: &[&str]| -> String {
         let mut args =
-            vec!["decompile-all", bin.as_str(), "--json", "--no-vars", "--sleighpath", sp.as_str()];
+            vec!["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--json", "--no-vars", "--sleighpath", sp.as_str()];
         args.extend_from_slice(extra);
         let (stdout, stderr, ok) = run_kuna(&args);
         if !ok {
@@ -515,7 +515,7 @@ fn fast_mode_matches_explicit_options_and_user_override_wins() {
     let noreturn = noreturn_fixture();
     let base = [
         "decompile-all",
-        noreturn.as_str(),
+        "--option", "naturalops", "off", noreturn.as_str(),
         "--functions",
         "compute",
         "--json",
@@ -598,7 +598,7 @@ fn omitted_and_explicit_auto_match_aggressive_on_a_small_binary() {
 #[test]
 fn decompile_mode_requires_a_value() {
     let bin = fauxware();
-    let (_stdout, stderr, ok) = run_kuna(&["decompile", bin.as_str(), "main", "--mode"]);
+    let (_stdout, stderr, ok) = run_kuna(&["decompile", "--option", "naturalops", "off", bin.as_str(), "main", "--mode"]);
     assert!(!ok, "missing --mode value must fail");
     assert!(stderr.contains("--mode requires a value"), "unexpected error: {stderr}");
 }
@@ -622,7 +622,7 @@ fn arm_decompile_all_defaults_funcstart_patterns_on() {
     let sp = specs();
     let run = |extra: &[&str]| -> usize {
         let mut args = vec![
-            "decompile-all", bin.as_str(), "--json", "--sleighpath", sp.as_str(),
+            "decompile-all", "--option", "naturalops", "off", bin.as_str(), "--json", "--sleighpath", sp.as_str(),
             "--mode", "reliable",
         ];
         args.extend_from_slice(extra);
@@ -664,7 +664,7 @@ fn arm_decompile_all_defaults_aif_on() {
     let sp = specs();
     let run = |extra: &[&str]| -> usize {
         let mut args = vec![
-            "decompile-all", bin.as_str(), "--json", "--sleighpath", sp.as_str(),
+            "decompile-all", "--option", "naturalops", "off", bin.as_str(), "--json", "--sleighpath", sp.as_str(),
             "--mode", "reliable",
         ];
         args.extend_from_slice(extra);
@@ -714,7 +714,7 @@ fn arm_decompile_all_raw_thumb_prologue_seed_non_destructive() {
     let sp = specs();
     let run = |extra: &[&str]| -> usize {
         let mut args = vec![
-            "decompile-all", bin.as_str(), "--json", "--sleighpath", sp.as_str(),
+            "decompile-all", "--option", "naturalops", "off", bin.as_str(), "--json", "--sleighpath", sp.as_str(),
             "--mode", "reliable",
         ];
         args.extend_from_slice(extra);
@@ -835,7 +835,7 @@ fn decompile_all_reports_each_entry_once() {
     let bin = arm_thumb();
     let sp = specs();
     let (stdout, stderr, ok) =
-        run_kuna(&["decompile-all", bin.as_str(), "--json", "--sleighpath", sp.as_str()]);
+        run_kuna(&["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--json", "--sleighpath", sp.as_str()]);
     if !ok {
         panic!("kuna decompile-all failed on the ARM fixture: {stderr}");
     }
@@ -875,7 +875,7 @@ fn decompile_all_functions_filter_resolves_an_alias() {
     let sp = specs();
     let (stdout, stderr, ok) = run_kuna(&[
         "decompile-all",
-        bin.as_str(),
+        "--option", "naturalops", "off", bin.as_str(),
         "--json",
         "--sleighpath",
         sp.as_str(),
@@ -910,7 +910,7 @@ fn decompile_all_addr_tolerates_the_arm_thumb_bit() {
     let sp = specs();
     let arm = arm_thumb();
     let (stdout, stderr, ok) = run_kuna(&[
-        "decompile-all", arm.as_str(), "--json", "--sleighpath", sp.as_str(), "--addr", "0x100b9",
+        "decompile-all", "--option", "naturalops", "off", arm.as_str(), "--json", "--sleighpath", sp.as_str(), "--addr", "0x100b9",
     ]);
     if !ok {
         panic!("kuna decompile-all failed on the ARM fixture: {stderr}");
@@ -931,7 +931,7 @@ fn decompile_all_addr_tolerates_the_arm_thumb_bit() {
         .unwrap()
         .to_string();
     let (stdout, stderr, ok) = run_kuna(&[
-        "decompile-all", x86.as_str(), "--json", "--sleighpath", sp.as_str(), "--addr", "0x1357",
+        "decompile-all", "--option", "naturalops", "off", x86.as_str(), "--json", "--sleighpath", sp.as_str(), "--addr", "0x1357",
     ]);
     if !ok {
         panic!("kuna decompile-all failed on the x86-64 fixture: {stderr}");
@@ -970,7 +970,7 @@ fn arm_thumb_pe_functions_and_address_decompile() {
 
     let (stdout, stderr, ok) = run_kuna(&[
         "decompile-all",
-        &binary,
+        "--option", "naturalops", "off", &binary,
         "--addr",
         "0x401001",
         "--target",
@@ -1078,7 +1078,7 @@ fn te_image_auto_detects_entry_mapping_and_thumb_context() {
 
     let (stdout, stderr, ok) = run_kuna(&[
         "decompile-all",
-        &binary,
+        "--option", "naturalops", "off", &binary,
         "--addr",
         "0x401001",
         "--sleighpath",
@@ -1089,7 +1089,7 @@ fn te_image_auto_detects_entry_mapping_and_thumb_context() {
 
     let (stdout, stderr, ok) = run_kuna(&[
         "decompile-all",
-        &binary,
+        "--option", "naturalops", "off", &binary,
         "--addr",
         "0x401001",
         "--assert",
@@ -1227,7 +1227,7 @@ fn watchdog_stops_heritage_guard_placement() {
     let start = Instant::now();
     let (stdout, stderr, _) = run_kuna_with_timeout(
         &[
-            "decompile-all", bin.to_str().unwrap(), "--functions", "big", "--json",
+            "decompile-all", "--option", "naturalops", "off", bin.to_str().unwrap(), "--functions", "big", "--json",
             "--max-fn-seconds", "1", "--sleighpath", &specs(),
         ],
         Duration::from_secs(300),
@@ -1273,7 +1273,7 @@ fn watchdog_stops_region_structuring_and_the_batch_continues() {
     let start = Instant::now();
     let result = run_kuna_with_timeout(
         &[
-            "decompile-all", path.to_str().unwrap(), "--raw-image",
+            "decompile-all", "--option", "naturalops", "off", path.to_str().unwrap(), "--raw-image",
             "--target", "x86:LE:64:default", "--base", "0x1000",
             "--entry", "0x1000", "--entry", &after,
             "--define-function", &format!("0x1000-{after}=stress"),
@@ -1312,7 +1312,7 @@ fn memory_limit_stops_one_function_and_the_batch_continues() {
     for jobs in ["1", "2"] {
         let (stdout, stderr, ok) = run_kuna_with_timeout(
             &[
-                "decompile-all", bin, "--json", "--max-fn-seconds", "0", "--max-fn-memory", "300",
+                "decompile-all", "--option", "naturalops", "off", bin, "--json", "--max-fn-seconds", "0", "--max-fn-memory", "300",
                 "--jobs", jobs, "--sleighpath", &sp,
             ],
             Duration::from_secs(300),
@@ -1337,7 +1337,7 @@ fn memory_limit_stops_one_function_and_the_batch_continues() {
         );
     }
     let (_, stderr, ok) = run_kuna_with_timeout(
-        &["decompile", bin, "big", "--max-fn-memory", "300", "--sleighpath", &sp],
+        &["decompile", "--option", "naturalops", "off", bin, "big", "--max-fn-memory", "300", "--sleighpath", &sp],
         Duration::from_secs(300),
     )
     .expect("decompile did not terminate within the 300s outer bound");
@@ -1352,7 +1352,7 @@ fn memory_limit_stops_one_function_and_the_batch_continues() {
 fn ordinary_functions_never_trip_the_memory_limit() {
     let bin = fauxware();
     let sp = specs();
-    let base = ["decompile-all", bin.as_str(), "--json", "--max-fn-seconds", "0", "--sleighpath", &sp];
+    let base = ["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--json", "--max-fn-seconds", "0", "--sleighpath", &sp];
     let (plain, stderr, ok) = run_kuna(&base);
     assert!(ok, "{stderr}");
     for limit in ["1", "65536"] {
@@ -1398,7 +1398,7 @@ fn the_memory_limit_defaults_to_the_cgroup_cap() {
         std::fs::write(leaf.join("memory.max"), "1073741824\n").unwrap();
         std::fs::write(leaf.join("memory.current"), format!("{current}\n")).unwrap();
         let env = [("KUNA_CGROUP_ROOT", root.path().to_str().unwrap())];
-        let mut args = vec!["decompile-all", bin, "--json", "--sleighpath", &sp];
+        let mut args = vec!["decompile-all", "--option", "naturalops", "off", bin, "--json", "--sleighpath", &sp];
         if !extra.contains(&"--max-fn-seconds") {
             args.extend_from_slice(&["--max-fn-seconds", "0"]);
         }
@@ -1413,7 +1413,7 @@ fn the_memory_limit_defaults_to_the_cgroup_cap() {
         }
         if current == "1073741824" && extra.is_empty() {
             let (_, stderr, ok) = run_kuna_env_with_timeout(
-                &["decompile", bin, "big", "--sleighpath", &sp],
+                &["decompile", "--option", "naturalops", "off", bin, "big", "--sleighpath", &sp],
                 &env,
                 Duration::from_secs(300),
             )
@@ -1445,7 +1445,7 @@ fn decompile_all_converges_on_past_pathological_function() {
     let bin = hang_repro();
     let res = run_kuna_with_timeout(
         &[
-            "decompile-all", &bin, "--addr", "0x1bd04", "--json", "--sleighpath",
+            "decompile-all", "--option", "naturalops", "off", &bin, "--addr", "0x1bd04", "--json", "--sleighpath",
             &specs(), "--mode", "reliable",
         ],
         Duration::from_secs(300),
@@ -1491,7 +1491,7 @@ fn decompile_all_watchdog_quiet_on_healthy_function() {
     // milliseconds on a release build; the default 120s budget applies.
     let res = run_kuna_with_timeout(
         &[
-            "decompile-all", &bin, "--addr", "0x5020", "--json", "--sleighpath",
+            "decompile-all", "--option", "naturalops", "off", &bin, "--addr", "0x5020", "--json", "--sleighpath",
             &specs(), "--mode", "reliable",
         ],
         Duration::from_secs(300),
@@ -1559,7 +1559,7 @@ fn decompile_all_listing_default_collapses_noreturn_wrapper() {
     let bin = noreturn_fixture();
     let sleigh = specs();
     let base = [
-        "decompile-all", bin.as_str(), "--functions", "compute", "--json",
+        "decompile-all", "--option", "naturalops", "off", bin.as_str(), "--functions", "compute", "--json",
         "--sleighpath", sleigh.as_str(), "--mode", "reliable",
     ];
 
@@ -1640,7 +1640,7 @@ fn decompile_all_error_nonzero_does_not_absorb_next_function() {
     let sp = specs();
     let code = |extra: &[&str]| -> String {
         let mut a: Vec<&str> =
-            vec!["decompile-all", &bin, "--addr", "0x4011c0", "--json", "--sleighpath", &sp];
+            vec!["decompile-all", "--option", "naturalops", "off", &bin, "--addr", "0x4011c0", "--json", "--sleighpath", &sp];
         a.extend_from_slice(extra);
         let (stdout, stderr, ok) = run_kuna(&a);
         assert!(ok, "decompile-all failed: {stderr}");
@@ -1679,7 +1679,7 @@ fn kuna_decompile_single_error_nonzero_does_not_absorb_next_function() {
     let bin = noreturn_error_fixture();
     let sp = specs();
     let code = |extra: &[&str]| -> String {
-        let mut a: Vec<&str> = vec!["decompile", &bin, "0x4011c0", "--addr", "--sleighpath", &sp];
+        let mut a: Vec<&str> = vec!["decompile", "--option", "naturalops", "off", &bin, "0x4011c0", "--addr", "--sleighpath", &sp];
         a.extend_from_slice(extra);
         let (stdout, stderr, ok) = run_kuna(&a);
         assert!(ok, "kuna decompile failed: {stderr}");
@@ -1718,7 +1718,7 @@ fn dwarf_source_line_comments_stay_opt_in_under_every_mode() {
     let sp = specs();
     let code = |extra: &[&str]| -> String {
         let mut a: Vec<&str> =
-            vec!["decompile", &bin, "elaborate_debug_symbol", "--sleighpath", &sp];
+            vec!["decompile", "--option", "naturalops", "off", &bin, "elaborate_debug_symbol", "--sleighpath", &sp];
         a.extend_from_slice(extra);
         let (stdout, stderr, ok) = run_kuna(&a);
         if !ok {
@@ -1796,14 +1796,14 @@ fn raw_image_supported_surfaces_share_seed_and_base_semantics() {
     assert!(stdout.contains("\"name\": \"func_"), "{stdout}");
 
     let (stdout, stderr, ok) = run_kuna(&[
-        "decompile-all", &binary, "--raw-image", "--target", target, "--base", "0x4000",
+        "decompile-all", "--option", "naturalops", "off", &binary, "--raw-image", "--target", target, "--base", "0x4000",
         "--addr", "0x4001", "--isa", "thumb", "--sleighpath", &sp,
     ]);
     assert!(ok, "raw decompile-all failed: {stderr}");
     assert!(stdout.contains("return 7;"), "unexpected raw body:\n{stdout}");
 
     let (stdout, stderr, ok) = run_kuna(&[
-        "decompile", &binary, "0x4001", "--json", "--raw-image", "--target", target,
+        "decompile", "--option", "naturalops", "off", &binary, "0x4001", "--json", "--raw-image", "--target", target,
         "--base", "0x4000", "--isa", "thumb", "--sleighpath", &sp,
     ]);
     assert!(ok, "raw decompile --json failed: {stderr}");
@@ -1922,7 +1922,7 @@ fn raw_image_discovers_called_functions_beyond_its_seeds() {
 
     // `--entry` seeds without selecting, so the whole inventory is decompiled.
     let (stdout, stderr, ok) = run_kuna(&[
-        "decompile-all", &binary, "--json", "--raw-image", "--target", target,
+        "decompile-all", "--option", "naturalops", "off", &binary, "--json", "--raw-image", "--target", target,
         "--base", "0x80000000", "--entry", "0x80000000", "--sleighpath", &sp,
     ]);
     assert!(ok, "raw decompile-all failed: {stderr}");
@@ -1933,7 +1933,7 @@ fn raw_image_discovers_called_functions_beyond_its_seeds() {
     // same graph rather than saying it has none.
     assert!(!stderr.contains("protoorder"), "the default spoke on a raw image:\n{stderr}");
     let (named, stderr, ok) = run_kuna(&[
-        "decompile-all", &binary, "--json", "--raw-image", "--target", target,
+        "decompile-all", "--option", "naturalops", "off", &binary, "--json", "--raw-image", "--target", target,
         "--base", "0x80000000", "--entry", "0x80000000", "--option", "protoorder", "types",
         "--sleighpath", &sp,
     ]);
@@ -1943,7 +1943,7 @@ fn raw_image_discovers_called_functions_beyond_its_seeds() {
 
     // `--addr` still narrows a raw run to the addresses named.
     let (stdout, stderr, ok) = run_kuna(&[
-        "decompile-all", &binary, "--json", "--raw-image", "--target", target,
+        "decompile-all", "--option", "naturalops", "off", &binary, "--json", "--raw-image", "--target", target,
         "--base", "0x80000000", "--addr", "0x80000020", "--sleighpath", &sp,
     ]);
     assert!(ok, "raw decompile-all --addr failed: {stderr}");
@@ -1975,7 +1975,7 @@ fn raw_hard_float_image_passes_a_stated_callee_its_float_argument() {
     assert!(spec.exists(), "required processor spec missing; build specs before running integration tests");
     for order in ["cycles", "off"] {
         let (stdout, stderr, ok) = run_kuna(&[
-            "decompile-all", &binary, "--raw-image", "--target", "ARM:LE:32:Cortex", "--isa", "thumb",
+            "decompile-all", "--option", "naturalops", "off", &binary, "--raw-image", "--target", "ARM:LE:32:Cortex", "--isa", "thumb",
             "--base", "0x10000", "--entry", "0x10000", "--option", "protoorder", order, "--sleighpath", &sp,
         ]);
         assert!(ok, "raw decompile-all failed: {stderr}");
@@ -2012,7 +2012,7 @@ fn raw_image_decompile_scales_word_addressed_selector() {
     assert!(stdout.contains("0x101\tsub_101"), "{stdout}");
 
     let (stdout, stderr, ok) = run_kuna(&[
-        "decompile-all", &binary, "--raw-image", "--target", "avr8:LE:16:default",
+        "decompile-all", "--option", "naturalops", "off", &binary, "--raw-image", "--target", "avr8:LE:16:default",
         "--base", "0x100", "--entry", "0x101", "--sleighpath", &sp,
     ]);
     assert!(ok, "word-addressed raw selector failed: {stderr}");
@@ -2020,14 +2020,14 @@ fn raw_image_decompile_scales_word_addressed_selector() {
     assert!(stdout.contains("@ 0x101"), "{stdout}");
 
     let (stdout, stderr, ok) = run_kuna(&[
-        "decompile", &binary, "0x101", "--raw-image", "--target", "avr8:LE:16:default",
+        "decompile", "--option", "naturalops", "off", &binary, "0x101", "--raw-image", "--target", "avr8:LE:16:default",
         "--base", "0x100", "--sleighpath", &sp,
     ]);
     assert!(ok, "word-addressed raw text decompile failed: {stderr}");
     assert!(stdout.contains("sub_101"), "{stdout}");
 
     let (stdout, stderr, ok) = run_kuna(&[
-        "decompile", &binary, "0x101", "--regions", "--raw-image", "--target",
+        "decompile", "--option", "naturalops", "off", &binary, "0x101", "--regions", "--raw-image", "--target",
         "avr8:LE:16:default", "--base", "0x100", "--sleighpath", &sp,
     ]);
     assert!(ok, "word-addressed raw regions failed: {stderr}");
@@ -2037,7 +2037,7 @@ fn raw_image_decompile_scales_word_addressed_selector() {
     assert!(!stdout.contains("region head=0x202"), "{stdout}");
 
     let (stdout, stderr, ok) = run_kuna(&[
-        "decompile", &binary, "0x101", "--json", "--raw-image", "--target",
+        "decompile", "--option", "naturalops", "off", &binary, "0x101", "--json", "--raw-image", "--target",
         "avr8:LE:16:default", "--base", "0x100", "--sleighpath", &sp,
     ]);
     assert!(ok, "word-addressed raw JSON decompile failed: {stderr}");
@@ -2130,7 +2130,7 @@ fn raw_address_directives_use_target_units() {
     std::fs::write(&avr_path, [0, 0, 0x08, 0x95]).unwrap();
     let avr = avr_path.to_string_lossy().into_owned();
     let (stdout, stderr, ok) = run_kuna(&[
-        "decompile", &avr, "0x101", "--json", "--raw-image", "--target",
+        "decompile", "--option", "naturalops", "off", &avr, "0x101", "--json", "--raw-image", "--target",
         "avr8:LE:16:default", "--base", "0x100", "--define-function",
         "0x101-0x102=bounded", "--assert", "comment 0x101 WORD_COMMENT", "--sleighpath",
         &sp,
@@ -2142,7 +2142,7 @@ fn raw_address_directives_use_target_units() {
     assert!(stdout.contains("/* WORD_COMMENT */"), "{stdout}");
 
     let (stdout, stderr, ok) = run_kuna(&[
-        "decompile", &avr, "0x101", "--raw-image", "--target", "avr8:LE:16:default",
+        "decompile", "--option", "naturalops", "off", &avr, "0x101", "--raw-image", "--target", "avr8:LE:16:default",
         "--base", "0x100", "--define-function", "0x101-0x102=bounded", "--assert",
         "comment 0x101 WORD_COMMENT", "--sleighpath", &sp,
     ]);
@@ -2155,7 +2155,7 @@ fn raw_address_directives_use_target_units() {
     std::fs::write(&arm_path, [0x07, 0x20, 0x70, 0x47]).unwrap();
     let arm = arm_path.to_string_lossy().into_owned();
     let (stdout, stderr, ok) = run_kuna(&[
-        "decompile", &arm, "0x4001", "--json", "--raw-image", "--target",
+        "decompile", "--option", "naturalops", "off", &arm, "0x4001", "--json", "--raw-image", "--target",
         "ARM:LE:32:v4t:default", "--base", "0x4000", "--isa", "thumb", "--assert",
         "function 0x4001-0x4003=thumb_bounded", "--assert",
         "comment 0x4001 THUMB_COMMENT", "--sleighpath", &sp,
@@ -2167,7 +2167,7 @@ fn raw_address_directives_use_target_units() {
     assert!(stdout.contains("/* THUMB_COMMENT */"), "{stdout}");
 
     let (stdout, stderr, ok) = run_kuna(&[
-        "decompile", &arm, "0x4001", "--raw-image", "--target", "ARM:LE:32:v4t:default",
+        "decompile", "--option", "naturalops", "off", &arm, "0x4001", "--raw-image", "--target", "ARM:LE:32:v4t:default",
         "--base", "0x4000", "--isa", "thumb", "--assert",
         "function 0x4001-0x4003=thumb_bounded", "--assert",
         "comment 0x4001 THUMB_COMMENT", "--sleighpath", &sp,
@@ -2188,7 +2188,7 @@ fn raw_text_decode_failure_is_not_reported_as_an_external() {
     assert!(spec.exists(), "required processor spec missing; build specs before running integration tests");
 
     let (stdout, stderr, ok) = run_kuna(&[
-        "decompile", &binary, "0", "--raw-image", "--target", "x86:LE:64:default",
+        "decompile", "--option", "naturalops", "off", &binary, "0", "--raw-image", "--target", "x86:LE:64:default",
         "--base", "0", "--sleighpath", &sp,
     ]);
     assert!(!ok, "truncated mapped raw entry unexpectedly succeeded");
@@ -2202,7 +2202,7 @@ fn raw_text_unknown_format_hint_handles_a_leading_lt_byte() {
     let path = common::scratch_file("raw-leading-lt", "bin");
     std::fs::write(&path, [0x3c, 0x00, 0xc3]).unwrap();
     let binary = path.to_string_lossy().into_owned();
-    let (_stdout, stderr, ok) = run_kuna(&["decompile", &binary, "0"]);
+    let (_stdout, stderr, ok) = run_kuna(&["decompile", "--option", "naturalops", "off", &binary, "0"]);
     assert!(!ok, "headerless input without raw flags unexpectedly loaded");
     assert!(
         stderr.contains("--raw-image") && stderr.contains("--target") && stderr.contains("--base"),
@@ -2232,7 +2232,7 @@ fn raw_image_rejects_missing_metadata_and_object_only_surfaces() {
            "--addr", ".text+0"], "raw image entries must be numeric"),
         (&["functions", &binary, "--raw-image", "--target", target, "--base", "0",
            "--entry", "0", "--slice", "arm"], "--slice does not apply"),
-        (&["decompile-all", &binary, "--raw-image", "--target", target, "--base", "0",
+        (&["decompile-all", "--option", "naturalops", "off", &binary, "--raw-image", "--target", target, "--base", "0",
            "--entry", "0", "--summary"], "require object-file metadata"),
         (&["decompile-graph", &binary, "--raw-image", "--target", target, "--base", "0",
            "--entry", "0"], "not supported by decompile-graph"),
@@ -2251,7 +2251,7 @@ fn raw_image_rejects_missing_metadata_and_object_only_surfaces() {
             "unknown-format diagnostic omitted raw guidance: {stderr}");
 
     let (_stdout, stderr, ok) = run_kuna(&[
-        "decompile", &binary, "main", "--raw-image", "--target", target, "--base", "0",
+        "decompile", "--option", "naturalops", "off", &binary, "main", "--raw-image", "--target", target, "--base", "0",
     ]);
     assert!(!ok, "named raw decompile entry unexpectedly succeeded");
     assert!(stderr.contains("requires a numeric entry"), "{stderr}");
@@ -2346,7 +2346,7 @@ fn functions_and_decompile_all_agree_on_size() {
         panic!("kuna functions failed: {stderr}");
     }
     let (decompiled, stderr, ok) =
-        run_kuna(&["decompile-all", &bin, "--json", "--sleighpath", &sp]);
+        run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--json", "--sleighpath", &sp]);
     if !ok {
         panic!("kuna decompile-all failed: {stderr}");
     }
@@ -2372,7 +2372,7 @@ fn functions_and_decompile_all_agree_on_size() {
 fn instruction_budget_overrun_truncates_instead_of_failing() {
     let bin = fauxware();
     let sp = specs();
-    let budget = ["decompile-all", &bin, "--functions", "main", "--json", "--sleighpath", &sp,
+    let budget = ["decompile-all", "--option", "naturalops", "off", &bin, "--functions", "main", "--json", "--sleighpath", &sp,
                   "--option", "maxinstruction", "5"];
     let (truncated, stderr, ok) = run_kuna(&budget);
     if !ok {
@@ -2428,7 +2428,7 @@ fn aggregate_exit_distinguishes_all_failed_from_partial_success() {
         &sp,
     ];
 
-    let mut text_args = vec!["decompile-all", &bin, "--functions", "main"];
+    let mut text_args = vec!["decompile-all", "--option", "naturalops", "off", &bin, "--functions", "main"];
     text_args.extend_from_slice(&fatal);
     let (stdout, stderr, ok) = run_kuna(&text_args);
     assert!(!ok, "an all-failed text batch exited zero");
@@ -2441,7 +2441,7 @@ fn aggregate_exit_distinguishes_all_failed_from_partial_success() {
 
     let mut mixed_args = vec![
         "decompile-all",
-        &bin,
+        "--option", "naturalops", "off", &bin,
         "--functions",
         "main,__libc_csu_fini",
         "--json",
@@ -2521,7 +2521,7 @@ fn protoorder_fixture() -> String {
 fn jobs_output_is_byte_identical_to_serial() {
     let sp = specs();
     for bin in [fauxware(), protoorder_fixture()] {
-        let base = ["decompile-all", &bin, "--json", "--max-fn-seconds", "0", "--sleighpath", &sp,
+        let base = ["decompile-all", "--option", "naturalops", "off", &bin, "--json", "--max-fn-seconds", "0", "--sleighpath", &sp,
             "--option", "protoorder", "off"];
         let (want, stderr, ok) = run_kuna(&base);
         if !ok {
@@ -2561,7 +2561,7 @@ fn jobs_output_is_byte_identical_to_serial() {
 fn jobs_notes_that_the_default_callee_first_order_is_serial_only() {
     let bin = protoorder_fixture();
     let sp = specs();
-    let base = ["decompile-all", &bin, "--max-fn-seconds", "0", "--sleighpath", &sp];
+    let base = ["decompile-all", "--option", "naturalops", "off", &bin, "--max-fn-seconds", "0", "--sleighpath", &sp];
     let (serial, stderr, ok) = run_kuna(&base);
     if !ok {
         panic!("kuna decompile-all failed: {stderr}");
@@ -2586,7 +2586,7 @@ fn jobs_notes_that_the_default_callee_first_order_is_serial_only() {
 fn a_narrowed_run_orders_callees_first_only_when_asked() {
     let bin = protoorder_fixture();
     let sp = specs();
-    let base = ["decompile-all", &bin, "--functions", "caller,callee", "--sleighpath", &sp];
+    let base = ["decompile-all", "--option", "naturalops", "off", &bin, "--functions", "caller,callee", "--sleighpath", &sp];
     let (plain, stderr, ok) = run_kuna(&base);
     if !ok {
         panic!("kuna decompile-all failed: {stderr}");
@@ -2623,7 +2623,7 @@ fn recursive_callees_state_their_types_under_cycles() {
     ] {
         let (got, stderr, ok) =
             run_kuna(&[
-                "decompile-all", &bin, "--sleighpath", &sp, "--option", "protoorder", value, "--option",
+                "decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp, "--option", "protoorder", value, "--option",
                 "calleevote", "off",
             ]);
         if !ok {
@@ -2652,7 +2652,7 @@ fn a_frame_records_char_pointer_pointer_is_not_its_type() {
     let sp = specs();
     for value in ["types", "fields"] {
         let (got, stderr, ok) =
-            run_kuna(&["decompile-all", &bin, "--sleighpath", &sp, "--option", "calleevote", value]);
+            run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp, "--option", "calleevote", value]);
         if !ok {
             panic!("kuna decompile-all --option calleevote {value} failed: {stderr}");
         }
@@ -2690,7 +2690,7 @@ fn a_parameter_every_caller_passes_a_pointer_is_one() {
             ("off", "void push(unsigned long a0)", "void remember(unsigned long a0)"),
         ] {
             let (got, stderr, ok) =
-                run_kuna(&["decompile-all", &bin, "--sleighpath", &sp, "--option", "callerptr", value]);
+                run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp, "--option", "callerptr", value]);
             if !ok {
                 panic!("kuna decompile-all {stem} --option callerptr {value} failed: {stderr}");
             }
@@ -2729,7 +2729,7 @@ fn a_redone_recursive_function_reads_no_statement_of_its_own() {
     let sp = specs();
     for value in ["types", "cycles"] {
         let (got, stderr, ok) =
-            run_kuna(&["decompile-all", &bin, "--sleighpath", &sp, "--option", "protoorder", value]);
+            run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp, "--option", "protoorder", value]);
         if !ok {
             panic!("kuna decompile-all --option protoorder {value} failed: {stderr}");
         }
@@ -2820,7 +2820,7 @@ fn a_float_in_a_general_register_keeps_its_integer_uses_round_trip() {
         .to_string();
     let sp = specs();
     let (stdout, stderr, ok) =
-        run_kuna(&["decompile-all", &bin, "--option", "structdefs", "on", "--sleighpath", &sp]);
+        run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--option", "structdefs", "on", "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     for want in [
         "return (int)h(a0,v1) + v1 + 3;",
@@ -2986,7 +2986,7 @@ const BITS: &str = "#define BITS(e) ({ __typeof__(e) r_ = (e); unsigned long lon
 fn a_float_register_return_and_a_read_void_result_round_trip() {
     let bin = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures/floatret_x86_64").to_str().unwrap().to_string();
     let sp = specs();
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     for want in [
         "float nanf(void)",
@@ -3045,7 +3045,7 @@ fn a_float_register_return_and_a_read_void_result_round_trip() {
 fn a_double_masked_after_an_undeclared_import_keeps_its_mask() {
     let sp = specs();
     let bin = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures/signthunk_mingw_O0.dll");
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", bin.to_str().unwrap(), "--sleighpath", &sp, "--jobs", "1"]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", bin.to_str().unwrap(), "--sleighpath", &sp, "--jobs", "1"]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     for (name, masks) in [("absin ", ["0x7fffffffffffffff", "ABS("]), ("negcos ", ["0x8000000000000000", "-cos("])] {
         let printed = printed_functions(&stdout, &[name]);
@@ -3070,7 +3070,7 @@ fn a_wrapper_returns_its_callees_result_round_trip() {
     let sp = specs();
     let fixture = |name: &str| repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures").join(name).to_str().unwrap().to_string();
     let bin = fixture("floatret_wrap_gcc_O0");
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     for want in ["int set_tz(char *a0)", "int restore_cwd(int a0,char *a1)", "unsigned int gi_as_f(void)", "void set_gi_bits(unsigned int a0)"] {
         assert!(stdout.contains(want), "missing `{want}`:\n{stdout}");
@@ -3087,7 +3087,7 @@ fn a_wrapper_returns_its_callees_result_round_trip() {
     }
 
     let bin = fixture("floatret_wrap_clang_O0");
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     for want in [
         "unsigned int wrapneg(unsigned int a0)",
@@ -3133,7 +3133,7 @@ fn a_wrapper_returns_its_callees_result_round_trip() {
     // own (a separate gap), so it is checked as text: the callee's integer bits
     // are returned as they are, not converted.
     let bin = fixture("floatret_wrap_gcc_O2");
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     for want in [
         "float negf(float a0)",
@@ -3165,7 +3165,7 @@ fn a_wrapper_returns_its_callees_result_round_trip() {
 fn a_reader_of_a_redone_wrapper_round_trips() {
     let bin = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures/floatret_stale_gcc_O0").to_str().unwrap().to_string();
     let sp = specs();
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--option", "structdefs", "on", "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--option", "structdefs", "on", "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     for want in ["long * find(unsigned int a0)", "long * slot(unsigned int a0)"] {
         assert!(stdout.contains(want), "missing `{want}`:\n{stdout}");
@@ -3204,7 +3204,7 @@ fn a_reader_of_a_redone_wrapper_round_trips() {
 fn a_nan_returned_in_s0_round_trips() {
     let bin = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures/floatret_cm4.o").to_str().unwrap().to_string();
     let sp = specs();
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     for want in [
         "float qnanf_(void)",
@@ -3283,7 +3283,7 @@ fn a_float_crossing_an_integer_call_round_trips() {
     let sp = specs();
     let fixture = |name: &str| repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures").join(name).to_str().unwrap().to_string();
     let bin = fixture("floatret_calls_clang_O0");
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     let printed = printed_functions(&stdout, &["f2u ", "signbit_ ", "pass ", "fetch ", "mk ", "first_of ", "use "]);
     let src = format!(
@@ -3300,7 +3300,7 @@ fn a_float_crossing_an_integer_call_round_trips() {
     }
 
     let bin = fixture("floatret_calls_gcc_O0");
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     let body = printed_functions(&stdout, &["call_f2u "]);
     for line in body.lines() {
@@ -3369,7 +3369,7 @@ fn a_float_register_parameter_round_trips() {
         ("clang-O0", "floatparam_x86_64_clang_O0.o"),
         ("clang-O2", "floatparam_x86_64.o"),
     ] {
-        let (stdout, stderr, ok) = run_kuna(&["decompile-all", &fixture(name), "--sleighpath", &sp]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &fixture(name), "--sleighpath", &sp]);
         assert!(ok, "kuna decompile-all failed: {stderr}");
         for want in [
             "void fs(double a0,unsigned int *a1,double *a2)",
@@ -3387,7 +3387,7 @@ fn a_float_register_parameter_round_trips() {
     }
 
     for (tag, name) in [("a64", "floatparam_a64.o"), ("x86-clang-O0", "floatparam_x86_64_clang_O0.o")] {
-        let (stdout, stderr, ok) = run_kuna(&["decompile-all", &fixture(name), "--sleighpath", &sp]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &fixture(name), "--sleighpath", &sp]);
         assert!(ok, "kuna decompile-all failed: {stderr}");
         for want in ["void sink(float a0,float a1,float *a2)", "void use(float a0,unsigned int *a1,float *a2)"] {
             assert!(stdout.contains(want), "{tag}: missing `{want}`:\n{stdout}");
@@ -3411,7 +3411,7 @@ fn a_float_register_parameter_round_trips() {
         }
     }
 
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &fixture("floatparam_a64.o"), "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &fixture("floatparam_a64.o"), "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     assert!(!stdout.contains("(float)trunc16("), "trunc16's bits are converted:\n{stdout}");
     let printed = printed_functions(&stdout, &["trunc16 ", "twicetrunc "]);
@@ -3448,7 +3448,7 @@ fn a_global_only_moved_through_float_registers_round_trips() {
         ("a64-O2", "floatglobal_a64_O2", true, "void setz(unsigned long a0)"),
         ("armhf-O2", "floatglobal_armhf_O2", false, "void ff(float a0,unsigned int *a1)"),
     ] {
-        let (stdout, stderr, ok) = run_kuna(&["decompile-all", &fixture(name), "--sleighpath", &sp]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &fixture(name), "--sleighpath", &sp]);
         assert!(ok, "kuna decompile-all failed: {stderr}");
         let mut want = vec!["void ff(float a0,unsigned int *a1)", "sinkf(gf2)", "void set_gpun(unsigned int a0)", setz];
         if doubles {
@@ -3485,7 +3485,7 @@ fn a_global_only_moved_through_float_registers_round_trips() {
 fn an_integer_access_through_an_index_from_a_float_global_refuses_the_float() {
     let bin = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures/floatglobal_index_x86_64_gcc_O2").to_str().unwrap().to_string();
     let sp = specs();
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     for w in [
         "void ixa(unsigned long a0,int a1)",
@@ -3512,11 +3512,11 @@ fn an_integer_access_through_an_index_from_a_float_global_refuses_the_float() {
 fn a_return_stated_in_another_register_is_not_reinterpreted() {
     let fixture = |name: &str| repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures").join(name).to_str().unwrap().to_string();
     let sp = specs();
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &fixture("floatparam_retreg2_x86_64.o"), "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &fixture("floatparam_retreg2_x86_64.o"), "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     assert!(stdout.contains("unsigned int callee("), "callee no longer returns eax; re-pick the case:\n{stdout}");
     assert!(!stdout.contains(".from = callee("), "a return in eax reinterpreted as xmm0's float:\n{stdout}");
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &fixture("floatparam_retreg_clang_O2"), "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &fixture("floatparam_retreg_clang_O2"), "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     assert!(stdout.contains("float sub_11c0(void)"), "sub_11c0 returns the popped rax, not its float:\n{stdout}");
     assert!(!stdout.contains(".from = sub_11c0("), "sub_11c0's float read through a reinterpretation:\n{stdout}");
@@ -3536,7 +3536,7 @@ fn an_element_returned_as_a_float_keeps_its_float_return() {
     let fixture = |name: &str| repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures").join(name).to_str().unwrap().to_string();
     let sp = specs();
     for name in ["indexedfloat_x86_64.o", "indexedfloat_win64.obj", "indexedfloat_a64.o", "indexedfloat_armhf.o"] {
-        let (stdout, stderr, ok) = run_kuna(&["decompile-all", &fixture(name), "--sleighpath", &sp]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &fixture(name), "--sleighpath", &sp]);
         assert!(ok, "kuna decompile-all {name} failed: {stderr}");
         for want in ["float at(float *a0,", "double atd(double *a0,", "float mem(float *a0,", "unsigned int iat(", "unsigned int upun2("] {
             assert!(stdout.contains(want), "{name}: missing `{want}`:\n{stdout}");
@@ -3570,7 +3570,7 @@ fn a_float_bit_helper_round_trips() {
          #define ABS(x) _Generic((x), float: __builtin_fabsf, double: __builtin_fabs)(x)\n"
     );
     for (tag, name) in [("armhf", "floatbitshelper_armhf.o"), ("a64-O0", "floatbitshelper_a64_O0.o")] {
-        let (stdout, stderr, ok) = run_kuna(&["decompile-all", &fixture(name), "--sleighpath", &sp]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &fixture(name), "--sleighpath", &sp]);
         assert!(ok, "kuna decompile-all failed: {stderr}");
         for want in [
             "float fb_fabsf(float a0)",
@@ -3619,7 +3619,7 @@ fn a_float_bit_helper_round_trips() {
         }
     }
 
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &fixture("floatbitshelper_x86_64_gcc_O2"), "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &fixture("floatbitshelper_x86_64_gcc_O2"), "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     for want in [
         "float sub_12f0(float a0)",
@@ -3659,12 +3659,12 @@ fn a_float_bit_helper_round_trips() {
 fn a_withdrawn_float_bit_helper_is_called_with_its_final_prototype() {
     let fixture = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures/floatbitswithdraw_armhf.o").to_str().unwrap().to_string();
     let sp = specs();
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &fixture, "--option", "armfloatreturn", "off", "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &fixture, "--option", "armfloatreturn", "off", "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     assert!(stdout.contains("unsigned int fbabs(unsigned int a0)"), "fbabs is no longer withdrawn; re-pick the case:\n{stdout}");
     assert!(stdout.contains("  fbabs(a0); // tail-call"), "from_bits does not call fbabs with its integer:\n{stdout}");
     assert!(!stdout.contains("float to; }){ .from = a0 }).to)"), "a float is handed to fbabs's integer parameter:\n{stdout}");
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &fixture, "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &fixture, "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     assert!(stdout.contains("float fbabs(float a0)"), "the preset withdrew fbabs's float:\n{stdout}");
     assert!(
@@ -3684,7 +3684,7 @@ fn a_float_handed_on_to_an_integer_parameter_round_trips() {
     let sp = specs();
     for (tag, name) in [("cm4", "floatret_put_cm4.o"), ("a64", "floatret_put_a64.o")] {
         let bin = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures").join(name).to_str().unwrap().to_string();
-        let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp]);
         assert!(ok, "kuna decompile-all failed: {stderr}");
         let printed = printed_functions(&stdout, &["put3 ", "putf2 "]);
         let src = format!(
@@ -3713,7 +3713,7 @@ fn a_float_handed_on_to_an_integer_parameter_round_trips() {
 fn a_float_pair_held_as_an_integer_round_trips() {
     let bin = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures/floatret_pair_gcc_O2").to_str().unwrap().to_string();
     let sp = specs();
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     for want in ["unsigned long sub_11d0(void)", "unsigned long sub_11f0(void)", "unsigned long sub_1210(void)"] {
         assert!(stdout.contains(want), "missing `{want}`:\n{stdout}");
@@ -3760,7 +3760,7 @@ fn a_float_handed_on_through_wrappers_to_an_integer_round_trips() {
     let sp = specs();
     let fixture = |name: &str| repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures").join(name).to_str().unwrap().to_string();
     let bin = fixture("floatret_chain_gcc_O1");
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     let names = ["sub_1149 ", "sub_1156 ", "sub_1160 ", "sub_1181 ", "sub_118e ", "sub_1198 ", "sub_11ba ", "sub_11ff "];
     let printed = printed_functions(&stdout, &names);
@@ -3788,7 +3788,7 @@ fn a_float_handed_on_through_wrappers_to_an_integer_round_trips() {
         );
     }
     let mips = fixture("floatret_chain_mips_O0");
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &mips, "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &mips, "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     let printed = printed_functions(&stdout, &["sub_40085c ", "sub_400898 ", "sub_400b78 "]);
     for want in ["unsigned int sub_40085c(int a0,int a1)", "unsigned int sub_400898(int a0,int a1)"] {
@@ -3831,7 +3831,7 @@ fn a_tail_call_returns_a_float_callee_result_in_the_low_lane_of_xmm0() {
         .to_str()
         .unwrap()
         .to_string();
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     let printed = printed_functions(&stdout, &["narrow ", "fromint ", "sel ", "pick "]);
     for want in [
@@ -3866,7 +3866,7 @@ fn a_pair_return_handed_on_stays_whole_round_trips() {
     let want: Vec<String> = pairs.iter().map(|(a, b)| format!("{:x}", (a.wrapping_add(*b) as u64) | 0xff00000000)).collect();
     for name in ["floatret_pair32_i386_O2.o", "floatret_pair32_arm_O0.o"] {
         let bin = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures").join(name).to_str().unwrap().to_string();
-        let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp]);
         assert!(ok, "kuna decompile-all failed: {stderr}");
         assert!(!stdout.contains("unsigned int wrap("), "{name}: wrap returns half of a 64-bit value:\n{stdout}");
         let printed = printed_functions(&stdout, &["zsum ", "hi "]);
@@ -3889,7 +3889,7 @@ fn a_pair_return_handed_on_stays_whole_round_trips() {
 fn a_float_return_beside_a_global_read_stays_an_integer() {
     let bin = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures/floatret_beside_gcc_O2").to_str().unwrap().to_string();
     let sp = specs();
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     let printed = printed_functions(&stdout, &["sub_1180 "]);
     for want in ["unsigned int sub_1180(int a0)", "return 0;", "return dat_4017;"] {
@@ -3914,7 +3914,7 @@ fn a_restart_returns_what_the_restarted_pass_recovers() {
     let fixture = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures/floatret_restart_pe_i386.exe");
     let sp = specs();
     let decompile = |bin: &str| {
-        let (stdout, stderr, ok) = run_kuna(&["decompile-all", bin, "--sleighpath", &sp]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", bin, "--sleighpath", &sp]);
         assert!(ok, "kuna decompile-all failed: {stderr}");
         for chunk in stdout.split("// Function: ") {
             let mut lines = chunk.lines().skip(1);
@@ -3957,7 +3957,7 @@ fn a_restart_returns_what_the_restarted_pass_recovers() {
 fn a_pointer_handed_on_past_an_int_call_round_trips() {
     let bin = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures/floatret_handon_gcc_O1").to_str().unwrap().to_string();
     let sp = specs();
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--option", "structdefs", "on", "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--option", "structdefs", "on", "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     let printed = printed_functions(&stdout, &["type_name ", "key_type_plain ", "key_ssh_name "]);
     let src = format!(
@@ -3984,7 +3984,7 @@ fn a_pointer_handed_on_past_an_int_call_round_trips() {
 fn a_return_merged_in_pieces_stays_void() {
     let bin = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures/floatret_twopath_gcc_O1").to_str().unwrap().to_string();
     let sp = specs();
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     let printed = printed_functions(&stdout, &["wrap "]);
     assert!(printed.contains("void wrap("), "`wrap` returns a value assembled from separately merged pieces:\n{printed}");
@@ -4003,7 +4003,7 @@ fn a_known_float_import_preserves_its_floating_return() {
     let sp = specs();
     for name in ["floatret_parse_gcc_O1.o", "floatret_parse_armel.o"] {
         let bin = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures").join(name).to_str().unwrap().to_string();
-        let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp]);
         assert!(ok, "kuna decompile-all failed on {name}: {stderr}");
         let printed = printed_functions(&stdout, &["parse ", "parse2 ", "parsef "]);
         let wants: &[&str] = if name == "floatret_parse_gcc_O1.o" {
@@ -4031,7 +4031,7 @@ fn a_known_float_import_preserves_its_floating_return() {
 fn soft_float_imports_keep_their_core_register_values() {
     let bin = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures/floatret_softfp_armv7").to_str().unwrap().to_string();
     let sp = specs();
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     for want in ["pow(a2,a3,a0,a1);", "= strtod(a0,0);", "= strtof(a0,0);", "= ceil("] {
         assert!(stdout.contains(want), "missing `{want}`:\n{stdout}");
@@ -4056,7 +4056,7 @@ fn arm_images_get_no_double_libc_rows() {
     let sp = specs();
     for name in ["floatret_armrows_soft", "floatret_armrows_hard"] {
         let bin = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures").join(name).to_str().unwrap().to_string();
-        let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--option", "armfloatreturn", "off", "--sleighpath", &sp]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--option", "armfloatreturn", "off", "--sleighpath", &sp]);
         assert!(ok, "kuna decompile-all failed on {name}: {stderr}");
         for bad in ["double", "SUB84("] {
             assert!(!stdout.contains(bad), "{name}: `{bad}` from a libc row ARM does not return whole:\n{stdout}");
@@ -4067,7 +4067,7 @@ fn arm_images_get_no_double_libc_rows() {
                 "{name}: `clampd` no longer returns its r0:r1 bits:\n{stdout}"
             );
         }
-        let (preset, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp]);
+        let (preset, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp]);
         assert!(ok, "kuna decompile-all failed on {name}: {stderr}");
         if name.ends_with("soft") {
             assert_eq!(preset, stdout, "{name}: the hard-float contract changed a soft-float image");
@@ -4088,11 +4088,11 @@ fn arm_library_float_rows_reach_a_single_decompile() {
     let sp = specs();
     let bin = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures/armfloat_libm_hard").to_str().unwrap().to_string();
     for (func, want) in [("mant", "double mant(double a0,int *a1)"), ("mant", "v1 = frexp(a0,a1);"), ("wave", "v1 = sin(a0);")] {
-        let (stdout, stderr, ok) = run_kuna(&["decompile", &bin, func, "--sleighpath", &sp]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile", "--option", "naturalops", "off", &bin, func, "--sleighpath", &sp]);
         assert!(ok, "kuna decompile {func} failed: {stderr}");
         assert!(stdout.contains(want), "{func}: missing `{want}`:\n{stdout}");
     }
-    let (off, stderr, ok) = run_kuna(&["decompile", &bin, "mant", "--option", "armfloatreturn", "off", "--sleighpath", &sp]);
+    let (off, stderr, ok) = run_kuna(&["decompile", "--option", "naturalops", "off", &bin, "mant", "--option", "armfloatreturn", "off", "--sleighpath", &sp]);
     assert!(ok, "kuna decompile mant failed: {stderr}");
     assert!(!off.contains("frexp(a0,a1)"), "armfloatreturn off still parked frexp:\n{off}");
 }
@@ -4114,7 +4114,7 @@ fn a_float_pointee_keeps_the_callers_integer_stores_round_trip() {
     let sp = specs();
     let have_cc = process::optional_output(Command::new("cc").arg("--version")).is_some();
     for off in [false, true] {
-        let mut args = vec!["decompile-all", bin.as_str(), "--option", "structdefs", "on", "--sleighpath", &sp];
+        let mut args = vec!["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--option", "structdefs", "on", "--sleighpath", &sp];
         if off {
             args.extend_from_slice(&["--option", "protoorder", "off"]);
         }
@@ -4216,7 +4216,7 @@ fn a_byte_pointee_vote_keeps_the_callers_wide_stores() {
         .to_string();
     let sp = specs();
     for off in [false, true] {
-        let mut args = vec!["decompile-all", bin.as_str(), "--sleighpath", &sp];
+        let mut args = vec!["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--sleighpath", &sp];
         if off {
             args.extend_from_slice(&["--option", "ptrfromuse", "off"]);
         }
@@ -4240,7 +4240,7 @@ fn callee_first_runs_the_structsynth_convergence_sweep() {
         .unwrap()
         .to_string();
     let sp = specs();
-    let base = ["decompile-all", bin.as_str(), "--sleighpath", sp.as_str(), "--option", "structsynth", "param"];
+    let base = ["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--sleighpath", sp.as_str(), "--option", "structsynth", "param"];
     let (default, stderr, ok) = run_kuna(&base);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     let mut off_args = base.to_vec();
@@ -4268,7 +4268,7 @@ fn a_byte_pointee_vote_keeps_word_fills_and_long_callers_whole() {
         .to_string();
     let sp = specs();
     for off in [false, true] {
-        let mut args = vec!["decompile-all", bin.as_str(), "--sleighpath", &sp];
+        let mut args = vec!["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--sleighpath", &sp];
         if off {
             args.extend_from_slice(&["--option", "ptrfromuse", "off"]);
         }
@@ -4298,7 +4298,7 @@ fn a_byte_cursor_refuses_a_word_vote_unless_it_walks_whole_words() {
         .unwrap()
         .to_string();
     let sp = specs();
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", bin.as_str(), "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     let body = |name: &str| {
         stdout
@@ -4324,7 +4324,7 @@ fn jobs_full_load_agrees_with_the_inventory_handoff() {
     let bin = fauxware();
     let sp = specs();
     let base: Vec<&str> =
-        ["decompile-all", bin.as_str(), "--json", "--max-fn-seconds", "0", "--sleighpath", sp.as_str()]
+        ["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--json", "--max-fn-seconds", "0", "--sleighpath", sp.as_str()]
             .into_iter()
             .chain(SERIAL_ORDER_OFF)
             .collect();
@@ -4353,7 +4353,7 @@ fn jobs_preserves_namespaced_cpp_callee_names() {
     let bin = cpp_mangled();
     let sp = specs();
     let base =
-        ["decompile-all", bin.as_str(), "--max-fn-seconds", "0", "--sleighpath", sp.as_str()];
+        ["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--max-fn-seconds", "0", "--sleighpath", sp.as_str()];
     let (want, stderr, ok) = run_kuna(&base);
     if !ok {
         panic!("kuna decompile-all failed: {stderr}");
@@ -4381,7 +4381,7 @@ fn jobs_preserves_namespaced_cpp_callee_names() {
 fn jobs_auto_and_the_plain_c_surface_match_serial() {
     let bin = fauxware();
     let sp = specs();
-    let base: Vec<&str> = ["decompile-all", bin.as_str(), "--max-fn-seconds", "0", "--sleighpath", sp.as_str()]
+    let base: Vec<&str> = ["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--max-fn-seconds", "0", "--sleighpath", sp.as_str()]
         .into_iter()
         .chain(SERIAL_ORDER_OFF)
         .collect();
@@ -4429,7 +4429,7 @@ fn jobs_auto_fits_the_cgroup_memory_cap() {
     let env = [("KUNA_CGROUP_ROOT", root.path().to_str().unwrap())];
     let bin = fauxware();
     let sp = specs();
-    let base: Vec<&str> = ["decompile-all", bin.as_str(), "--max-fn-seconds", "0", "--sleighpath", sp.as_str()]
+    let base: Vec<&str> = ["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--max-fn-seconds", "0", "--sleighpath", sp.as_str()]
         .into_iter()
         .chain(SERIAL_ORDER_OFF)
         .collect();
@@ -4484,7 +4484,7 @@ fn jobs_names_synthesized_structs_as_the_serial_run_does() {
             .to_string();
         for json in [false, true] {
             let mut base = vec![
-                "decompile-all", bin.as_str(), "--max-fn-seconds", "0", "--sleighpath", &sp,
+                "decompile-all", "--option", "naturalops", "off", bin.as_str(), "--max-fn-seconds", "0", "--sleighpath", &sp,
                 "--option", "protoorder", "off",
             ];
             if json {
@@ -4535,7 +4535,7 @@ fn jobs_a_stall_in_the_ordered_structsynth_worker_blames_the_function_that_stall
         .to_str()
         .unwrap()
         .to_string();
-    let args = ["decompile-all", bin.as_str(), "--json", "--max-fn-seconds", "1", "--sleighpath", sp.as_str(),
+    let args = ["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--json", "--max-fn-seconds", "1", "--sleighpath", sp.as_str(),
         "--option", "protoorder", "off", "--jobs", "2"];
     let started = Instant::now();
     let (got, stderr, ok) = run_kuna_env_with_timeout(
@@ -4574,7 +4574,7 @@ fn jobs_falls_back_when_a_worker_cannot_install_the_replayed_structures() {
         .to_string();
     // The serial side runs `--option protoorder off`: the callee-first order is
     // the serial run a pool cannot take, here as everywhere else.
-    let base = ["decompile-all", bin.as_str(), "--max-fn-seconds", "0", "--sleighpath", sp.as_str(),
+    let base = ["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--max-fn-seconds", "0", "--sleighpath", sp.as_str(),
         "--option", "protoorder", "off"];
     let (want, stderr, ok) = run_kuna(&base);
     if !ok {
@@ -4606,7 +4606,7 @@ fn jobs_falls_back_when_a_structure_holds_a_type_other_workers_lack() {
         .to_str()
         .unwrap()
         .to_string();
-    let base = ["decompile-all", bin.as_str(), "--max-fn-seconds", "0", "--sleighpath", sp.as_str(),
+    let base = ["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--max-fn-seconds", "0", "--sleighpath", sp.as_str(),
         "--option", "protoorder", "off"];
     let (want, stderr, ok) = run_kuna(&base);
     if !ok {
@@ -4634,7 +4634,7 @@ fn jobs_structsynth_off_is_the_serial_structsynth_off_document() {
     let sp = specs();
     let off = [
         "decompile-all",
-        bin.as_str(),
+        "--option", "naturalops", "off", bin.as_str(),
         "--max-fn-seconds",
         "0",
         "--sleighpath",
@@ -4665,7 +4665,7 @@ fn jobs_refuses_what_a_pool_cannot_carry() {
     let bin = fauxware();
     let (_, stderr, ok) = run_kuna(&[
         "decompile-all",
-        &bin,
+        "--option", "naturalops", "off", &bin,
         "--json",
         "--jobs",
         "4",
@@ -4678,13 +4678,13 @@ fn jobs_refuses_what_a_pool_cannot_carry() {
     assert!(stderr.contains("--assert and --jobs"), "the refusal must say why:\n{stderr}");
 
     let (_, stderr, ok) =
-        run_kuna(&["decompile-all", &bin, "--json", "--jobs", "0", "--sleighpath", &specs()]);
+        run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--json", "--jobs", "0", "--sleighpath", &specs()]);
     assert!(!ok, "--jobs 0 must be refused");
     assert!(stderr.contains("--jobs"), "the refusal must name the flag:\n{stderr}");
 
     let (_, stderr, ok) = run_kuna(&[
         "decompile-all",
-        &bin,
+        "--option", "naturalops", "off", &bin,
         "--json",
         "--jobs",
         "2",
@@ -4710,7 +4710,7 @@ fn jobs_leaves_no_scratch_directory_behind() {
         .env_remove("KUNA_SLACOMP")
         .args([
             "decompile-all",
-            &bin,
+            "--option", "naturalops", "off", &bin,
             "--json",
             "--max-fn-seconds",
             "0",
@@ -4754,7 +4754,7 @@ fn jobs_preserves_live_scratch_owners_and_reaps_released_locks() {
                 .env("TMPDIR", base.path())
                 .env("TMP", base.path())
                 .env("TEMP", base.path())
-                .args(["decompile-all", &fauxware(), "--json", "--jobs", "2", "--sleighpath", &specs()])
+                .args(["decompile-all", "--option", "naturalops", "off", &fauxware(), "--json", "--jobs", "2", "--sleighpath", &specs()])
                 .args(SERIAL_ORDER_OFF),
         )
     };
@@ -4814,7 +4814,7 @@ fn killing_the_parent_takes_the_workers_and_the_scratch_dir_with_it() {
         .env_remove("KUNA_SLACOMP")
         .args([
             "decompile-all",
-            &bin,
+            "--option", "naturalops", "off", &bin,
             "--json",
             "--max-fn-seconds",
             "0",
@@ -4895,7 +4895,7 @@ fn recovered_count(stderr: &str) -> Option<usize> {
 /// The serial `decompile-all --json` document of `fauxware`.
 fn fauxware_serial_json() -> String {
     let (bin, sp) = (fauxware(), specs());
-    let args: Vec<&str> = ["decompile-all", &bin, "--json", "--max-fn-seconds", "0", "--sleighpath", &sp]
+    let args: Vec<&str> = ["decompile-all", "--option", "naturalops", "off", &bin, "--json", "--max-fn-seconds", "0", "--sleighpath", &sp]
         .into_iter()
         .chain(SERIAL_ORDER_OFF)
         .collect();
@@ -4914,7 +4914,7 @@ fn fauxware_pooled_with_fault(fault: &str, max_fn_seconds: &str) -> (String, Str
     let sp = specs();
     let args: Vec<&str> = [
         "decompile-all",
-        bin.as_str(),
+        "--option", "naturalops", "off", bin.as_str(),
         "--json",
         "--max-fn-seconds",
         max_fn_seconds,
@@ -5014,7 +5014,7 @@ fn jobs_a_transient_worker_death_loses_nothing() {
 fn a_render_panic_leaves_later_functions_on_the_configured_printer() {
     let (bin, sp) = (fauxware(), specs());
     let run: Vec<&str> =
-        ["decompile-all", &bin, "--json", "--max-fn-seconds", "0", "--sleighpath", &sp]
+        ["decompile-all", "--option", "naturalops", "off", &bin, "--json", "--max-fn-seconds", "0", "--sleighpath", &sp]
             .into_iter()
             .chain(SERIAL_ORDER_OFF)
             .chain(["--option", "indentincrement", "4"])
@@ -5054,7 +5054,7 @@ fn a_render_panic_leaves_later_functions_on_the_configured_printer() {
 fn a_jump_table_recovery_panic_is_the_functions_error() {
     let (bin, sp) = (common::fixture("switchtable_x86_64"), specs());
     let run: Vec<&str> =
-        ["decompile-all", &bin, "--json", "--max-fn-seconds", "0", "--sleighpath", &sp]
+        ["decompile-all", "--option", "naturalops", "off", &bin, "--json", "--max-fn-seconds", "0", "--sleighpath", &sp]
             .into_iter()
             .chain(SERIAL_ORDER_OFF)
             .collect();
@@ -5222,7 +5222,7 @@ fn jobs_rerunning_a_dead_worker_never_loops() {
     let sp = specs();
     let args = [
         "decompile-all",
-        bin.as_str(),
+        "--option", "naturalops", "off", bin.as_str(),
         "--json",
         "--max-fn-seconds",
         "0",
@@ -5279,7 +5279,7 @@ fn jobs_a_worker_that_dies_in_its_load_loses_nothing() {
     let bin = fauxware();
     let sp = specs();
     let args = [
-        "decompile-all", bin.as_str(), "--json", "--max-fn-seconds", "0", "--sleighpath",
+        "decompile-all", "--option", "naturalops", "off", bin.as_str(), "--json", "--max-fn-seconds", "0", "--sleighpath",
         sp.as_str(), "--jobs", "2", "--jobs-chunk", "1",
     ];
     let cap = Duration::from_secs(240);
@@ -5474,7 +5474,7 @@ fn a_dead_lane_falls_back_to_the_serial_walk() {
 fn jobs_decode_lanes_agree_with_serial_on_decompile_all() {
     let bin = fauxware();
     let sp = specs();
-    let base: Vec<&str> = ["decompile-all", bin.as_str(), "--json", "--max-fn-seconds", "0", "--sleighpath", &sp]
+    let base: Vec<&str> = ["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--json", "--max-fn-seconds", "0", "--sleighpath", &sp]
         .into_iter()
         .chain(SERIAL_ORDER_OFF)
         .collect();
@@ -5575,7 +5575,7 @@ fn functions_takes_jobs_with_a_raw_image() {
     // the workers cannot carry.
     let (_, stderr, ok) = run_kuna(&[
         "decompile-all",
-        &bin,
+        "--option", "naturalops", "off", &bin,
         "--json",
         "--sleighpath",
         &sp,
@@ -5642,7 +5642,7 @@ fn a_sign_contested_synthesized_field_round_trips_through_the_printed_c() {
         .to_string();
     let sp = specs();
     let (stdout, stderr, ok) = run_kuna(&[
-        "decompile-all", &bin, "--functions", "f", "--option", "structdefs", "on", "--sleighpath", &sp,
+        "decompile-all", "--option", "naturalops", "off", &bin, "--functions", "f", "--option", "structdefs", "on", "--sleighpath", &sp,
     ]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     assert!(stdout.contains("unsigned short field_0xc;"), "{stdout}");
@@ -5694,7 +5694,7 @@ fn a_float_and_integer_union_field_round_trips_through_the_printed_c() {
         .to_string();
     let sp = specs();
     let (stdout, stderr, ok) = run_kuna(&[
-        "decompile-all", &bin, "--functions", "vread", "--option", "structdefs", "on", "--sleighpath", &sp,
+        "decompile-all", "--option", "naturalops", "off", &bin, "--functions", "vread", "--option", "structdefs", "on", "--sleighpath", &sp,
     ]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     assert!(stdout.contains("char field_0x8[8];"), "{stdout}");
@@ -5758,7 +5758,7 @@ fn a_zero_extended_narrow_load_round_trips_through_the_printed_c() {
         (&["--option", "structdefs", "on"], "sink(a0->field_0x68);"),
     ];
     for (extra, call) in arms {
-        let mut args = vec!["decompile-all", bin.as_str(), "--functions", "f", "--sleighpath", sp.as_str()];
+        let mut args = vec!["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--functions", "f", "--sleighpath", sp.as_str()];
         args.extend_from_slice(extra);
         let (stdout, stderr, ok) = run_kuna(&args);
         assert!(ok, "kuna decompile-all failed: {stderr}");
@@ -5862,7 +5862,7 @@ int main(void) {
             .to_string();
         for opt in ["off", "on"] {
             let args = [
-                "decompile-all", bin.as_str(), "--functions", FUNCS, "--sleighpath", sp.as_str(),
+                "decompile-all", "--option", "naturalops", "off", bin.as_str(), "--functions", FUNCS, "--sleighpath", sp.as_str(),
                 "--option", "castimplied", opt, "--option", "castwiden", "off",
             ];
             let (stdout, stderr, ok) = run_kuna(&args);
@@ -6021,14 +6021,14 @@ int main(void) {
         };
         for opt in ["off", "on"] {
             let args = [
-                "decompile-all", bin.as_str(), "--functions", funcs, "--sleighpath", sp.as_str(),
+                "decompile-all", "--option", "naturalops", "off", bin.as_str(), "--functions", funcs, "--sleighpath", sp.as_str(),
                 "--option", "structdefs", "on", "--option", "fieldtype", opt, "--option", "libctypes", "opaque",
             ];
             let (stdout, stderr, ok) = run_kuna(&args);
             assert!(ok, "kuna decompile-all failed: {stderr}");
             if fixture == "fieldtype_gcc_O0_x86_64" {
                 let args = [
-                    "decompile-all", bin.as_str(), "--functions", "buf_shift,ent_release,ops_run,range_walk",
+                    "decompile-all", "--option", "naturalops", "off", bin.as_str(), "--functions", "buf_shift,ent_release,ops_run,range_walk",
                     "--sleighpath", sp.as_str(), "--option", "structdefs", "on", "--option", "fieldtype", opt,
                     "--option", "libctypes", "opaque",
                 ];
@@ -6158,7 +6158,7 @@ int main(void) {
     assert!(!compilers.is_empty(), "the round trip requires a C compiler");
     for arm in ["glibc", "opaque"] {
         let args = [
-            "decompile-all", bin.as_str(), "--functions", "port_of,scope_of", "--sleighpath", sp.as_str(),
+            "decompile-all", "--option", "naturalops", "off", bin.as_str(), "--functions", "port_of,scope_of", "--sleighpath", sp.as_str(),
             "--option", "structdefs", "on", "--option", "libctypes", arm,
         ];
         let (stdout, stderr, ok) = run_kuna(&args);
@@ -6316,7 +6316,7 @@ int main(void) {
         // declared pointers, and the printed C must still compute the same values.
         for (elem, opt) in [("off", "off"), ("off", "on"), ("on", "off"), ("on", "on")] {
             let args = [
-                "decompile-all", bin.as_str(), "--functions", FUNCS, "--sleighpath", sp.as_str(),
+                "decompile-all", "--option", "naturalops", "off", bin.as_str(), "--functions", FUNCS, "--sleighpath", sp.as_str(),
                 "--option", "castternary", opt, "--option", "castwiden", "off", "--option", "elemptr", elem,
             ];
             let (stdout, stderr, ok) = run_kuna(&args);
@@ -6571,7 +6571,7 @@ int main(void) {
             .to_string();
         for (arm, opt) in ["off", "on", "literal"].into_iter().enumerate() {
             let args = [
-                "decompile-all", bin.as_str(), "--functions", FUNCS, "--sleighpath", sp.as_str(),
+                "decompile-all", "--option", "naturalops", "off", bin.as_str(), "--functions", FUNCS, "--sleighpath", sp.as_str(),
                 "--option", "castwiden", opt, "--option", "structdefs", "on",
             ];
             let (stdout, stderr, ok) = run_kuna(&args);
@@ -6889,7 +6889,7 @@ int main(void) {
         let mut printed: Vec<String> = Vec::new();
         for opt in ["off", "on"] {
             let args = [
-                "decompile-all", bin.as_str(), "--functions", funcs, "--sleighpath", sp.as_str(),
+                "decompile-all", "--option", "naturalops", "off", bin.as_str(), "--functions", funcs, "--sleighpath", sp.as_str(),
                 "--option", "castsign", opt, "--option", "castwiden", "off",
             ];
             let (stdout, stderr, ok) = run_kuna(&args);
@@ -6953,7 +6953,7 @@ int main(void) {
         .iter()
         .map(|opt| {
             let args = [
-                "decompile-all", bin.as_str(), "--functions", WRAP_FUNCS, "--sleighpath", sp.as_str(),
+                "decompile-all", "--option", "naturalops", "off", bin.as_str(), "--functions", WRAP_FUNCS, "--sleighpath", sp.as_str(),
                 "--language", "rust", "--option", "castsign", opt,
             ];
             let (stdout, stderr, ok) = run_kuna(&args);
@@ -7100,7 +7100,7 @@ int main(void) {
         let mut printed: Vec<String> = Vec::new();
         for opt in ["off", "on"] {
             let args = [
-                "decompile-all", bin.as_str(), "--functions", funcs, "--sleighpath", sp.as_str(),
+                "decompile-all", "--option", "naturalops", "off", bin.as_str(), "--functions", funcs, "--sleighpath", sp.as_str(),
                 "--option", "castobject", opt, "--option", "returndup", "on",
             ];
             let (stdout, stderr, ok) = run_kuna(&args);
@@ -7185,7 +7185,7 @@ fn castsign_leaves_a_locked_declaration_alone() {
     for (name, func, assertion, unlocked, locked) in asserted {
         let bin = fixture(name);
         let (stdout, stderr, ok) =
-            run_kuna(&["decompile", &bin, func, "--sleighpath", &sp, "--option", "castsign", "on"]);
+            run_kuna(&["decompile", "--option", "naturalops", "off", &bin, func, "--sleighpath", &sp, "--option", "castsign", "on"]);
         assert!(ok, "kuna decompile failed: {stderr}");
         let semantic = without_variable_sources(&stdout);
         for want in unlocked {
@@ -7193,7 +7193,7 @@ fn castsign_leaves_a_locked_declaration_alone() {
         }
         for opt in ["on", "off"] {
             let args = [
-                "decompile", bin.as_str(), func, "--sleighpath", sp.as_str(), "--assert", assertion,
+                "decompile", "--option", "naturalops", "off", bin.as_str(), func, "--sleighpath", sp.as_str(), "--assert", assertion,
                 "--option", "castsign", opt,
             ];
             let (stdout, stderr, ok) = run_kuna(&args);
@@ -7211,7 +7211,7 @@ fn castsign_leaves_a_locked_declaration_alone() {
     let locked: &[&str] = &["\n  unsigned long n; // stack - 0x10", "if (0 <= (long)n)\n    return 1;"];
     for opt in ["on", "off"] {
         let args = [
-            "decompile-all", dwarf.as_str(), "--functions", "sign_of", "--sleighpath", sp.as_str(),
+            "decompile-all", "--option", "naturalops", "off", dwarf.as_str(), "--functions", "sign_of", "--sleighpath", sp.as_str(),
             "--option", "castsign", opt,
         ];
         let (stdout, stderr, ok) = run_kuna(&args);
@@ -7229,7 +7229,7 @@ fn castsign_leaves_a_locked_declaration_alone() {
     );
     if strip.is_some() {
         let args = [
-            "decompile-all", stripped.to_str().unwrap(), "--functions", "sign_of", "--sleighpath",
+            "decompile-all", "--option", "naturalops", "off", stripped.to_str().unwrap(), "--functions", "sign_of", "--sleighpath",
             sp.as_str(), "--option", "castsign", "on",
         ];
         let (stdout, stderr, ok) = run_kuna(&args);
@@ -7288,7 +7288,7 @@ fn a_pointer_plus_whole_elements_round_trips_through_the_printed_c() {
         let bin = bin.to_str().unwrap();
         for (arm, headless) in [("on", "off"), ("off", "off"), ("on", "any")] {
             let args = [
-                "decompile-all", bin, "--sleighpath", sp.as_str(),
+                "decompile-all", "--option", "naturalops", "off", bin, "--sleighpath", sp.as_str(),
                 "--option", "structdefs", "on", "--option", "castarith", arm,
                 "--option", "structheadless", headless,
             ];
@@ -7420,7 +7420,7 @@ fn a_variable_index_and_a_byte_pointer_difference_round_trip_through_the_printed
         // them first, and the printed C must still compute the same values.
         for (elem, arm) in [("off", "on"), ("off", "off"), ("on", "on"), ("on", "off")] {
             let args = [
-                "decompile-all", bin, "--sleighpath", sp.as_str(), "--option", "castindex", arm, "--option",
+                "decompile-all", "--option", "naturalops", "off", bin, "--sleighpath", sp.as_str(), "--option", "castindex", arm, "--option",
                 "castwiden", "off", "--option", "elemptr", elem,
             ];
             let (stdout, stderr, ok) = run_kuna(&args);
@@ -7534,7 +7534,7 @@ fn an_enum_element_keeps_the_integer_form_and_round_trips() {
     let have_cc = process::optional_output(Command::new("cc").arg("--version")).is_some();
     let decompile = |bin: &str, arm: &str| -> String {
         let args = [
-            "decompile-all", bin, "--sleighpath", sp.as_str(),
+            "decompile-all", "--option", "naturalops", "off", bin, "--sleighpath", sp.as_str(),
             "--option", "structdefs", "on", "--option", "castarith", arm,
         ];
         let (stdout, stderr, ok) = run_kuna(&args);
@@ -7987,7 +7987,7 @@ fn a_call_in_a_short_circuit_operand_round_trips_through_the_printed_c() {
             .unwrap()
             .to_string();
         let (stdout, stderr, ok) =
-            run_kuna(&["decompile-all", bin.as_str(), "--functions", "w1f,w4f", "--sleighpath", sp.as_str()]);
+            run_kuna(&["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--functions", "w1f,w4f", "--sleighpath", sp.as_str()]);
         assert!(ok, "kuna decompile-all failed on {name}: {stderr}");
         for w in want {
             assert!(stdout.contains(w), "{name}: missing `{w}`:\n{stdout}");
@@ -8045,7 +8045,7 @@ fn a_load_is_not_printed_after_a_store_into_its_bytes() {
     let sp = specs();
     let (stdout, stderr, ok) = run_kuna(&[
         "decompile-all",
-        bin.as_str(),
+        "--option", "naturalops", "off", bin.as_str(),
         "--functions",
         "inside,below,after,before,indexed,next",
         "--sleighpath",
@@ -8140,7 +8140,7 @@ fn a_split_load_is_not_moved_past_a_store_or_a_call() {
     let sp = specs();
     let (stdout, stderr, ok) = run_kuna(&[
         "decompile-all",
-        bin.as_str(),
+        "--option", "naturalops", "off", bin.as_str(),
         "--functions",
         "intospan,otherptr,acrosscall,plain",
         "--sleighpath",
@@ -8274,7 +8274,7 @@ fn a_calls_own_return_address_push_is_part_of_the_call() {
     let sp = specs();
     for (build, pushes, call_next) in builds {
         let bin = fx.join(format!("callpush_{build}_x86_64"));
-        let args = ["decompile-all", bin.to_str().unwrap(), "--sleighpath", sp.as_str()];
+        let args = ["decompile-all", "--option", "naturalops", "off", bin.to_str().unwrap(), "--sleighpath", sp.as_str()];
         let (stdout, stderr, ok) = run_kuna(&args);
         assert!(ok, "kuna decompile-all failed: {stderr}");
         let mut body = String::new();
@@ -8534,7 +8534,7 @@ int main(void) {
         let mut listings: Vec<String> = Vec::new();
         for opt in ["off", "on"] {
             let args = [
-                "decompile-all", bin.as_str(), "--sleighpath", sp.as_str(), "--option", "callrettype", opt,
+                "decompile-all", "--option", "naturalops", "off", bin.as_str(), "--sleighpath", sp.as_str(), "--option", "callrettype", opt,
                 "--option", "returndup", "on",
             ];
             let (stdout, stderr, ok) = run_kuna(&args);
@@ -8693,7 +8693,7 @@ int main(void) {
             .to_string();
         for opt in ["off", "on"] {
             let args = [
-                "decompile-all", bin.as_str(), "--sleighpath", sp.as_str(), "--option", "callrettype", opt,
+                "decompile-all", "--option", "naturalops", "off", bin.as_str(), "--sleighpath", sp.as_str(), "--option", "callrettype", opt,
                 "--option", "returndup", "on",
             ];
             let (stdout, stderr, ok) = run_kuna(&args);
@@ -9163,7 +9163,7 @@ fn element_pointers_under_jobs_match_the_serial_run() {
         .to_string();
     let sp = specs();
     let off = ["--sleighpath", sp.as_str(), "--option", "protoorder", "off"];
-    let serial: Vec<&str> = ["decompile-all", bin.as_str()].iter().chain(off.iter()).copied().collect();
+    let serial: Vec<&str> = ["decompile-all", "--option", "naturalops", "off", bin.as_str()].iter().chain(off.iter()).copied().collect();
     let (want, stderr, ok) = run_kuna(&serial);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     let mut pooled = serial.clone();
@@ -9173,7 +9173,7 @@ fn element_pointers_under_jobs_match_the_serial_run() {
     assert_eq!(got, want, "--jobs 4 moved the elemptr fixture's document");
     assert!(got.contains("dat_300053e8 += 4;"), "the byte step on gp:\n{got}");
     assert!(!got.contains("dat_300053e8["), "gp is indexed as an array without a batch:\n{got}");
-    let (callee_first, _, ok) = run_kuna(&["decompile-all", bin.as_str(), "--sleighpath", sp.as_str()]);
+    let (callee_first, _, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--sleighpath", sp.as_str()]);
     assert!(ok);
     assert!(callee_first.contains("dat_300053e0[dat_30005080[v2]] = (char)v2;"), "{callee_first}");
 
@@ -9339,7 +9339,7 @@ int main(void) {
             .unwrap()
             .to_string();
         let (stdout, stderr, ok) =
-            run_kuna(&["decompile-all", bin.as_str(), "--functions", FUNCS, "--sleighpath", sp.as_str()]);
+            run_kuna(&["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--functions", FUNCS, "--sleighpath", sp.as_str()]);
         assert!(ok, "kuna decompile-all failed on {fixture}: {stderr}");
         for (name, arity) in ARITY {
             let decl = stdout
@@ -9445,7 +9445,7 @@ fn a_value_read_by_a_sign_sensitive_op_is_not_re_read_from_a_global() {
             .then(|| String::from_utf8_lossy(&process::required_output(&mut Command::new(&bin)).stdout).to_string());
         let funcs = format!("{FUNCS}{extra}");
         let (stdout, stderr, ok) =
-            run_kuna(&["decompile-all", bin.as_str(), "--functions", funcs.as_str(), "--sleighpath", sp.as_str()]);
+            run_kuna(&["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--functions", funcs.as_str(), "--sleighpath", sp.as_str()]);
         assert!(ok, "kuna decompile-all failed on {fixture}: {stderr}");
         assert!(
             !stdout.contains("v1 = sink >> 4")
@@ -9525,7 +9525,7 @@ fn a_big_endian_register_pair_round_trips_through_the_printed_c() {
             .to_str()
             .unwrap()
             .to_string();
-        let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp, "--option", "bejoin", "on"]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp, "--option", "bejoin", "on"]);
         assert!(ok, "kuna decompile-all {fixture} failed: {stderr}");
         let printed = callrettype_functions(&stdout, funcs);
         let decls: String = printed
@@ -9638,7 +9638,7 @@ fn an_argument_carried_across_a_call_into_the_low_word_is_returned() {
             .to_str()
             .unwrap()
             .to_string();
-        let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp, "--option", "bejoin", "on"]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp, "--option", "bejoin", "on"]);
         assert!(ok, "kuna decompile-all {fixture} failed: {stderr}");
         let printed = callrettype_functions(&stdout, &["carry_b", "carry_if", "carry_low"]);
         let sigs: Vec<&str> = printed.split("// Function: ").skip(1).filter_map(|part| part.lines().nth(1)).collect();
@@ -9690,7 +9690,7 @@ fn an_avr_register_pair_joins_high_byte_first_as_a_value() {
     let sp = specs();
     let (stdout, stderr, ok) = run_kuna(&[
         "decompile-all",
-        &bin,
+        "--option", "naturalops", "off", &bin,
         "--raw-image",
         "--target",
         "avr8:LE:16:default:gcc",
@@ -9788,7 +9788,7 @@ fn a_big_endian_function_returning_one_register_keeps_it() {
             .to_str()
             .unwrap()
             .to_string();
-        let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp, "--option", "bejoin", "on"]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp, "--option", "bejoin", "on"]);
         assert!(ok, "kuna decompile-all {fixture} failed: {stderr}");
         let printed = callrettype_functions(&stdout, funcs);
         let sigs: Vec<&str> = printed.split("// Function: ").skip(1).filter_map(|part| part.lines().nth(1)).collect();
@@ -9866,7 +9866,7 @@ fn a_low_word_a_sparc_function_returns_on_purpose_is_part_of_the_value() {
             .to_str()
             .unwrap()
             .to_string();
-        let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp, "--option", "bejoin", "on"]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp, "--option", "bejoin", "on"]);
         assert!(ok, "kuna decompile-all {fixture} failed: {stderr}");
         let printed = callrettype_functions(&stdout, &names);
         let sigs: Vec<&str> = printed
@@ -9923,7 +9923,7 @@ fn a_64_bit_comparison_keeps_its_int_result_in_the_first_register() {
             .to_str()
             .unwrap()
             .to_string();
-        let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp, "--option", "bejoin", "on"]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp, "--option", "bejoin", "on"]);
         assert!(ok, "kuna decompile-all {fixture} failed: {stderr}");
         let printed = callrettype_functions(&stdout, &FUNCS);
         let sigs: Vec<&str> = printed.split("// Function: ").skip(1).filter_map(|part| part.lines().nth(1)).collect();
@@ -9994,7 +9994,7 @@ fn bejoin_reads_an_ints_stale_low_half_as_the_long_long_it_matches() {
             let funcs: Vec<&str> =
                 if proven { funcs.iter().copied().chain(["uwide_mul", "mulhi"]).collect() } else { funcs.to_vec() };
             let funcs = &funcs[..];
-            let mut args = vec!["decompile-all", bin.as_str(), "--sleighpath", sp.as_str()];
+            let mut args = vec!["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--sleighpath", sp.as_str()];
             if mode != "evidence" {
                 args.extend(["--option", "bejoin", mode]);
             }
@@ -10087,7 +10087,7 @@ fn a_branch_chosen_flag_or_an_int_truncation_keeps_its_int_in_the_first_register
         ("bejoin_trunc_arm32_be_O0.o", &ALL[..]),
     ] {
         let bin = fixtures.join(fixture).to_str().unwrap().to_string();
-        let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp, "--option", "bejoin", "on"]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp, "--option", "bejoin", "on"]);
         assert!(ok, "kuna decompile-all {fixture} failed: {stderr}");
         let printed = callrettype_functions(&stdout, funcs);
         let sigs: Vec<&str> = printed
@@ -10189,7 +10189,7 @@ fn a_range_check_returning_any_literal_or_flag_keeps_its_int_in_the_first_regist
     ] {
         let funcs: Vec<&str> = names.iter().copied().filter(|f| !skip.contains(f)).collect();
         let bin = fixtures.join(fixture).to_str().unwrap().to_string();
-        let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp, "--option", "bejoin", "on"]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp, "--option", "bejoin", "on"]);
         assert!(ok, "kuna decompile-all {fixture} failed: {stderr}");
         let printed = callrettype_functions(&stdout, &funcs);
         let sigs: Vec<&str> = printed
@@ -10254,7 +10254,7 @@ fn a_division_by_a_constant_keeps_its_quotient_in_the_first_register() {
     let source = std::fs::read_to_string(fixtures.join("bejoin_div.c")).unwrap();
     for fixture in ["bejoin_div_arm32_be_O0.o", "bejoin_div_arm32_be_v6_Os.o", "bejoin_div_arm32_be_v7_O2.o"] {
         let bin = fixtures.join(fixture).to_str().unwrap().to_string();
-        let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp, "--option", "bejoin", "on"]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp, "--option", "bejoin", "on"]);
         assert!(ok, "kuna decompile-all {fixture} failed: {stderr}");
         let printed = callrettype_functions(&stdout, &ALL);
         let sigs: Vec<&str> = printed.split("// Function: ").skip(1).filter_map(|part| part.lines().nth(1)).collect();
@@ -10327,7 +10327,7 @@ fn a_shift_that_carries_into_the_first_register_keeps_the_int() {
     let source = std::fs::read_to_string(fixtures.join("bejoin_shr.c")).unwrap();
     for fixture in ["bejoin_shr_arm32_be_O0.o", "bejoin_shr_arm32_be_v6_Os.o", "bejoin_shr_arm32_be_v7_O2.o"] {
         let bin = fixtures.join(fixture).to_str().unwrap().to_string();
-        let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp, "--option", "bejoin", "on"]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp, "--option", "bejoin", "on"]);
         assert!(ok, "kuna decompile-all {fixture} failed: {stderr}");
         let printed = callrettype_functions(&stdout, &ALL);
         let sigs: Vec<&str> = printed
@@ -10404,7 +10404,7 @@ fn an_unrecovered_switch_keeps_a_pointers_register() {
     let bin = fixtures.join("bejoin_jump_mips32_O2.o").to_str().unwrap().to_string();
     let mut listings = Vec::new();
     for on in [true, false] {
-        let mut args = vec!["decompile-all", bin.as_str(), "--sleighpath", sp.as_str()];
+        let mut args = vec!["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--sleighpath", sp.as_str()];
         args.extend(["--option", "bejoin", if on { "on" } else { "off" }]);
         let (stdout, stderr, ok) = run_kuna(&args);
         assert!(ok, "kuna decompile-all bejoin_jump_mips32_O2.o (bejoin {on}) failed: {stderr}");
@@ -10458,15 +10458,15 @@ fn bejoin_evidence_reads_a_callee_pair_alike_in_every_run() {
     ];
     for (fixture, callers) in cases {
         let bin = fixtures.join(fixture).to_str().unwrap().to_string();
-        let (full, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp]);
+        let (full, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp]);
         assert!(ok, "kuna decompile-all {fixture} failed: {stderr}");
-        let (jobs, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp, "--jobs", "2"]);
+        let (jobs, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp, "--jobs", "2"]);
         assert!(ok, "kuna decompile-all {fixture} --jobs 2 failed: {stderr}");
         for &caller in callers {
             let callee = if caller == "D_mix" { "widen" } else { "self" };
-            let (narrowed, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp, "--functions", caller]);
+            let (narrowed, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp, "--functions", caller]);
             assert!(ok, "kuna decompile-all {fixture} --functions {caller} failed: {stderr}");
-            let (single, stderr, ok) = run_kuna(&["decompile", &bin, caller, "--sleighpath", &sp]);
+            let (single, stderr, ok) = run_kuna(&["decompile", "--option", "naturalops", "off", &bin, caller, "--sleighpath", &sp]);
             assert!(ok, "kuna decompile {fixture} {caller} failed: {stderr}");
             let runs = [
                 ("all", callrettype_functions(&full, &[caller])),
@@ -10530,14 +10530,14 @@ fn bejoin_callers_read_a_pair_alike_in_every_run() {
     for (fixture, pair) in [("bejoin_callers_ppc32_O2", "// r3:r4"), ("bejoin_callers_arm32_be_O2.o", "// r0:r1")] {
         let bin = fixtures.join(fixture).to_str().unwrap().to_string();
         let run = |extra: &[&str]| {
-            let mut args = vec!["decompile-all", bin.as_str(), "--sleighpath", sp.as_str()];
+            let mut args = vec!["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--sleighpath", sp.as_str()];
             args.extend_from_slice(extra);
             let (out, stderr, ok) = run_kuna(&args);
             assert!(ok, "kuna decompile-all {fixture} {extra:?} failed: {stderr}");
             out
         };
         let single = |f: &str, extra: &[&str]| {
-            let mut args = vec!["decompile", bin.as_str(), f, "--sleighpath", sp.as_str()];
+            let mut args = vec!["decompile", "--option", "naturalops", "off", bin.as_str(), f, "--sleighpath", sp.as_str()];
             args.extend_from_slice(extra);
             let (out, stderr, ok) = run_kuna(&args);
             assert!(ok, "kuna decompile {fixture} {f} failed: {stderr}");
@@ -10641,7 +10641,7 @@ fn bejoin_callers_ignore_code_a_call_does_not_return_to() {
     for (fixture, funcs, expect) in cases {
         let bin = fixtures.join(fixture).to_str().unwrap().to_string();
         let run = |extra: &[&str]| {
-            let mut args = vec!["decompile-all", bin.as_str(), "--sleighpath", sp.as_str()];
+            let mut args = vec!["decompile-all", "--option", "naturalops", "off", bin.as_str(), "--sleighpath", sp.as_str()];
             args.extend_from_slice(extra);
             let (out, stderr, ok) = run_kuna(&args);
             assert!(ok, "kuna decompile-all {fixture} {extra:?} failed: {stderr}");
@@ -10652,7 +10652,7 @@ fn bejoin_callers_ignore_code_a_call_does_not_return_to() {
             text.split_once('\n').map(|(_, b)| b.trim().to_string()).unwrap_or_default()
         };
         let single = |f: &str, extra: &[&str]| {
-            let mut args = vec!["decompile", bin.as_str(), f, "--sleighpath", sp.as_str()];
+            let mut args = vec!["decompile", "--option", "naturalops", "off", bin.as_str(), f, "--sleighpath", sp.as_str()];
             args.extend_from_slice(extra);
             let (out, stderr, ok) = run_kuna(&args);
             assert!(ok, "kuna decompile {fixture} {f} failed: {stderr}");
@@ -10692,7 +10692,7 @@ fn a_value_only_a_no_return_path_reads_proves_nothing() {
     let names = ["chk", "chk2", "zk"];
     let run = |mode: &str| {
         let (stdout, stderr, ok) =
-            run_kuna(&["decompile-all", &bin, "--sleighpath", &sp, "--functions", "chk,chk2,zk", "--option", "bejoin", mode]);
+            run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp, "--functions", "chk,chk2,zk", "--option", "bejoin", mode]);
         assert!(ok, "kuna decompile-all bejoin_noreturn_mips32_Os ({mode}) failed: {stderr}");
         stdout
     };
@@ -10749,7 +10749,7 @@ fn an_int_kept_in_a_stack_slot_proves_no_loaded_pair() {
         .unwrap()
         .to_string();
     let run = |mode: &str| {
-        let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp, "--option", "bejoin", mode]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp, "--option", "bejoin", mode]);
         assert!(ok, "kuna decompile-all bejoin_reload_arm32_be_O0.o ({mode}) failed: {stderr}");
         stdout
     };
@@ -10826,7 +10826,7 @@ fn an_int_worked_out_from_the_high_half_of_a_temporary_keeps_it() {
         ("bejoin_hiop_mips32_clang_O0.o", &["xy_hi_and", "xx_hi_xor", "xy_add", "pack8"][..]),
     ] {
         let bin = fixtures_dir.join(fixture).to_str().unwrap().to_string();
-        let (stdout, stderr, ok) = run_kuna(&["decompile-all", &bin, "--sleighpath", &sp, "--option", "bejoin", "on"]);
+        let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", &bin, "--sleighpath", &sp, "--option", "bejoin", "on"]);
         assert!(ok, "kuna decompile-all {fixture} failed: {stderr}");
         let checked: Vec<(&str, &str)> = SHAPES.iter().copied().filter(|(f, _)| !skip.contains(f)).collect();
         let names: Vec<&str> = checked.iter().map(|&(f, _)| f).collect();
@@ -10894,7 +10894,7 @@ fn an_aarch64_double_return_leaves_out_the_zero_fill() {
     let sp = specs();
     let fixture = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures/zerofillreturn_a64.o");
     let fixture = fixture.to_str().unwrap();
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", fixture, "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", fixture, "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     for want in ["double scale(int a0,double *a1)", "double recip(int a0)", "double tail(int a0,double *a1)", "return 0.0;"] {
         assert!(stdout.contains(want), "missing `{want}`:\n{stdout}");
@@ -10911,7 +10911,7 @@ fn an_aarch64_double_return_leaves_out_the_zero_fill() {
         assert_eq!(got, "4.875 5.875 0.25 5 0", "{cc}: the printed C computes something else:\n{printed}");
     }
     let fwd = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures/zerofillfwd_a64.o");
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", fwd.to_str().unwrap(), "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", fwd.to_str().unwrap(), "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     let fa = printed_functions(&stdout, &["fa "]);
     let mk = printed_functions(&stdout, &["mk "]);
@@ -10932,7 +10932,7 @@ fn a_tail_call_wrapper_keeps_the_float_its_readers_read() {
     let sp = specs();
     let fixture = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures/voidret_complexpick_a64.o");
     let fixture = fixture.to_str().unwrap();
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", fixture, "--sleighpath", sp.as_str()]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", fixture, "--sleighpath", sp.as_str()]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     for want in ["double pick(double a0)", "return cpart(a0); // tail-call", "v1 = pick(a0);"] {
         assert!(stdout.contains(want), "missing `{want}`:\n{stdout}");
@@ -10952,7 +10952,7 @@ fn a_float_result_held_as_bits_round_trips() {
     let sp = specs();
     let fixture = repo_root().join("decompiler/crates/kuna-analysis/tests/fixtures/floatbits_a64.o");
     let fixture = fixture.to_str().unwrap();
-    let (stdout, stderr, ok) = run_kuna(&["decompile-all", fixture, "--sleighpath", &sp]);
+    let (stdout, stderr, ok) = run_kuna(&["decompile-all", "--option", "naturalops", "off", fixture, "--sleighpath", &sp]);
     assert!(ok, "kuna decompile-all failed: {stderr}");
     for want in ["double getd(int a0,double *a1)", "float getf(int a0,float *a1)"] {
         assert!(stdout.contains(want), "missing `{want}`:\n{stdout}");

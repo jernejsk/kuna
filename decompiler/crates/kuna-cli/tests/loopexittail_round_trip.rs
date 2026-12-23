@@ -105,7 +105,7 @@ fn loop_tail_exit_tests_round_trip_through_the_printed_c() {
     let funcs = FUNCS.join(",");
     let path = common::fixture("loopexittail_gcc_O0_x86_64");
     for value in ["off", "on", "tail", "calltail", "alltail"] {
-        let args = ["decompile-all", path.as_str(), "--functions", funcs.as_str(), "--option", "loopexitcond", value];
+        let args = ["decompile-all", "--option", "naturalops", "off", path.as_str(), "--functions", funcs.as_str(), "--option", "loopexitcond", value];
         let (text, err, rc) = common::run_kuna(&args);
         assert_eq!(rc, 0, "loopexitcond {value}: {err}");
         for &(values, name, line) in SPELLED {

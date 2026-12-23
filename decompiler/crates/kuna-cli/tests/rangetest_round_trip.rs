@@ -128,7 +128,7 @@ fn a_split_range_test_round_trips_through_the_printed_c() {
         // forstep wide would print ctl's step-first loop as a for; the spellings pin the binary's order
         let args = [
             "decompile-all",
-            path.as_str(),
+            "--option", "naturalops", "off", path.as_str(),
             "--functions",
             funcs.as_str(),
             "--option",

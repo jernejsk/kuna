@@ -107,7 +107,7 @@ fn a_select_computed_without_a_branch_round_trips_through_the_printed_c() {
     for (mode, lines) in [("auto", AUTO_LINES), ("ternary", TERNARY_LINES)] {
         let (text, err, rc) = common::run_kuna(&[
             "decompile-all",
-            path.as_str(),
+            "--option", "naturalops", "off", path.as_str(),
             "--functions",
             funcs.as_str(),
             "--option",

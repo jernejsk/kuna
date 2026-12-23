@@ -4382,7 +4382,7 @@ mod mode_tests {
             (kuna_decomp::modes::AUTO_RELIABLE_MIN_BYTES, "reliable"),
             (kuna_decomp::modes::AUTO_FAST_MIN_BYTES, "fast"),
         ] {
-            let mut expected = vec![("ctypes".to_string(), "on".to_string())];
+            let mut expected = vec![("ctypes".to_string(), "on".to_string()), ("naturalops".to_string(), "on".to_string())];
             expected.extend(mode_override_pairs(concrete).unwrap());
             for requested in [None, Some("auto")] {
                 let resolved = resolved_mode(requested, size).unwrap();

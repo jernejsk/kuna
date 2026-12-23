@@ -28,7 +28,7 @@
       "eq": 0
     },
     "stdout_matches": [
-      "if \\(4 > \\(unsigned char\\)\\(v[0-9]+ - 0x23\\)\\) goto"
+      "if \\(\\(unsigned char\\)\\(v[0-9]+ - 0x23\\) < 4\\) goto"
     ],
     "stdout_absent": [
       "field\\.start\\._0_1_ ="

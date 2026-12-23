@@ -73,7 +73,7 @@ fn arm_aliases_select_the_definition_instead_of_its_import() {
                     let mut command = Command::new(env!("CARGO_BIN_EXE_kuna"));
                     command.args([
                         "decompile",
-                        path.to_str().unwrap(),
+                        "--option", "naturalops", "off", path.to_str().unwrap(),
                         &selector,
                         "--mode",
                         "aggressive",
@@ -115,13 +115,13 @@ fn an_alias_never_outbids_a_function_of_the_same_name() {
         .unwrap();
     assert!(twin["aliases"].as_array().unwrap().iter().any(|a| a == "shared"), "{twin}");
 
-    let (text, stderr, code) = common::run_kuna(&["decompile", &binary, "shared"]);
+    let (text, stderr, code) = common::run_kuna(&["decompile", "--option", "naturalops", "off", &binary, "shared"]);
     assert_eq!(code, 0, "{stderr}");
     assert!(text.contains("a0 + -5"), "{text}");
-    let (json, stderr, code) = common::run_kuna(&["decompile", &binary, "shared", "--json"]);
+    let (json, stderr, code) = common::run_kuna(&["decompile", "--option", "naturalops", "off", &binary, "shared", "--json"]);
     assert_eq!(code, 0, "{stderr}");
     assert!(json.contains("\"address_hex\": \"0x1155\""), "{json}");
     let (_, stderr, code) =
-        common::run_kuna(&["decompile-all", &binary, "--functions", "shared,twin", "--json"]);
+        common::run_kuna(&["decompile-all", "--option", "naturalops", "off", &binary, "--functions", "shared,twin", "--json"]);
     assert_eq!(code, 0, "{stderr}");
 }

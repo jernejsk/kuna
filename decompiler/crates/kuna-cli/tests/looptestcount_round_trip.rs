@@ -117,7 +117,7 @@ fn guard_pinned_counts_round_trip_through_the_printed_c() {
         // forstep wide would print the counted loops as for; the spellings pin the binary's order
         let args = [
             "decompile-all",
-            path.as_str(),
+            "--option", "naturalops", "off", path.as_str(),
             "--functions",
             funcs.as_str(),
             "--option",

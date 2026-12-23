@@ -1250,3 +1250,5 @@ mod raw_pool_constants_cli;
 
 #[path = "unmapped_volatile_cli.rs"]
 mod unmapped_volatile_cli;
+#[path = "natural_ops_cli.rs"]
+mod natural_ops_cli;
