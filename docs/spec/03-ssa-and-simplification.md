@@ -4559,6 +4559,10 @@ register, computes with all of it, and returns a byte. The upper part of `eax`, 
 ones. Where only an upper part is read and the joined value is not returned as it is, it
 reads as zero (`kuna_entrygarbage.rs (RuleEntryGarbage)`).
 `kuna-cli/tests/entry_garbage_cli.rs` pins it.
+On either x86 the upper part of a register that on some path still holds the address a
+switch jumped to reads as zero too (`is_jump_target`): `jmp *%rax; ..; mov al,2; ret`
+returned the table's address with a 2 in its low byte.
+`kuna-cli/tests/jump_target_garbage_cli.rs` pins it.
 (kuna) **More reciprocals, and bits tested in place** (always on;
 `decompiler/crates/kuna-decomp/src/p3_dataflow/kuna_arithidiom.rs`). `RuleArithIdiom`
 runs beside `divopt` and `modopt` in the repeated analysis pool and reads the shapes

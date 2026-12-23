@@ -1203,3 +1203,6 @@ mod arith_idioms_cli;
 
 #[path = "entry_garbage_cli.rs"]
 mod entry_garbage_cli;
+
+#[path = "jump_target_garbage_cli.rs"]
+mod jump_target_garbage_cli;
