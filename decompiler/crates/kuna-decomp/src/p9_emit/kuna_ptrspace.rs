@@ -104,3 +104,57 @@ pub fn global_objects(fd: &Funcdata, arch: &Architecture, code: &str, known: &[G
     }
     out
 }
+
+/// The unnamed volatile locations that `code`, the C just printed for `fd`, names and
+/// `known` lacks. A read or a write of one is a user op that names the address, so no
+/// Varnode carries it and the other collectors do not see it.
+pub fn volatile_objects(fd: &Funcdata, arch: &Architecture, code: &str, known: &[GlobalInfo]) -> Vec<GlobalInfo> {
+    use crate::userop::{BUILTIN_VOLATILE_READ, BUILTIN_VOLATILE_WRITE};
+    let mut out: Vec<GlobalInfo> = Vec::new();
+    let printed: BTreeSet<&str> =
+        code.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter(|word| word.contains('_')).collect();
+    let rt = crate::printc::RealTypeCtx::from_arch(arch, arch.print().out_lang());
+    let default = arch.manage().get_default_data_space().map(|space| space.get_index());
+    for id in fd.obank().iter_code(OpCode::CPUI_CALLOTHER) {
+        let Some(op) = fd.obank().get(id) else { continue };
+        let kind = op.get_in(0).and_then(|vn| fd.vbank().get(vn)).map(|vn| vn.get_offset());
+        let value = if kind == Some(u64::from(BUILTIN_VOLATILE_READ)) {
+            op.get_out()
+        } else if kind == Some(u64::from(BUILTIN_VOLATILE_WRITE)) {
+            op.get_in(2)
+        } else {
+            continue;
+        };
+        let (Some(value), Some(place)) =
+            (value.and_then(|vn| fd.vbank().get(vn)), op.get_in(1).and_then(|vn| fd.vbank().get(vn)))
+        else {
+            continue;
+        };
+        let Some(space) = place.get_addr().get_space() else { continue };
+        let name = crate::printc::space_global_name(arch, space, place.get_offset());
+        if !printed.contains(name.as_str())
+            || known.iter().any(|g| g.name == name)
+            || fd.get_arch().query_container_global(place.get_addr(), 1, &Address::new_invalid()).is_some()
+        {
+            continue;
+        }
+        let ty = value.get_type();
+        let high = if Some(space.get_index()) == default { 0 } else { (space.get_index() as u64 + 1) << 48 };
+        let object = GlobalInfo {
+            address: high | place.get_offset(),
+            declaration: format!("volatile {}", crate::printc::declaration_text(ty, &name, rt.clone())),
+            name,
+            size: i64::from(ty.get_size()),
+            unknown: false,
+            direct: true,
+            aggregate: false,
+            elem: false,
+            integer: crate::kuna_namedglobals::is_integer(ty),
+        };
+        // One declaration for a location read at one type and written at another.
+        if !out.iter().any(|seen| seen.name == object.name && seen.size == object.size) {
+            out.push(object);
+        }
+    }
+    out
+}

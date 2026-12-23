@@ -168,7 +168,7 @@ fn an_8051_project_declares_the_globals_of_every_space() {
     globals.sort_unstable();
     assert_eq!(
         globals,
-        ["extern char code_100;", "extern char dat_30;", "extern char dat_31;", "extern char xdata_100;"],
+        ["extern char dat_30;", "extern char dat_31;", "extern char xdata_100;", "extern volatile char code_100;"],
         "{header}"
     );
 }

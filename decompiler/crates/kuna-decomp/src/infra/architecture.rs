@@ -1026,6 +1026,9 @@ pub struct Architecture {
     /// (kuna) Give a call no guard over read-only memory once a pass would build
     /// this many such guards, `None` to keep them all (option `readonlycalls`).
     pub readonly_calls: Option<u64>,
+    /// (kuna `unmappedvolatile`) In a raw image, an address outside the image is device
+    /// memory until a memory map says otherwise.
+    pub unmapped_volatile: bool,
     /// (kuna) Guard a persistent global only at the calls next to its accesses
     /// once a pass would build this many guards, `None` to keep them all
     /// (option `persistcalls`).
@@ -2961,6 +2964,7 @@ impl Architecture {
             pass_through_imports: false, // (kuna) option passthrough `bodies` (the default); reset_defaults sets the shipped default
             mixed_tail_ret: false, // (kuna) option mixedtailret; reset_defaults sets the shipped default
             cache_return: true, // (kuna) option cachereturn; reset_defaults sets the shipped default
+            unmapped_volatile: true, // (kuna) option unmappedvolatile
             readonly_calls: Some(crate::p3_dataflow::heritage::READONLY_CROSS_PRODUCT),
             persist_calls: Some(crate::p3_dataflow::heritage::PERSIST_CROSS_PRODUCT),
             narrow_args: true,
@@ -3369,6 +3373,7 @@ impl Architecture {
         self.cast_object = true; // (kuna) option castobject default-on: a stack local whose address only fills declared int * parameters, whose readers agree, is declared int; evidence in docs/features/castobject/default-on-evaluation.md
         self.end_ptr_bound = true; // (kuna) DIV-177 default-on: a pointer walk's end bound renders on its own buffer (0/675 ablation)
         self.call_mechanism_mode = crate::kuna_callmechanisms::CallMechanismMode::Auto; // (kuna) option callmechanisms default `auto`: the PPC64 cspecs' uponreturn stores r2Save at 0x28(r1), the TOC save slot only under ELFv1, so on an image whose ELFv1 function descriptors the loader validated (a linked image's or an object's .opd) a return payload is installed only at a call whose next instruction reloads the slot it stores. Gated on that loader fact, which the XML bootstrap never sets, so it is structurally inert on the datatest corpus (0/675); `on` installs them on any image, `off` on none
+        self.unmapped_volatile = true; // (kuna) option unmappedvolatile
         self.readonly_calls = Some(crate::p3_dataflow::heritage::READONLY_CROSS_PRODUCT);
         self.persist_calls = Some(crate::p3_dataflow::heritage::PERSIST_CROSS_PRODUCT);
         self.narrow_args_callers = true; // (kuna) option narrowargs default `callers`: also narrow a 32-bit ARM parameter every caller of a closed function passes narrow, one of them extending it itself

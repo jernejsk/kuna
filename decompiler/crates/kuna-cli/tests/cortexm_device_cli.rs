@@ -75,7 +75,7 @@ fn kuna(args: &[&str]) -> Output {
 fn decompile(image: &[u8], stem: &str) -> String {
     let path = common::scratch_file(stem, "elf");
     std::fs::write(&path, image).unwrap();
-    let args = ["decompile", path.to_str().unwrap(), "0x8000040", "--addr", "--isa", "thumb"];
+    let args = ["decompile", path.to_str().unwrap(), "0x8000040", "--addr", "--isa", "thumb", "--option", "unmappedvolatile", "off"];
     let out = kuna(&args);
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(out.status.success(), "{args:?}: {text}\n{}", String::from_utf8_lossy(&out.stderr));

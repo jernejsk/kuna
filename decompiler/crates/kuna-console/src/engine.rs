@@ -803,6 +803,8 @@ pub struct ConsoleProgram {
     /// (kuna) A memory map's bytes; `None` unless the program was loaded from
     /// a memory map.
     memory_map: Option<Arc<MappedBytes>>,
+    /// (kuna `unmappedvolatile`) An ELF no dynamic linker loads.
+    freestanding: bool,
     /// (kuna) The loader's **import pointer slots** as half-open `[lo, hi)` VMA
     /// ranges — the PE Import Address Table words, read off
     /// `ObjectLoadImage::import_slot_ranges` at bootstrap.
@@ -3504,6 +3506,27 @@ impl ConsoleProgram {
         if apply_rust_names && (self.rust_profile_image_modified || self.analysis_image.is_none()) {
             return Err(KunaError::lowlevel("Rust signature application requires an unmodified object image before its analysis commit"));
         }
+        // (kuna `unmappedvolatile`) Once the options are known. A raw image has no symbol
+        // yet; an object file's are mapped, so an extern outside its sections keeps its own
+        // properties.
+        let bare_metal = match self.container {
+            ProgramContainer::Raw => {
+                self.memory_map.is_none() && self.mz_evidence.is_none() && !self.arch().archid.starts_with("x86:LE:16:")
+                    && self.arch().manage().get_default_data_space().map(|space| space.get_index())
+                        == self.arch().manage().get_default_code_space().map(|space| space.get_index())
+            }
+            _ => self.freestanding,
+        };
+        if bare_metal && self.arch().unmapped_volatile {
+            if let Some(space) = self.analysis_code_space.clone() {
+                let mut mapped = self.sections();
+                mapped.extend(self.segments());
+                if self.freestanding {
+                    mapped = kuna_analysis::loader::kuna_unmappedvolatile::object_span(&mapped, &self.loader_data_objects);
+                }
+                kuna_analysis::loader::kuna_unmappedvolatile::paint_volatile(self.arch_mut(), &space, &mapped);
+            }
+        }
         let mut raw_mode_paints = Vec::new();
         if !self.pending_synthetic_entries.is_empty() {
             // (kuna `rawdiscover`) A headerless image reaches this point holding
@@ -5035,6 +5058,7 @@ fn empty_program(
         rust_profile_image_modified: false,
         rust_profile_report: None,
         analysis_image: None,
+        freestanding: false,
         arm_frames: None,
         cold_entries: None,
         loader_data_objects: Vec::new(),
@@ -6321,6 +6345,7 @@ pub(crate) fn bootstrap_object(
     // (`read symbols`) when the flag is known — not at load. `bytes` is moved
     // here (it is unused below this point).
     let cortexm_device = kuna_analysis::loader::kuna_cortexmdevice::is_cortexm_firmware(&bytes);
+    prog.freestanding = kuna_analysis::loader::kuna_unmappedvolatile::is_freestanding(&bytes);
     prog.callwide = crate::kuna_callwide::State::object(&bytes);
     if explicit_isa {
         prog.callwide_unavailable("explicit decode mode requires a new complete image proof");

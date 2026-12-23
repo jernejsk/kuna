@@ -113,6 +113,8 @@ pub(crate) mod kuna_peordinal;
 pub mod kuna_pcmemory;
 // (kuna) the device memory of an ARM Cortex-M core, volatile.
 pub mod kuna_cortexmdevice;
+// (kuna `unmappedvolatile`) what lies outside a raw image, volatile.
+pub mod kuna_unmappedvolatile;
 // (kuna `kernelcache`) IMG4/IM4P/LZFSE/complzss unwrapping and MH_FILESET entry
 // selection for Apple kernelcaches.
 pub mod kuna_kernelcache;

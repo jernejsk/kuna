@@ -905,6 +905,7 @@ kuna_options! { self, p1;
         self.bool_ret_tree = tree;
         Ok(msg)
     },
+    "unmappedvolatile" => on_off!(unmapped_volatile, "Volatile memory outside a raw image"),
     "selectarith" => {
         let (mode, msg) = crate::kuna_selectarith::SelectArith::parse(p1)?;
         self.select_arith = mode;

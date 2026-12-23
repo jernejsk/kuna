@@ -1185,6 +1185,11 @@ Three tiers:
 | UBSan reports a signed integer overflow in a recompiled 32-bit addition | [`wrapadd`](#wrapadd----on--off-default-off) |
 | a sign-extended 32-bit sum differs from the binary at INT32_MAX in recompiled output | [`wrapadd`](#wrapadd----on--off-default-off) |
 | (long)(a + 1) where the machine wraps at 32 bits | [`wrapadd`](#wrapadd----on--off-default-off) |
+| firmware prints while (true) {} after a register write and the rest of the function is missing | [`unmappedvolatile`](#unmappedvolatile----on--off-default-on) |
+| a register write of a firmware image is missing | [`unmappedvolatile`](#unmappedvolatile----on--off-default-on) |
+| two writes in a row to one device register print as one | [`unmappedvolatile`](#unmappedvolatile----on--off-default-on) |
+| a dummy read of a device register disappears | [`unmappedvolatile`](#unmappedvolatile----on--off-default-on) |
+| one read-modify-write of a register prints as several writes | [`unmappedvolatile`](#unmappedvolatile----on--off-default-on) |
 | a function that reads many constant globals between calls exhausts memory during heritage | [`readonlycalls`](#readonlycalls----off--on---default-65536) |
 | decompile of a huge function is killed before the first jump table is recovered | [`readonlycalls`](#readonlycalls----off--on---default-65536) |
 | thousands of INDIRECTs over read-only globals survive in a large function's IR | [`readonlycalls`](#readonlycalls----off--on---default-65536) |
@@ -3511,6 +3516,14 @@ Part of the decompiler; not the control surface. Flip only to reproduce upstream
 - **When to flip:** Turn on when the emitted C must be free of signed-overflow undefined behavior, e.g. before recompiling it with sanitizers or comparing it against the binary; MIPS `addiu` and RISC-V `addw` results that are sign-extended into 64-bit registers are the usual source. Off by default because the casts land on every widened int sum such as `return a0 + 3;`.
 - **Where / provenance:** P9/cast-policy · kuna · correctness-fix · widened-signed-add
 - **Example:** `option wrapadd on`
+
+### `unmappedvolatile` -- on | off, default `on`
+
+- **Symptoms:** firmware prints while (true) {} after a register write and the rest of the function is missing; a register write of a firmware image is missing; two writes in a row to one device register print as one; a dummy read of a device register disappears; one read-modify-write of a register prints as several writes.
+- **What it does:** In a bare-metal image, treat every address outside the image as volatile: each access in the code is an access in the output, in order. Firmware reaches its peripherals at fixed addresses, and as ordinary global memory two writes in a row to one register print as the last, a read whose value is unused disappears, and a poll of the register just written folds to the value written, so `*r = 0x80000030; while (*r >> 31) {}` is an endless loop and everything after it is dropped. Bare metal is a raw image given without a memory map (a map states its volatile regions itself; a 16-bit x86 image has its own memory layout), an ELF object file, and an ELF executable without a dynamic section or an interpreter: an address in none of its sections is a number the source wrote, since a variable of another object is a relocation. Nothing there says which address is a device and which is RAM, so all of them keep their accesses. `kuna-analysis/src/loader/kuna_unmappedvolatile.rs` paints the ranges once the options are known.
+- **When to flip:** On by default. Set off when the addresses outside the image are ordinary RAM and the repeated loads of a global hide the code, or give a memory map with the device regions marked `volatile`.
+- **Where / provenance:** P2/flow-classification · kuna · correctness-fix · kuna-unmappedvolatile
+- **Example:** `option unmappedvolatile off`
 
 ### `readonlycalls` -- off | on | <n>, default `65536`
 

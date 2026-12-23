@@ -6707,6 +6707,28 @@ live_true = "on"
 live_false = "off"
 
 [[settable]]
+option = "unmappedvolatile"
+values = "on|off"
+default = "on"
+destructive = false
+phase = "P2"
+subphase = "flow-classification"
+strength = "HARD"
+rewind = "P2"
+issue = "kuna-unmappedvolatile"
+summary = "In a bare-metal image, treat every address outside the image as volatile: each access in the code is an access in the output, in order. Firmware reaches its peripherals at fixed addresses, and as ordinary global memory two writes in a row to one register print as the last, a read whose value is unused disappears, and a poll of the register just written folds to the value written, so `*r = 0x80000030; while (*r >> 31) {}` is an endless loop and everything after it is dropped. Bare metal is a raw image given without a memory map (a map states its volatile regions itself; a 16-bit x86 image has its own memory layout), an ELF object file, and an ELF executable without a dynamic section or an interpreter: an address in none of its sections is a number the source wrote, since a variable of another object is a relocation. Nothing there says which address is a device and which is RAM, so all of them keep their accesses. `kuna-analysis/src/loader/kuna_unmappedvolatile.rs` paints the ranges once the options are known."
+use_when = "On by default. Set off when the addresses outside the image are ordinary RAM and the repeated loads of a global hide the code, or give a memory map with the device regions marked `volatile`."
+example = "option unmappedvolatile off"
+source_decompiler = "kuna"
+inspiration = "bare-metal firmware: a mode register write followed by a poll of its busy bit printed as an endless loop, without the writes after it"
+change_kind = "correctness-fix"
+tier = "core"
+symptoms = "firmware prints while (true) {} after a register write and the rest of the function is missing|a register write of a firmware image is missing|two writes in a row to one device register print as one|a dummy read of a device register disappears|one read-modify-write of a register prints as several writes"
+live_field = "unmapped_volatile"
+live_true = "on"
+live_false = "off"
+
+[[settable]]
 option = "readonlycalls"
 values = "off|on|<n>"
 default = "65536"

@@ -2232,6 +2232,21 @@ unchanged. With an SVD, `--svd` names the same registers. On the decbench
 corpus, 912 functions in the 93 Cortex-M firmware binaries change, and the
 x86 and A-profile binaries are byte-identical.
 
+(kuna) **What lies outside a bare-metal image is volatile** (`option unmappedvolatile`,
+default on; `decompiler/crates/kuna-analysis/src/loader/kuna_unmappedvolatile.rs
+(paint_volatile)`). Firmware reaches its peripherals at fixed addresses. As ordinary
+global memory the first of two writes to one register is dead, an unused read of a
+register disappears, and a poll of the register just written folds to the value
+written: `*r = 0x80000030; while (*r >> 31) {}` printed as `while( true ) {}`, and the
+rest of the function was gone. When the analysis facts are committed, every address
+outside the image takes the volatile property for a raw image without a memory map
+(not a 16-bit x86 one), an ELF object file, and an ELF executable without a dynamic
+section or an interpreter. An address in none of an object's sections is a number the
+source wrote, because a variable of another object is a relocation; the addresses the
+loader makes up for those, behind the last section or data symbol, are left out
+(`object_span`). A memory map states its volatile regions itself. Pinned by
+`kuna-cli/tests/unmapped_volatile_cli.rs`.
+
 The Motorola S-record reader
 (`decompiler/crates/kuna-analysis/src/loader/srecord.rs (read)`) validates
 lengths, checksums, the optional data-record count, and the terminator. It
