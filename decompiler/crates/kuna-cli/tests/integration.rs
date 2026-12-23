@@ -1197,3 +1197,6 @@ mod memstated_round_trip;
 mod guardwin_round_trip;
 #[path = "varhomes_cli.rs"]
 mod varhomes_cli;
+
+#[path = "edx_left_as_found_cli.rs"]
+mod edx_left_as_found_cli;

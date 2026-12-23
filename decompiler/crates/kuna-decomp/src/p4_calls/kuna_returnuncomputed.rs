@@ -416,6 +416,38 @@ fn zero_low_pair(data: &Funcdata, def: OpId) -> Option<(VarnodeId, i32, VarnodeI
     (lo_size > 0 && sa.get_offset() == 8 * lo_size as u64).then_some((hi, lo_size, whole))
 }
 
+/// Does the upper half `vn` of an i386 pair still hold on some path what `edx` held at
+/// entry, which nothing else reads? A function that takes an argument in `edx` takes one
+/// in `eax` first, so without that one the rest is the caller's leftover, and what the
+/// other paths left there, the high word of a product, is as little a result.
+fn left_as_found(data: &Funcdata, vn: VarnodeId) -> bool {
+    let Some(at) = data.vbank().get(vn).map(|v| v.get_addr().clone()) else { return false };
+    let (mut work, mut seen) = (vec![vn], Vec::new());
+    let mut entry = None;
+    while let Some(vn) = work.pop() {
+        if seen.contains(&vn) || seen.len() > 32 {
+            continue;
+        }
+        seen.push(vn);
+        let Some(v) = data.vbank().get(vn) else { continue };
+        if v.is_input() && !v.is_type_lock() && *v.get_addr() == at {
+            entry = Some(vn);
+        }
+        let Some(op) = v.get_def().and_then(|def| data.obank().get(def)) else { continue };
+        if matches!(op.code(), OpCode::CPUI_COPY | OpCode::CPUI_MULTIEQUAL) {
+            work.extend((0..op.num_input()).filter_map(|slot| op.get_in(slot)));
+        }
+    }
+    let first = Address::new(Rc::clone(at.get_space().expect("a register")), 0);
+    seen.len() > 1
+        && data.find_varnode_input(4, &first).is_none_or(|eax| data.vbank().get(eax).is_none_or(|v| v.has_no_descend()))
+        && entry.and_then(|entry| data.vbank().get(entry)).is_some_and(|v| {
+            v.descend_iter().filter_map(|reader| data.obank().get(reader)).all(|reader| {
+                reader.is_dead() || matches!(reader.code(), OpCode::CPUI_COPY | OpCode::CPUI_MULTIEQUAL) && reader.get_out().is_some_and(|out| seen.contains(&out))
+            })
+        })
+}
+
 /// Repair a RETURN whose value is a return-recovery register **pair** with an
 /// uncomputed half: rewrite it to the half that carries a value, and destroy the
 /// now-dead concatenation.
@@ -492,11 +524,13 @@ pub fn strip_uncomputed_return_piece(data: &mut Funcdata) -> bool {
         };
         let hi_slot = slot_storage(data, whole, lo_size, hi_size).unwrap_or(hi_addr);
         let lo_slot = slot_storage(data, whole, 0, lo_size).unwrap_or(lo_addr);
-        let hi_placed = !cleanup(data, &hi_slot, hi_size)
+        let found = data.get_arch().x86_32_slots && left_as_found(data, hi) && crate::kuna_retcallhalf::in_pair_second(data, &hi_slot, hi_size);
+        let hi_placed = !found
+            && !cleanup(data, &hi_slot, hi_size)
             && !argument_slot(data, hi)
             && computes_from(data, hi, 0, Some(&hi_slot));
         let lo_placed = computes_from(data, lo, 0, Some(&lo_slot));
-        let hi_moved = !hi_placed && moved(data, hi, &hi_slot, hi_size);
+        let hi_moved = !hi_placed && !found && moved(data, hi, &hi_slot, hi_size);
         let lo_moved = !lo_placed && moved(data, lo, &lo_slot, lo_size);
         let keep = match (hi_placed || hi_moved, lo_placed || lo_moved) {
             // Both halves carry a value: a genuine wide return. Leave it alone.
