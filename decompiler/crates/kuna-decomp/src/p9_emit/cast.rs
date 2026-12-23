@@ -596,7 +596,9 @@ impl CastStrategy for CastStrategyC {
                 }
                 return SIGNED_EXTENSION; // If both sides have sign extension, result has sign extension
             }
-            OpCode::CPUI_INT_NEGATE | OpCode::CPUI_INT_2COMP => {
+            // (kuna) Upstream has INT_2COMP here as well: the negative of the least value
+            // of a type does not fit it, and `(short)-x` lost its cast.
+            OpCode::CPUI_INT_NEGATE => {
                 let othervn = ctx.op_in(op, 0);
                 if (self.local_extension_type(ctx, othervn, Some(op)).as_i32()
                     & SIGNED_EXTENSION.as_i32())
@@ -607,6 +609,7 @@ impl CastStrategy for CastStrategyC {
             }
             OpCode::CPUI_INT_ADD
             | OpCode::CPUI_INT_SUB
+            | OpCode::CPUI_INT_2COMP
             | OpCode::CPUI_INT_LEFT
             | OpCode::CPUI_INT_MULT => {}
             _ => return NO_PROMOTION, // No integer promotion at all

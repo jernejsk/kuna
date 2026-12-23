@@ -1295,3 +1295,6 @@ mod known_callee_cli;
 mod i386_stack_arguments_cli;
 #[path = "two_word_switch_cli.rs"]
 mod two_word_switch_cli;
+
+#[path = "whole_results_cli.rs"]
+mod whole_results_cli;

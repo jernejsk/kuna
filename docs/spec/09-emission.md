@@ -1117,6 +1117,11 @@ as the unsigned one does, `CONCAT44(a1,a0) % 12`. It prints
 unsigned type of its width. The promotion of a signed byte would count 24 copies of its
 sign: `POPCOUNT(v)` of `-1` is 32 in C and 8 in the machine.
 
+(kuna) `intPromotionType` takes the negation of a sign-extended value for sign-extended
+in upstream. The negative of the least value of a type does not fit the type, so
+`-(short)-a` printed as `-(int)-a`; `INT_2COMP` is an unknown promotion here and keeps
+the cast (`cast.rs (int_promotion_type)`).
+
 **The decision oracle.** The per-edge question — "does this conversion need a
 visible token?" — is delegated to the language's cast strategy,
 `decompiler/crates/kuna-decomp/src/p9_emit/cast.rs (CastStrategy)`, with
