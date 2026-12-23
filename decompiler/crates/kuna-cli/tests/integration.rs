@@ -1451,3 +1451,5 @@ mod wider_use_cli;
 mod number_not_bool_cli;
 #[path = "unsigned_operand_cli.rs"]
 mod unsigned_operand_cli;
+#[path = "signed_join_cli.rs"]
+mod signed_join_cli;

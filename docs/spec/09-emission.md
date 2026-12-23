@@ -1116,6 +1116,8 @@ first (the output token may depend on them), then the output.
 its variable is: `CONCAT44(a,b)` is bits, and without a cast the signed remainder printed
 as the unsigned one does, `CONCAT44(a1,a0) % 12`. It prints
 `(long long)CONCAT44(a1,a0) % 12` (`coreaction_casts.rs (get_output_token_piece)`).
+The same goes for two joined bytes, `(short)CONCAT11(v2,v1) >= 3`.
+`kuna-cli/tests/signed_join_cli.rs` pins it.
 
 (kuna) `POPCOUNT` and `LZCOUNT` of an operand narrower than `int` read it cast to the
 unsigned type of its width. The promotion of a signed byte would count 24 copies of its
@@ -6395,6 +6397,11 @@ width to match the p-code input. Values outside these two widths or without
 a proven floating-point type retain the generic operation spelling.
 
 ### Narrow recovered scalar call results
+
+In C a variable or a parameter of the narrow type converts by itself. A result that is
+tested in place, or passed for a wider parameter, prints with the cast,
+`if ((char)f(x))` for `test %al,%al`. `kuna-cli/tests/narrow_result_cli.rs` pins it.
+
 
 `kuna_callresult.rs` makes the conversion explicit when a Go or Rust caller keeps
 the low part of a wider integer returned by an already-decompiled callee.
