@@ -16,6 +16,11 @@
 //! variadic call keeps the width its format gave, a recovered, narrower or
 //! aggregate parameter keeps the piece, and so does a callee whose own
 //! recovered prototype reads less of the register.
+//!
+//! A caller that itself reads only part of a register it never writes and hands it on
+//! loses the rest too: `movzwl %si,%eax; ..; call g` passed `(unsigned short)a1` to a `g`
+//! that reads `esi`. Where the callee's recovered parameter is the wider register,
+//! [`widen_to_callee`] makes that the caller's incoming value.
 
 use crate::context::VarnodeId;
 use crate::dtype::{type_class, type_metatype};
@@ -57,6 +62,49 @@ pub fn widen(fc: &mut FuncCallSpecs, data: &mut Funcdata) {
         }
         fc.get_active_input().get_trial_mut(i).set_address(addr, size);
     }
+}
+
+/// Widen each argument that is the low part of an incoming register the caller never wrote
+/// to the parameter the callee was recovered to read there. Runs once the argument lists
+/// are final. Returns the number of arguments changed.
+pub fn widen_to_callee(data: &mut Funcdata) -> int4 {
+    let mut found = Vec::new();
+    if data.get_func_proto().is_input_locked() {
+        return 0;
+    }
+    for at in 0..data.num_calls() {
+        let fc = data.get_call_specs(at);
+        let Some(call) = data.obank().get(fc.get_op()).filter(|call| !call.is_dead()) else { continue };
+        if !fc.proto().has_model() || fc.is_dotdotdot() || fc.proto().is_input_locked() || fc.get_entry_address().is_invalid() {
+            continue;
+        }
+        let Some(stated) = data.kuna_protoorder_types(fc.get_entry_address()) else { continue };
+        for slot in 1..call.num_input() {
+            let Some(part) = call.get_in(slot).and_then(|vn| data.vbank().get(vn)).filter(|vn| vn.is_input() && !vn.is_type_lock()) else {
+                continue;
+            };
+            let wider = stated.inputs.iter().find(|(whole, width, ct)| {
+                *width > part.get_size()
+                    && matches!(ct.get_metatype(), type_metatype::TYPE_INT | type_metatype::TYPE_UINT)
+                    && fc.proto().model().input().get_entry().iter().any(|entry| {
+                        entry.get_type() == type_class::TYPECLASS_GENERAL
+                            && *width <= entry.get_size()
+                            && entry.justified_contain(whole, *width) == 0
+                            && entry.justified_contain(part.get_addr(), part.get_size()) == 0
+                    })
+            });
+            found.extend(wider.map(|(whole, width, _)| (fc.get_op(), slot, whole.clone(), *width)));
+        }
+    }
+    let mut changed = 0;
+    for (call, slot, whole, width) in found {
+        if data.find_varnode_input(width, &whole).is_none() && data.adjust_input_varnodes(&whole, width).is_err() {
+            continue;
+        }
+        let Some(input) = data.find_varnode_input(width, &whole) else { continue };
+        changed += int4::from(data.op_set_input(call, input, slot).is_ok());
+    }
+    changed
 }
 
 /// The piece trial `i` of `fc` reads and the incoming register it is the low

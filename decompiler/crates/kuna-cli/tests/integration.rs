@@ -1200,3 +1200,6 @@ mod varhomes_cli;
 
 #[path = "bool_argument_cli.rs"]
 mod bool_argument_cli;
+
+#[path = "handed_on_register_cli.rs"]
+mod handed_on_register_cli;
