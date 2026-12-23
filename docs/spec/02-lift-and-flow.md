@@ -3136,6 +3136,28 @@ flow, and adds `Exceeded maximum restarts with more pending` to the header.
 This is a correctness repair, without an option: before it, such a switch kept
 one case, and its other indexes fell through to the code after the switch.
 
+(kuna) A table of a few addresses restarts the same way when the late model has all of
+them and more. `w = x < 127; for (..) switch (w & 7)` has two cases in its first round,
+and only the cases themselves compute the other indexes. A table whose rows were cut
+because they are another function's is not restarted. A re-read that needs the next
+functions' tables to judge its rows gets them, as a first read does
+(`flow.rs (FlowInfo::recover_jump_tables)`). `kuna-cli/tests/loop_switch_cli.rs` pins both
+forms.
+
+(kuna) What counts as more is the number of different targets: a first table read by the
+value behind the index has a row for each of its 256 values and names two. A late model
+without a guard adds nothing to a table that had one, as the check may have been found
+superfluous (`x * x & 7` is never above 6) and the rows behind it are still not the
+table's. `kuna-cli/tests/restarted_table_cli.rs` pins both.
+
+(kuna) Where no late model labels the rows, because the cases of a loop go straight back
+to the jump or an unrolled loop has no single check, the jump's address can still depend
+on one variable through additions, extensions and the one load
+(`decompiler/crates/kuna-decomp/src/p2_lift/kuna_tablerowlabels.rs (label_rows)`). If
+exactly one run of consecutive values of it gives the settled rows in order, those are the
+labels, and the switch is on that variable instead of `dat_402830[v1] + 0x402830`.
+`kuna-cli/tests/table_row_labels_cli.rs` pins it.
+
 ### The late check: labels, normalization folding, guard folding
 
 A table recovered mid-simplification may disagree with fully-simplified
