@@ -30,6 +30,8 @@
 //! filled (`al` on x86-64 SysV, CR bit 6 on 32-bit PowerPC: those registers are
 //! [`crate::p4_calls::kuna_varargretreg`]'s) and where it only shadows a general
 //! register (64-bit PowerPC).
+use std::rc::Rc;
+
 use kuna_base::address::Address;
 use kuna_base::space::spacetype;
 use kuna_base::types::int4;
@@ -251,30 +253,105 @@ fn format_stops_before(
     size: int4,
     float: bool,
 ) -> bool {
-    let fixed = fc.proto().num_params();
-    let Some(format) = fixed.checked_sub(1).and_then(|i| fc.proto().get_param(i)) else {
-        return false;
-    };
-    let active = fc.active_input();
-    let index = active.which_trial(&format.get_address(), format.get_size());
-    if index < 0 {
-        return false;
-    }
-    let op = fc.get_op();
-    let Some(call) = data.obank().get(op) else { return false };
-    let Some(vn) = call.get_in(active.get_trial(index).get_slot()) else { return false };
-    let Some((value, width)) = constant_value(data, vn, 0) else { return false };
+    let Some((value, width, call)) = format_constant(data, fc) else { return false };
     let Some(count) =
-        crate::p4_calls::kuna_formatwitness::pointed_format_count(data, value, width, call.get_addr())
+        crate::p4_calls::kuna_formatwitness::pointed_format_count(data, value, width, &call)
     else {
         return false;
     };
     vararg_position(data, fc, addr, size, float).is_some_and(|position| position > count)
 }
 
+/// Is the stack trial `[addr, addr + size)` of variadic call spec `idx`, which
+/// holds `vn`, a register the caller was entered with, past every argument its
+/// constant, immutable printf format consumes? `push {r3,r4,r5,lr}` stores `r3`
+/// only to keep the stack aligned, right where the fifth argument of
+/// `printf("%x\n",v)` would be, and the store is as solid as an argument's.
+///
+/// The format is counted in slots of the trial's size, so an 8-byte argument
+/// stands for two of a 32-bit target's and one more it may skip to align; only
+/// those targets save an argument register to align the stack. A long double's
+/// size depends on the C library, and such a format is not read.
+pub(super) fn past_format(data: &Funcdata, idx: int4, vn: VarnodeId, addr: &Address, size: int4) -> bool {
+    use super::kuna_vfpstackvararg::{conversions, Arg};
+    let fc = data.get_call_specs(idx);
+    if size != 4 || !fc.is_dotdotdot() || !fc.proto().has_model() || !fc.get_name().contains("printf")
+        || !saved_register(data, vn)
+    {
+        return false;
+    }
+    let Some((value, width, call)) = format_constant(data, fc) else { return false };
+    let Some(bytes) = super::kuna_formatwitness::pointed_readonly_format(data, value, width, &call) else {
+        return false;
+    };
+    if bytes.windows(2).any(|w| w[0] == b'L' && b"fFeEgGaA".contains(&w[1])) {
+        return false;
+    }
+    let Some(args) = (if bytes.contains(&b'%') { conversions(&bytes) } else { Some(Vec::new()) }) else {
+        return false;
+    };
+    let slots: usize = args.iter().map(|arg| if *arg == Arg::Word { 1 } else { 3 }).sum();
+    vararg_position(data, fc, addr, size, false).is_some_and(|position| position > slots)
+}
+
+/// Does the stack value `vn` hold, on every path, a register the function was
+/// entered with, through nothing but copies and the calls it lives across?
+fn saved_register(data: &Funcdata, vn: VarnodeId) -> bool {
+    let mut work = vec![vn];
+    let mut seen = std::collections::HashSet::new();
+    while let Some(vn) = work.pop() {
+        if !seen.insert(vn) {
+            continue;
+        }
+        let Some(v) = data.vbank().get(vn).filter(|_| seen.len() <= 256) else { return false };
+        if v.is_input() {
+            if v.get_space().get_type() != spacetype::IPTR_PROCESSOR {
+                return false;
+            }
+            continue;
+        }
+        let Some(op) = v.get_def().and_then(|def| data.obank().get(def)) else { return false };
+        match op.code() {
+            OpCode::CPUI_COPY | OpCode::CPUI_INDIRECT => work.extend(op.get_in(0)),
+            OpCode::CPUI_MULTIEQUAL => work.extend((0..op.num_input()).filter_map(|i| op.get_in(i))),
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// The constant pointer, its size and the call's address, when the last fixed
+/// parameter of `fc` holds one: a printf-style callee's format.
+fn format_constant(data: &Funcdata, fc: &FuncCallSpecs) -> Option<(u64, int4, Address)> {
+    let format = fc.proto().get_param(fc.proto().num_params().checked_sub(1)?)?;
+    let active = fc.active_input();
+    let index = active.which_trial(&format.get_address(), format.get_size());
+    if index < 0 {
+        return None;
+    }
+    let call = data.obank().get(fc.get_op())?;
+    let vn = call.get_in(active.get_trial(index).get_slot())?;
+    let (value, width) = constant_value(data, vn, 0)?;
+    Some((value, width, call.get_addr().clone()))
+}
+
+/// The value of the `size` bytes at `at`, when the image keeps them read-only.
+fn readonly_value(data: &Funcdata, at: &Address, size: int4, point: &Address) -> Option<u64> {
+    if !(1..=8).contains(&size)
+        || data.get_arch().query_global_properties(at, size, point) & crate::varnode::varnode_flags::readonly == 0
+    {
+        return None;
+    }
+    let mut bytes = [0u8; 8];
+    data.get_arch().loader_fill(&mut bytes[..size as usize], at).ok()?;
+    let bytes = &bytes[..size as usize];
+    let fold = |acc: u64, b: &u8| (acc << 8) | *b as u64;
+    Some(if at.is_big_endian() { bytes.iter().fold(0, fold) } else { bytes.iter().rev().fold(0, fold) })
+}
+
 /// The constant `vn` holds, with its size: through COPYs, an INT_ADD (an
-/// `adrp`/`add` pair, ARM's `add r0,pc,r0`) and a LOAD from read-only memory (a
-/// literal pool), before the simplification rules have folded them.
+/// `adrp`/`add` pair, ARM's `add r0,pc,r0`) and read-only memory (a literal
+/// pool), before the simplification rules have folded them.
 pub(super) fn constant_value(data: &Funcdata, vn: VarnodeId, depth: u32) -> Option<(u64, int4)> {
     let v = data.vbank().get(vn)?;
     let size = v.get_size();
@@ -283,6 +360,9 @@ pub(super) fn constant_value(data: &Funcdata, vn: VarnodeId, depth: u32) -> Opti
     }
     if depth >= 6 {
         return None;
+    }
+    if v.is_input() && data.get_arch().manage().get_default_data_space().is_some_and(|ram| Rc::ptr_eq(ram, v.get_space())) {
+        return readonly_value(data, v.get_addr(), size, data.get_address()).map(|value| (value, size));
     }
     let def = data.obank().get(v.get_def()?)?;
     let operand = |slot| constant_value(data, def.get_in(slot)?, depth + 1);
@@ -296,24 +376,12 @@ pub(super) fn constant_value(data: &Funcdata, vn: VarnodeId, depth: u32) -> Opti
         OpCode::CPUI_LOAD => {
             let manage = data.get_arch().manage();
             let index = data.vbank().get(def.get_in(0)?)?.get_offset();
-            if index >= manage.num_spaces() as u64 || !(1..=8).contains(&size) {
+            if index >= manage.num_spaces() as u64 {
                 return None;
             }
             let space = manage.get_space(index as i32)?.clone();
             let at = Address::new(space.clone(), operand(1)?.0);
-            let flags = data.get_arch().query_global_properties(&at, size, def.get_addr());
-            if flags & crate::varnode::varnode_flags::readonly == 0 {
-                return None;
-            }
-            let mut bytes = [0u8; 8];
-            data.get_arch().loader_fill(&mut bytes[..size as usize], &at).ok()?;
-            let bytes = &bytes[..size as usize];
-            let fold = |acc: u64, b: &u8| (acc << 8) | *b as u64;
-            let value = if space.is_big_endian() {
-                bytes.iter().fold(0, fold)
-            } else {
-                bytes.iter().rev().fold(0, fold)
-            };
+            let value = readonly_value(data, &at, size, def.get_addr())?;
             Some((value, size))
         }
         _ => None,

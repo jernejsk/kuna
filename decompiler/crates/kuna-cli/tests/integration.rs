@@ -1213,3 +1213,6 @@ mod keil_long_helpers;
 
 #[path = "arm_init_mode_cli.rs"]
 mod arm_init_mode_cli;
+
+#[path = "printf_pad_cli.rs"]
+mod printf_pad_cli;
