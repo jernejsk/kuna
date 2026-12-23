@@ -96,7 +96,7 @@ fn tails_holding_a_dropped_loop_guard_round_trip_through_the_printed_c() {
         // the binary's guard clause prints only with it off.
         let exitjoin = if value == "off" { "off" } else { "on" };
         let args = [
-            "decompile-all", path.as_str(), "--functions", funcs.as_str(), "--option", "tailform", value, "--option",
+            "decompile-all", "--option", "naturalops", "off", "--option", "forstep", "wide", path.as_str(), "--functions", funcs.as_str(), "--option", "tailform", value, "--option",
             "exitjoin", exitjoin,
         ];
         let (text, err, rc) = common::run_kuna(&args);

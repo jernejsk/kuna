@@ -163,6 +163,8 @@ const AGGRESSIVE_OVERRIDES: &[(&str, &str)] = &[
     ("ctypes", "on"),
     // (kuna) Constants on the right, `a - b * c`, decimal divisors, named byte swaps.
     ("naturalops", "on"),
+    // (kuna) A counted loop is a `for` also when its step is the last statement.
+    ("forstep", "on"),
     // (kuna) Print a partial access no member names as a typed pointer access
     // instead of Ghidra's `name._<off>_<size>_`. A shipped default; kept so the
     // preset owns it.
@@ -291,6 +293,8 @@ const FAST_OVERRIDES: &[(&str, &str)] = &[
     ("ctypes", "on"),
     // (kuna) Constants on the right, `a - b * c`, decimal divisors, named byte swaps.
     ("naturalops", "on"),
+    // (kuna) A counted loop is a `for` also when its step is the last statement.
+    ("forstep", "on"),
 ];
 
 /// `auto`'s own overrides, applied under every preset it selects. The size
@@ -298,7 +302,7 @@ const FAST_OVERRIDES: &[(&str, &str)] = &[
 /// emitted C is not part of that trade, so `ctypes` holds at every size,
 /// including the `reliable` tier between 500 KiB and 2 MiB. An explicit
 /// `--mode reliable` stays the catalog defaults.
-const AUTO_OVERRIDES: &[(&str, &str)] = &[("ctypes", "on"), ("naturalops", "on")];
+const AUTO_OVERRIDES: &[(&str, &str)] = &[("ctypes", "on"), ("naturalops", "on"), ("forstep", "on")];
 
 /// Select the concrete preset for `size_bytes` under the `auto` policy.
 pub fn auto_mode_for_size(size_bytes: u64) -> &'static str {
@@ -745,7 +749,8 @@ mod tests {
                 ("aif", "off"),
                 ("fast_funcdisc", "on"),
                 ("ctypes", "on"),
-                ("naturalops", "on")
+                ("naturalops", "on"),
+                ("forstep", "on")
             ]
         );
     }

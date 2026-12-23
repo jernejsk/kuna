@@ -58,3 +58,13 @@ fn the_pieces_of_an_unaligned_register_join_and_others_do_not() {
     let off = thumb(&words, "off");
     assert!(off.contains("dat_40020004") && !off.contains("joined"), "{off}");
 }
+
+#[test]
+fn an_access_scaled_by_its_width_is_an_element() {
+    // ldr.w r0,[r0,r1,lsl #2]; bx lr
+    let words = [0x0021f850, 0xbf004770];
+    let on = thumb(&words, "on");
+    assert!(on.contains("return ((unsigned int *)a0)[a1];"), "{on}");
+    let off = thumb(&words, "off");
+    assert!(off.contains("*(unsigned int *)(a0 + a1 * 4)"), "{off}");
+}

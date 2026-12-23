@@ -28,7 +28,7 @@
       "eq": 0
     },
     "stdout_matches": [
-      "while\\s*\\("
+      "for\\s*\\("
     ],
     "stdout_absent": [
       "case 0x[0-9a-f]+:\\s*return;"

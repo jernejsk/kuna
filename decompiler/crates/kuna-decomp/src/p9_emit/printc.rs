@@ -244,6 +244,8 @@ pub mod tokens {
     pub static ASSIGNMENT: OpToken = op_token("=", "", 2, 14, false, TokenType::Binary, 1, 5);
     /// (kuna `postinc`) `p++`, a postfix around its one operand and a blank.
     pub static POST_INCREMENT: OpToken = op_token("", "++", 2, 66, false, TokenType::Postsurround, 0, 0);
+    /// (kuna) The postfix decrement operator, as [`POST_INCREMENT`].
+    pub static POST_DECREMENT: OpToken = op_token("", "--", 2, 66, false, TokenType::Postsurround, 0, 0);
     /// The comma operator `,` for parameter lists (printc.cc:58).
     pub static COMMA: OpToken = op_token(",", "", 2, 2, true, TokenType::Binary, 0, 0);
     /// The `new` operator (printc.cc:59).
@@ -6577,7 +6579,9 @@ impl PrintC {
         // Emit the iterator statement.
         if let Some(op) = fd.sblocks_ref().block(blk).get_iterate_op() {
             let id4 = self.emit.begin_statement(&MarkupRef::none());
-            self.emit_expression_ir(fd, arch, op);
+            if !self.emit_loop_advance(fd, arch, op, op) {
+                self.emit_expression_ir(fd, arch, op);
+            }
             self.emit.end_statement(id4);
         }
         self.context.pop_mod();
@@ -7846,6 +7850,42 @@ impl PrintC {
                 }
             }
         }
+    }
+
+    /// (kuna `naturalops`) The loop update `step`, whose value `carry` assigns to the
+    /// variable, as `i++` or `p += 2`.
+    pub(crate) fn emit_loop_advance(&mut self, fd: &Funcdata, arch: &Architecture, step: OpId, carry: OpId) -> bool {
+        if !arch.natural_ops || !self.options.inplace_ops || self.out_lang != crate::kuna_lang::OutLang::C {
+            return false;
+        }
+        let Some(out) = fd.obank().get(carry).and_then(|o| o.get_out()) else { return false };
+        let Some((count, down)) = crate::kuna_naturalops::advance(fd, step, out) else { return false };
+        if count == 1 {
+            self.push_op(if down { &tokens::POST_DECREMENT } else { &tokens::POST_INCREMENT }, Some(op_key(step)));
+            self.push_vn_explicit_ir(fd, arch, out, carry);
+            self.push_atom(&Atom::syntax("", TagType::BlankToken, crate::printlanguage::SyntaxHighlight::no_color));
+        } else {
+            self.push_op(if down { &tokens::MINUSEQUAL } else { &tokens::PLUSEQUAL }, Some(op_key(step)));
+            self.push_vn_explicit_ir(fd, arch, out, carry);
+            self.push_constant_ir(count, 4, step);
+        }
+        true
+    }
+
+    /// (kuna `naturalops`) The access `op` through `address` as `((T *)base)[index]`.
+    fn push_element(&mut self, fd: &Funcdata, arch: &Architecture, op: OpId, address: VarnodeId) -> bool {
+        if !arch.natural_ops || self.out_lang != crate::kuna_lang::OutLang::C || self.options.nocasts {
+            return false;
+        }
+        let moved = fd.obank().get(op).and_then(|o| if o.code() == OpCode::CPUI_LOAD { o.get_out() } else { o.get_in(2) });
+        let Some(width) = moved.and_then(|vn| fd.vbank().get(vn)).map(|vn| vn.get_size()) else { return false };
+        let Some(element) = crate::kuna_naturalops::element(fd, address, width) else { return false };
+        self.push_op(&tokens::SUBSCRIPT, Some(op_key(op)));
+        self.push_cast_open(&element.pointer, element.cast);
+        self.push_vn_ir(fd, arch, element.base.0, element.base.1);
+        self.push_cast_close(&element.pointer);
+        self.push_vn_ir(fd, arch, element.index.0, element.index.1);
+        true
     }
 
     /// (kuna `naturalops`) `op` as [`crate::kuna_naturalops`] plans it.
@@ -10771,6 +10811,9 @@ impl PrintC {
         if self.push_post_increment(fd, arch, op, ptr) {
             return;
         }
+        if self.push_element(fd, arch, op, ptr) {
+            return;
+        }
         let usearray = self.check_array_deref(fd, ptr) || self.is_value_indirect_input(fd, ptr);
         let mut m = self.context.mods();
         if usearray && !self.context.is_set(modifiers::FORCE_POINTER) {
@@ -10846,6 +10889,12 @@ impl PrintC {
         };
         let val = fd.obank().get(op).and_then(|o| o.get_in(2));
         if self.push_post_increment(fd, arch, op, ptr) {
+            if let Some(val) = val {
+                self.push_store_value(fd, arch, val, op, mods);
+            }
+            return;
+        }
+        if self.push_element(fd, arch, op, ptr) {
             if let Some(val) = val {
                 self.push_store_value(fd, arch, val, op, mods);
             }

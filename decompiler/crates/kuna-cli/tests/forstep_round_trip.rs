@@ -177,7 +177,7 @@ fn for_steps_round_trip_through_the_printed_c() {
         let funcs = fx.funcs.join(",");
         let path = common::fixture(fx.image);
         for value in ["off", "mid", "wide", "on"] {
-            let args = ["decompile-all", path.as_str(), "--functions", funcs.as_str(), "--option", "forstep", value];
+            let args = ["decompile-all", "--option", "naturalops", "off", path.as_str(), "--functions", funcs.as_str(), "--option", "forstep", value];
             let (text, err, rc) = common::run_kuna(&args);
             assert_eq!(rc, 0, "forstep {value}: {err}");
             for &(values, name, line) in fx.spelled {

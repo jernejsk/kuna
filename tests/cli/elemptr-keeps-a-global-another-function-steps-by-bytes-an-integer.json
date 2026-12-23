@@ -1,6 +1,6 @@
 {
   "schema": "re-probe/1",
-  "probe_id": "p-f722412501aa",
+  "probe_id": "p-bff2673e74e3",
   "kind": "cli",
   "cmd": [
     "{{KUNA}}",
@@ -35,7 +35,7 @@
     },
     "stdout_matches": [
       "dat_300053e8 \\+= 4;",
-      "return \\*\\(int \\*\\)\\(a0 \\* 4 \\+ dat_300053e8\\);",
+      "return \\(\\(int \\*\\)dat_300053e8\\)\\[a0\\];",
       "return dat_30005360 \\+ 1;"
     ],
     "stdout_absent": [

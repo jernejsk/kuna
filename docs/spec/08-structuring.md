@@ -2737,7 +2737,9 @@ was scheduled ahead of the rest of the body) and none of the wide shapes is
 needed; `wide` (the default) adds them; `on` also prints `for` when `s` is
 already the last statement, which scores the same on the decbench corpus and
 also rewrites source `while` loops whose step comes last; `off` prints every
-such loop `while (c)`. The plan applies to the C do-while form only.
+such loop `while (c)`. The plan applies to the C do-while form only. The `auto`,
+`aggressive` and `fast` modes select `on`: a counted loop is a `for` in most sources,
+wherever the compiler left its step.
 
 ### testsink — a latch the exit test was scheduled in front of
 

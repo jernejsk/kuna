@@ -635,7 +635,9 @@ impl PrintC {
         self.context.push_mod();
         self.context.set_mod(modifiers::COMMA_SEPARATE);
         let id = self.emit.begin_statement(&MarkupRef::none());
+        let advanced = self.emit_loop_advance(fd, arch, st.step, st.copy.unwrap_or(st.step));
         match st.copy.and_then(|c| fd.obank().get(c).and_then(|p| p.get_out()).map(|v| (c, v))) {
+            _ if advanced => {}
             // `v = <step expression>`: the copy's variable assigned the temporary's value.
             Some((c, v)) => {
                 self.push_op(&tokens::ASSIGNMENT, Some(op_key(c)));
