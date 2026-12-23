@@ -1225,6 +1225,13 @@ impl Rule for RuleTrivialShift {
     fn apply_op(&mut self, op: OpId, data: &mut Funcdata) -> int4 {
         let constvn = op_in(data, op, 1).expect("RuleTrivialShift: null in1");
         if !vn_is_constant(data, constvn) {
+            // (kuna) Zero shifted by anything is zero.
+            let zero = op_in(data, op, 0).is_some_and(|value| vn_is_constant(data, value) && vn_offset(data, value) == 0);
+            if zero {
+                data.op_remove_input(op, 1);
+                set_opcode(data, op, OpCode::CPUI_COPY);
+                return 1;
+            }
             return 0; // Must shift by a constant
         }
         let val = vn_offset(data, constvn);

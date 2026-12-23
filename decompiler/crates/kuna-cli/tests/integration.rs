@@ -1427,3 +1427,5 @@ mod freed_register_cli;
 mod shared_switch_entry_cli;
 #[path = "masked_table_cli.rs"]
 mod masked_table_cli;
+#[path = "zero_shift_cli.rs"]
+mod zero_shift_cli;

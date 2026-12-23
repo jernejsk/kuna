@@ -2667,6 +2667,9 @@ seven-bit field was negated. `kuna-cli/tests/sign_field_cli.rs` pins it.
 of which fewer bytes are left, 12 say, and divides at 8.
 `kuna-cli/tests/cut_division_cli.rs` pins it.
 
+(kuna) **Zero shifted by an unknown count** is zero (`RuleTrivialShift`).
+`kuna-cli/tests/zero_shift_cli.rs` pins it.
+
 `RuleMultiCollapse` keeps its operand traversal, marked-output list and
 temporary rewrite operands in local inline scratch. Wide or deeply nested
 phis can spill to owned buffers without changing visit order. Both success and
