@@ -1225,3 +1225,6 @@ mod arm_aeabi_cli;
 
 #[path = "raw_endless_loop_cli.rs"]
 mod raw_endless_loop_cli;
+
+#[path = "raw_arm_starts_cli.rs"]
+mod raw_arm_starts_cli;
