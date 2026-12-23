@@ -3607,6 +3607,13 @@ and edits of opcodes that can carry such a path invalidate it. Temporary
 trace marks and comparison flips leave the path intact. Failed searches,
 cycles and constants never establish a proof.
 
+(kuna) A truncation to the logical size stands for itself in the web, and the walk may
+meet its output, as the input of a sign extension, before it meets the wide variable it
+truncates. Upstream then passes over it as visited, and it keeps reading the wide
+variable; where that is an input, `replaceInput` has moved it to a location no caller
+sets. `patch_seen_piece` makes such a truncation read the narrow value like any other.
+`kuna-cli/tests/seen_truncation_cli.rs` pins it.
+
 **When it refuses** (`subflow.rs (SubvariableFlow::set_replacement)`), roughly
 in decision order (the constant-sext check actually sits in the constant arm
 first; the sext size-mismatched-input refusal is bypassed in aggressive mode;

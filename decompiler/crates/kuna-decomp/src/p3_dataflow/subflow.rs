@@ -1042,6 +1042,7 @@ impl SubvariableFlow {
             let is_call = data.obank().get(op).expect("stale op").is_call();
             if let Some(ov) = outvn {
                 if data.vbank().get(ov).expect("vn").is_mark() && !is_call {
+                    self.patch_seen_piece(data, op, ov, rvn);
                     continue;
                 }
             }
@@ -1839,6 +1840,7 @@ impl SubvariableFlow {
             let is_call = data.obank().get(op).expect("stale op").is_call();
             if let Some(ov) = outvn {
                 if data.vbank().get(ov).expect("vn").is_mark() && !is_call {
+                    self.patch_seen_piece(data, op, ov, rvn);
                     continue;
                 }
             }
@@ -2326,6 +2328,25 @@ impl SubvariableFlow {
         };
         addr.renormalize(self.flowsize, data.get_arch().manage())?;
         Ok(addr)
+    }
+
+    /// (kuna) Reads the logical value of `rvn` in the truncation `op`, whose output `out`
+    /// another reader brought into the subgraph first.
+    ///
+    /// An output of the logical size stands for itself, so nothing else replaces its
+    /// definition. Upstream passes over it as visited, and it keeps reading the wide
+    /// variable: `(w1 & 0xff) + 3`, sign extended from the byte, then adds to an input
+    /// that `replace_input` left behind and no caller sets.
+    fn patch_seen_piece(&mut self, data: &Funcdata, op: OpId, out: VarnodeId, rvn: RvId) {
+        let Some(piece) = data.obank().get(op).filter(|piece| piece.code() == OpCode::CPUI_SUBPIECE) else { return };
+        let itself = self.varmap.get(&out).is_some_and(|&seen| self.rv(seen).replacement == Some(out));
+        let offset = piece.get_in(1).and_then(|vn| data.vbank().get(vn)).map_or(8, |vn| vn.get_offset());
+        let size = data.vbank().get(out).map_or(0, |vn| vn.get_size());
+        let wanted = |offset: uintb| calc_mask(size).checked_shl(8 * offset as u32);
+        if itself && size == self.flowsize && offset < 8 && wanted(offset) == Some(self.rv(rvn).mask) {
+            // Not counted as a pull: it is no reason to narrow.
+            self.patchlist.push(PatchRecord { typ: PatchType::CopyPatch, patch_op: op, in1: rvn, in2: None, slot: 0 });
+        }
     }
 
     /// Replace the input Varnode for the given subgraph variable, to avoid the
