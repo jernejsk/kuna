@@ -82,7 +82,7 @@ pub(super) fn discover(
     let mut entries = match memo.and_then(|memo| memo.get(ranges)) {
         _ if !plan.is_empty() => {
             changed_context = true;
-            swept_modes = sweep_in_modes(translate, space, &field, &decodes, ranges, &plan);
+            swept_modes = sweep_in_modes(arch, translate, space, &field, &decodes, ranges, &plan);
             swept_modes.iter().map(|&(target, _)| target).collect()
         }
         Some(sweep) => {
@@ -113,6 +113,13 @@ pub(super) fn discover(
             targets
         }
     };
+    // The sweep reads data as code too, so its targets have to look like starts.
+    let image = ImageCode::new(arch, translate, space);
+    swept_modes.retain(|&(target, mode)| image.may_start(target, mode, hints.at(target)));
+    let stated_mode: BTreeSet<u64> = swept_modes.iter().map(|&(target, _)| target).collect();
+    entries.retain(|target| {
+        stated_mode.contains(target) || plan.is_empty() && image.may_start(*target, hints.at(*target), hints.at(*target))
+    });
     entries.extend_from_slice(seeds);
     entries.sort_unstable();
     entries.dedup();
@@ -192,7 +199,14 @@ pub(super) fn discover(
         call_modes.sort_unstable();
         call_modes.dedup();
         for group in call_modes.chunk_by(|a, b| a.0 == b.0) {
-            let [(addr, value)] = *group else { continue };
+            // Calls that disagree leave it to the mode the sweep read it in.
+            let (addr, value) = match *group {
+                [only] => only,
+                _ => match painted_value(&plan, group[0].0) {
+                    Some(value) => (group[0].0, value),
+                    None => continue,
+                },
+            };
             if value != hints.at(addr)
                 && !stated.contains_key(&addr)
                 && entries.binary_search(&addr).is_ok()
@@ -264,6 +278,9 @@ const SWEEP_BLOCK: u64 = 128;
 /// How many nonzero words it takes to tell the mode of a block.
 const SWEEP_WORDS: u32 = 6;
 
+/// How many bytes of nothing but text are not swept.
+const TEXT_BLOCK: u64 = 32;
+
 /// The modes to sweep `ranges` in, as sorted spans over all of them, or none
 /// when the code the seeds prove never leaves its input mode and the input
 /// modes stand. `--isa` states how an image starts, and an A32 boot stub is
@@ -293,20 +310,7 @@ fn proven_modes(
     let mut proven: Vec<(u64, u64, u32)> =
         proof.decoded.iter().map(|(at, insn)| (at.addr, at.addr + u64::from(insn.len), at.mode)).collect();
     proven.sort_unstable();
-    let loader = arch.translate().loader_rc();
-    let big_endian = translate.is_big_endian();
-    // The mode the bytes `[lo, hi)` look like, or `undecided` where too few of
-    // them are set to tell.
-    let looks_like = |lo: u64, hi: u64, undecided: u32| {
-        let mut bytes = vec![0; (hi - lo) as usize];
-        if loader.borrow_mut().load_fill(&mut bytes, &Address::new(Rc::clone(space), lo)).is_err() {
-            return undecided;
-        }
-        let top = if big_endian { 0 } else { 3 };
-        let words = bytes.chunks_exact(4).filter(|word| word.iter().any(|&byte| byte != 0));
-        let (set, always) = words.fold((0, 0), |(set, always), word| (set + 1, always + u32::from(word[top] >> 4 == 0xe)));
-        if set < SWEEP_WORDS { undecided } else { u32::from(2 * always <= set) }
-    };
+    let image = ImageCode::new(arch, translate, space);
     let mut plan: Vec<(u64, u64, u32)> = Vec::new();
     let mut push = |lo: u64, hi: u64, mode: u32| match plan.last_mut() {
         Some(last) if last.1 == lo && last.2 == mode => last.1 = hi,
@@ -323,8 +327,11 @@ fn proven_modes(
                 // A pool or a pad between two instructions decides nothing.
                 let mode = if at != end && at - cur < 16 { mode } else {
                     // Proven code on both sides in one mode speaks for the gap.
-                    let undecided = before.filter(|&before| at == end || before == mode).unwrap_or_else(|| hints.at(cur));
-                    looks_like(cur.next_multiple_of(4).min(stop), stop, undecided)
+                    let between = before.filter(|&before| at == end || before == mode);
+                    image
+                        .looks_like(cur.next_multiple_of(4).min(stop), stop, between == Some(0))
+                        .or(between)
+                        .unwrap_or_else(|| hints.at(cur))
                 };
                 push(cur, stop, mode);
                 cur = stop;
@@ -339,9 +346,69 @@ fn proven_modes(
     plan
 }
 
+/// What the bytes of an image look like, where no flow says what they are.
+struct ImageCode<'a> {
+    loader: Rc<std::cell::RefCell<Box<dyn kuna_sleigh::loadimage::LoadImage>>>,
+    space: &'a Rc<AddrSpace>,
+    /// The byte of a word that holds an A32 condition.
+    top: usize,
+}
+
+impl<'a> ImageCode<'a> {
+    fn new(arch: &Architecture, translate: &dyn Translate, space: &'a Rc<AddrSpace>) -> Self {
+        ImageCode { loader: arch.translate().loader_rc(), space, top: if translate.is_big_endian() { 0 } else { 3 } }
+    }
+
+    fn bytes(&self, at: u64, len: u64) -> Option<Vec<u8>> {
+        let mut bytes = vec![0; len as usize];
+        self.loader.borrow_mut().load_fill(&mut bytes, &Address::new(Rc::clone(self.space), at)).ok()?;
+        Some(bytes)
+    }
+
+    fn is_text(&self, at: u64, len: u64) -> bool {
+        self.bytes(at, len)
+            .is_some_and(|bytes| bytes.iter().all(|&byte| byte == 0 || matches!(byte, 9..=13 | 0x20..=0x7e)))
+    }
+
+    /// How many words from `at` say something, and how many of them carry the A32
+    /// condition AL. Zero says nothing, nor does a coprocessor word (`EC` to
+    /// `EF`): floating-point code has that byte there in either mode.
+    fn conditions(&self, at: u64, len: u64) -> Option<(u32, u32)> {
+        let bytes = self.bytes(at, len)?;
+        let words = bytes.chunks_exact(4).filter(|word| word.iter().any(|&byte| byte != 0) && !(0xec..=0xef).contains(&word[self.top]));
+        Some(words.fold((0, 0), |(set, always), word| (set + 1, always + u32::from(word[self.top] >> 4 == 0xe))))
+    }
+
+    /// The mode of the word-aligned bytes `[lo, hi)`: A32 where most of the
+    /// nonzero words carry the condition AL, or `None` where too few are set to
+    /// tell. Pools and conditional code thin out the ALs of A32 code, so with
+    /// `within_a32` it takes near none of them to say Thumb.
+    fn looks_like(&self, lo: u64, hi: u64, within_a32: bool) -> Option<u32> {
+        let (set, always) = self.conditions(lo, hi - lo)?;
+        let share = if within_a32 { 5 } else { 2 };
+        (set >= SWEEP_WORDS).then(|| u32::from(share * always <= set))
+    }
+
+    /// Whether code may start at `target` in `mode`: it is not text, an A32
+    /// function's first instruction is not conditional, and in A32 input (`hint`) a
+    /// Thumb one's first bytes are not A32 code.
+    fn may_start(&self, target: u64, mode: u32, hint: u32) -> bool {
+        if self.is_text(target, 16) {
+            return false;
+        }
+        if mode == 0 {
+            return target.is_multiple_of(4) && self.bytes(target, 4).is_some_and(|word| word[self.top] >> 4 == 0xe);
+        }
+        let (set, always) = self.conditions(target & !3, 32).unwrap_or_default();
+        hint != 0 || set < 4 || 2 * always <= set
+    }
+}
+
 /// The target of every direct call in `ranges` swept in the modes of `plan`,
 /// with the mode the call gives it.
+/// Text is not swept.
 fn sweep_in_modes(
+    arch: &Architecture,
     translate: &dyn Translate,
     space: &Rc<AddrSpace>,
     field: &ModeField,
@@ -349,6 +416,7 @@ fn sweep_in_modes(
     ranges: &[(u64, u64)],
     plan: &[(u64, u64, u32)],
 ) -> Vec<(u64, u32)> {
+    let image = ImageCode::new(arch, translate, space);
     let mut reads = field.read_override(translate);
     let mut ops = Vec::new();
     let mut out = Vec::new();
@@ -356,7 +424,15 @@ fn sweep_in_modes(
         reads.set(Some(mode));
         let align = if mode == 0 { 4 } else { 2 };
         let mut vma = lo.next_multiple_of(align);
+        let mut text_until = lo;
         while vma < hi {
+            if vma >= text_until {
+                text_until = vma + TEXT_BLOCK;
+                if text_until <= hi && image.is_text(vma, TEXT_BLOCK) {
+                    vma = text_until;
+                    continue;
+                }
+            }
             let Ok((len @ 1.., flow, reused)) = decodes.flow(translate, space, vma, &mut ops) else {
                 vma += align;
                 continue;

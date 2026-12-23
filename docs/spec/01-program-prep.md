@@ -10008,7 +10008,12 @@ instructions, A32 where most nonzero words of a 128-byte block carry the
 condition AL and Thumb where they do not. Fewer than six decide nothing: such a
 block takes the mode proven on both sides of it, else its input mode. A mode found that way fills forward from the entry it is
 found at; a branch back out of that code, to a tail no entry names, is painted at
-its target. An A32 sweep steps by words and never decodes at a halfword. Where the spans leave a stated start in
+its target. An A32 sweep steps by words and never decodes at a halfword. The sweep
+reads data as code too, so its targets have to look like starts
+(`ImageCode::may_start`): not text, an A32 one not on a conditional instruction,
+in A32 input a Thumb one not on A32 code. Between A32 code on both sides a block has to be
+almost free of AL to read as Thumb. Calls that disagree about a target's mode
+leave it to the mode the sweep read its bytes in. Where the spans leave a stated start in
 another mode, the start's mode is set there as a point paint after the
 spans and stops, running up to the next entry stop. A declared odd start is
 also painted Thumb when it is declared (`ConsoleProgram::declare_thumb_start`,
