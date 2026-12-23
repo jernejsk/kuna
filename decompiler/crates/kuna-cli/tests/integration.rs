@@ -1206,3 +1206,6 @@ mod known_callee_cli;
 
 #[path = "kept_registers_cli.rs"]
 mod kept_registers_cli;
+
+#[path = "hidden_result_tree_cli.rs"]
+mod hidden_result_tree_cli;

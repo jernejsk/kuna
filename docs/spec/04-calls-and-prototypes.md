@@ -3258,6 +3258,10 @@ classified:
   calls by the user op the language's `svc` lowers to, the one `syscallregs`
   names.
 
+  A callee that only leaves `x8` to callees of its own is answered by their bodies, as
+  `argkeep` reads a call tree (`tree_never_takes`), unless the value is an address in the
+  caller's frame. `kuna-cli/tests/hidden_result_tree_cli.rs` pins it.
+
   Where the body does not settle it, facts about the value do. First, a
   value already vetoed from another call is vetoed here too. clang -O0
   computes a comparison into `w8` ahead of two calls on different paths

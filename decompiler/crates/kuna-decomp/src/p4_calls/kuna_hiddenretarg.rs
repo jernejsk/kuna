@@ -20,6 +20,7 @@
 //!   did not read (a call, a `CALLOTHER`, an indirect branch) with it still
 //!   unwritten. A RETURN needs no write first, since `x8` is not a
 //!   source-level argument a stub could be ignoring;
+//! * so does one that only leaves it to callees none of which takes it, when the value is no address in the caller's frame;
 //! * a callee that reads `x8` (a struct return storing through it, a hand
 //!   written helper looping on it) or reaches a system call with it unwritten
 //!   (`helper: svc #0; ret`, whose kernel reads the caller's syscall number)
@@ -234,6 +235,13 @@ fn not_a_result_buffer(
     let entry = call.get_entry_address();
     if let Some(d) = (!entry.is_invalid()).then(|| data.kuna_callee_entry_dead(entry)).flatten() {
         if d.never_takes(addr, size) {
+            return true;
+        }
+        // Nor does a callee whose own callees do not, all of them read ([`crate::p4_calls::kuna_argkeep`]).
+        let key = entry.get_space().zip(addr.get_space()).map(|(code, space)| {
+            (code.get_index(), entry.get_offset(), (space.get_index(), addr.get_offset(), size))
+        });
+        if key.is_some_and(|key| data.kuna_argkeep_untaken(&key)) && !leaves.iter().any(|&leaf| frame_address(data, leaf)) {
             return true;
         }
         if d.proves_read(addr, size) || d.traps_unwritten(addr, size) {
