@@ -1233,3 +1233,8 @@ mod raw_arm_starts_cli;
 mod thumb_entry_it_cli;
 #[path = "format_contradiction_cli.rs"]
 mod format_contradiction_cli;
+#[path = "thumb_named_facts_cli.rs"]
+mod thumb_named_facts_cli;
+
+#[path = "arm_long_division_cli.rs"]
+mod arm_long_division_cli;

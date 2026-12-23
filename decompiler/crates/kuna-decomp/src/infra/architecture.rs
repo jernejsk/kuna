@@ -4005,12 +4005,28 @@ impl Architecture {
         name: &str,
         pieces: crate::fspec::PrototypePieces,
     ) {
-        if let Ok(sid) = self.query_global_function(name) {
+        for sid in self.query_global_function_entries(name) {
             if let Some(key) = self.symboltab.function_entry_address(sid).as_ref().and_then(entry_key) {
                 Rc::make_mut(&mut self.stated_entries).remove(&key);
             }
-            self.symboltab.set_function_proto_pieces(sid, pieces);
+            self.symboltab.set_function_proto_pieces(sid, pieces.clone());
         }
+    }
+
+    /// (kuna) [`Self::query_global_function`], with the entry calls resolve to
+    /// beside it: an ARM32 Thumb function is installed at the odd address its
+    /// symbol states and at the even one its code starts at.
+    pub fn query_global_function_entries(&self, name: &str) -> Vec<crate::database::SymbolId> {
+        let Ok(sid) = self.query_global_function(name) else { return Vec::new() };
+        let code = self
+            .symboltab
+            .function_entry_address(sid)
+            .filter(|at| self.archid.starts_with("ARM:") && at.get_offset() & 1 != 0)
+            .and_then(|at| {
+                let even = Address::new(Rc::clone(at.get_space()?), at.get_offset() & !1);
+                self.symboltab.find_function_across_scopes(&even).map(|(code, _)| code)
+            });
+        std::iter::once(sid).chain(code).collect()
     }
 
     /// (kuna `cppproto`) Park a recovered prototype on the FunctionSymbol at

@@ -8215,10 +8215,9 @@ fn commit_analysis_output(
     //    registered fixup or no matching FunctionSymbol is a silent no-op.
     if !out.call_fixups.is_empty() {
         for fact in &out.call_fixups {
-            let Ok(sid) = prog.arch().query_global_function(&fact.func_name) else {
-                continue;
-            };
-            install_named_call_fixup(prog.arch_mut(), sid, &fact.func_name);
+            for sid in prog.arch().query_global_function_entries(&fact.func_name) {
+                install_named_call_fixup(prog.arch_mut(), sid, &fact.func_name);
+            }
         }
     }
 

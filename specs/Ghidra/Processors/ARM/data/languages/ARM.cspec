@@ -314,6 +314,41 @@
     </pcode>
   </callotherfixup>
   
+  <!-- The run-time ABI returns the quotient in r0:r1 and the remainder in r2:r3, which
+       no output of a prototype covers. The register halves are those of a
+       little-endian core: a name ending in _le is not installed on another. -->
+  <callfixup name="uldivmod_le">
+    <target name="__aeabi_uldivmod"/>
+    <pcode>
+      <body><![CDATA[
+            num:8 = (zext(r1) << 32) | zext(r0);
+            den:8 = (zext(r3) << 32) | zext(r2);
+            quo:8 = num / den;
+            rem:8 = num % den;
+            r0 = quo:4;
+            r1 = quo(4);
+            r2 = rem:4;
+            r3 = rem(4);
+      ]]></body>
+    </pcode>
+  </callfixup>
+
+  <callfixup name="ldivmod_le">
+    <target name="__aeabi_ldivmod"/>
+    <pcode>
+      <body><![CDATA[
+            num:8 = (zext(r1) << 32) | zext(r0);
+            den:8 = (zext(r3) << 32) | zext(r2);
+            quo:8 = num s/ den;
+            rem:8 = num s% den;
+            r0 = quo:4;
+            r1 = quo(4);
+            r2 = rem:4;
+            r3 = rem(4);
+      ]]></body>
+    </pcode>
+  </callfixup>
+
   <callfixup name="switch8_r3">
     <target name="switch8_r3"/>
     <target name="__ARM_common_switch8"/>
