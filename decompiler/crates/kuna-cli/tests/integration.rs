@@ -1272,3 +1272,6 @@ mod reciprocal_carry_cli;
 
 #[path = "seen_truncation_cli.rs"]
 mod seen_truncation_cli;
+
+#[path = "narrow_count_cli.rs"]
+mod narrow_count_cli;

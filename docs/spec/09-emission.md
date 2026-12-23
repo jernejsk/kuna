@@ -1106,6 +1106,10 @@ order: repair PTRADD/PTRSUB ops whose pointer type no longer fits (below),
 give every unresolved union edge a last chance to resolve, cast the *inputs*
 first (the output token may depend on them), then the output.
 
+(kuna) `POPCOUNT` and `LZCOUNT` of an operand narrower than `int` read it cast to the
+unsigned type of its width. The promotion of a signed byte would count 24 copies of its
+sign: `POPCOUNT(v)` of `-1` is 32 in C and 8 in the machine.
+
 **The decision oracle.** The per-edge question — "does this conversion need a
 visible token?" — is delegated to the language's cast strategy,
 `decompiler/crates/kuna-decomp/src/p9_emit/cast.rs (CastStrategy)`, with
