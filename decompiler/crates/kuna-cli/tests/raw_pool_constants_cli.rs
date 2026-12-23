@@ -47,3 +47,12 @@ fn a_thumb_load_folds_and_a_pointed_string_prints() {
     let on = functions(&words, &["0x20000"], "thumb", "on");
     assert!(code(&on, 0x20000).contains("\"no carrier\\n\""), "{on:?}");
 }
+
+#[test]
+fn a_string_behind_a_pool_starts_where_the_code_points() {
+    // ldr r0,[pc,#4]; b.w 0x2000c; nop; .word 0x20014; 0x2000c: bx lr; nop; .word 0x40020000; "no carrier\n"
+    let mut words = vec![0xf0004801, 0xbf00b803, 0x00020014, 0xbf004770, 0x40020000];
+    words.extend(b"no carrier\n\0".chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())));
+    let on = functions(&words, &["0x20000"], "thumb", "on");
+    assert!(code(&on, 0x20000).contains("\"no carrier\\n\""), "{on:?}");
+}

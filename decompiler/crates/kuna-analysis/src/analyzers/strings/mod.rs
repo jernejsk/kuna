@@ -251,7 +251,15 @@ pub fn pointed_string_facts_in(view: &dyn crate::kuna_imageview::ImageView) -> A
                 .collect::<Vec<u64>>()
         })
         .collect();
-    out.strings.retain(|fact| words.contains(&fact.addr));
+    // The last bytes of a literal pool can read as text in front of the first string,
+    // so a run starts where the image points.
+    out.strings.retain_mut(|fact| {
+        let end = fact.addr + u64::from(fact.len);
+        let Some(&start) = words.range(fact.addr..end).next() else { return false };
+        fact.len = (end - start) as u32;
+        fact.addr = start;
+        fact.len as usize > DEFAULT_ASCII_MIN_LEN
+    });
     // The one region states no permission, and only a read-only literal prints.
     out.readonly = out.strings.iter().map(|fact| (fact.addr, fact.addr + u64::from(fact.len))).collect();
     out

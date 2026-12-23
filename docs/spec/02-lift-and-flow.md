@@ -5258,5 +5258,6 @@ code can keep a variable beside itself, and `PoolWords::scan` looks for it once 
 image: a PC-relative `str` to the word, an `adr` to it or to at most 63 bytes before
 it, or its address in another word keeps the load. Text that a word of the image points
 at becomes a read-only `char` array (`strings::pointed_string_facts_in`), so a constant
-that names it prints as the literal. Pinned by
+that names it prints as the literal; the run starts at that address, because the last
+bytes of a pool in front of it can read as text. Pinned by
 `kuna-cli/tests/raw_pool_constants_cli.rs`.
