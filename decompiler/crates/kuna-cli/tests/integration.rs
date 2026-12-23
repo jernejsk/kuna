@@ -1395,3 +1395,5 @@ mod settled_table_cli;
 mod leftovers_on_a_path_cli;
 #[path = "jumped_with_register_cli.rs"]
 mod jumped_with_register_cli;
+#[path = "split_register_argument_cli.rs"]
+mod split_register_argument_cli;
