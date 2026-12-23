@@ -1425,3 +1425,5 @@ mod freed_register_cli;
 
 #[path = "shared_switch_entry_cli.rs"]
 mod shared_switch_entry_cli;
+#[path = "masked_table_cli.rs"]
+mod masked_table_cli;

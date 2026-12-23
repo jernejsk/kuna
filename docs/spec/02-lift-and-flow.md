@@ -3280,6 +3280,10 @@ exactly one run of consecutive values of it gives the settled rows in order, tho
 labels, and the switch is on that variable instead of `dat_402830[v1] + 0x402830`.
 `kuna-cli/tests/table_row_labels_cli.rs` pins it.
 
+(kuna) An index `x & 5` is 0, 1, 4 or 5: the table ends at 5, not at 7, and has no rows for
+2 and 3 (`jumptable.rs (skip_masked_out)`), which clang points past the end of the
+function. `kuna-cli/tests/masked_table_cli.rs` pins it.
+
 ### The late check: labels, normalization folding, guard folding
 
 A table recovered mid-simplification may disagree with fully-simplified
