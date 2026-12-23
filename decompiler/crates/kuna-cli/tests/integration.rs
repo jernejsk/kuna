@@ -1203,3 +1203,6 @@ mod kept_argument_cli;
 
 #[path = "known_callee_cli.rs"]
 mod known_callee_cli;
+
+#[path = "passed_through_arguments_cli.rs"]
+mod passed_through_arguments_cli;

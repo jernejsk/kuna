@@ -2757,6 +2757,16 @@ classified:
   register stays with the return-storage proof of chapter 03. With a reader shown,
   the proof answers on ARM too, where every walk reads through a mode switch.
 
+  (kuna) `forceInactiveChain` drops an active trial behind more than two empty
+  slots. `p->d = k(a, b, p, a + 7)` sets `r3` alone, because the function was
+  called with the first three as they are, and printed as `k(a0)`. A register is
+  certain (`kuna_surearg.rs (sure_registers)`) when the callee's body reads it, or,
+  where there is no body to ask, when every register before it still holds what the
+  function was called with and an instruction other than a call or a device read
+  set it. A certain register keeps its place, and the empty slots before it are
+  filled; a stack argument behind it still needs the caller's own store.
+  `kuna-cli/tests/passed_through_arguments_cli.rs` pins it.
+
   (kuna) A register that a prologue saves is no stack argument.
   `push {r3,lr}` saves `r3` to keep the ARM stack aligned, where the fifth
   argument of the call after it would stand: `f(a,b)` printed as

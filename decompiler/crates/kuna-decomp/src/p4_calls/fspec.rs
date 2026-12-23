@@ -1391,6 +1391,8 @@ pub struct ParamActive {
     /// (kuna `passthrough`) The argument registers the callee's decode shows it
     /// never takes, where a trial is forwarded.  Set by `ActionActiveParam`.
     forwarded_untaken: Vec<Address>,
+    /// (kuna) Registers whose active trials no run of empty slots drops.
+    sure_registers: Vec<Address>,
     /// (kuna) `condexeret`: where the output trials stand with respect to the one
     /// retry pass; see [`crate::p4_calls::kuna_condexeret`].
     cond_exe_retry: crate::p4_calls::kuna_condexeret::CondExeRetry,
@@ -1427,6 +1429,7 @@ impl ParamActive {
             forwarded_stack: false,    // (kuna) passthrough
             forwarded_takes: Vec::new(), // (kuna) passthrough
             forwarded_untaken: Vec::new(), // (kuna) passthrough
+            sure_registers: Vec::new(), // (kuna) surearg
             cond_exe_retry: Default::default(), // (kuna) condexeret
             single_floats: Vec::new(), // (kuna) armfloatargs
             read_singles: Vec::new(),  // (kuna) armfloatargs
@@ -1587,6 +1590,17 @@ impl ParamActive {
         self.forwarded_stack = stored;
         self.forwarded_takes = takes;
         self.forwarded_untaken = untaken;
+    }
+
+    /// (kuna) Record the registers whose trials no run of empty slots drops
+    /// ([`crate::p4_calls::kuna_surearg`]).
+    pub fn set_sure_registers(&mut self, registers: Vec<Address>) {
+        self.sure_registers = registers;
+    }
+
+    /// (kuna) Is the active trial at `addr` one of them?
+    pub fn is_sure_register(&self, addr: &Address) -> bool {
+        self.sure_registers.iter().any(|a| a == addr)
     }
 
     /// (kuna `passthrough`) Does the callee never take the register at `addr`?
@@ -3477,7 +3491,8 @@ impl ParamListStandard {
                         active,
                         trial,
                         &self.entry,
-                    ) || crate::p4_calls::kuna_stackaddrargtrial::trial_is_protected(active, trial, &self.entry),
+                    ) || crate::p4_calls::kuna_stackaddrargtrial::trial_is_protected(active, trial, &self.entry)
+                        || trial.is_active() && active.is_sure_register(trial.get_address()),
                     trial.is_forwarded(),
                     active.is_forwarded_take(trial.get_address()),
                     active.is_forwarded_untaken(trial.get_address()),
@@ -3546,6 +3561,11 @@ impl ParamListStandard {
                 }
                 if spared && if addr_is_spacebase { !stored } else { untaken } {
                     seenchain = true;
+                }
+                // (kuna) What stands behind a certain argument is counted from it.
+                if is_act && active.is_sure_register(active.get_trial(i).get_address()) {
+                    spared |= over || seenchain;
+                    seenchain = false;
                 }
                 chainlength = 0;
                 filled = false;

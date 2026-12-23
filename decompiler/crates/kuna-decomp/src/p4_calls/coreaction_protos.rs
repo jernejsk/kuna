@@ -1513,7 +1513,10 @@ impl Action for ActionActiveParam {
                 // only past a full register file.
                 fc.get_active_input().set_stack_arg_gap(true);
                 let (stored, takes, untaken) = crate::p4_calls::kuna_passthrough::forwarded_evidence(data, &fc);
+                let sure = crate::p4_calls::kuna_surearg::sure_registers(data, &fc);
+                let stored = stored || !sure.is_empty() && crate::p4_calls::kuna_surearg::stores_stack_argument(data, &fc);
                 fc.get_active_input().set_forwarded_evidence(stored, takes, untaken);
+                fc.get_active_input().set_sure_registers(sure);
                 let reads = fc.callee_reg_model().is_some_and(|m| fc.proto().has_matching_model(m));
                 fc.get_active_input().set_callee_reads_registers(reads);
                 crate::kuna_armfloatargs::mark_single_floats(&mut fc, data);
