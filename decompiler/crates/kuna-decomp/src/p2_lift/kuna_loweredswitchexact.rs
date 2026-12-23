@@ -476,9 +476,7 @@ fn keeps_values(data: &Funcdata, head: BlockId, targets: &[BlockId], strict: boo
                 Some(out) => out,
                 None => continue,
             };
-            if out.get_addr().get_space().map(|s| s.get_type()) == Some(spacetype::IPTR_INTERNAL) {
-                continue;
-            }
+            // (kuna) A temporary counts as well: the `edi` of `cmove %edi,%eax` waits in one.
             let loc = (out.get_addr().clone(), out.get_size());
             if !written.contains(&loc) {
                 written.push(loc);
@@ -529,6 +527,9 @@ fn uses_before_written(
     let proto = data.get_func_proto();
     let modelled = proto.has_model();
     let start = Loc { space, lo: addr.get_offset(), size, addr: addr.clone() };
+    // No call takes a temporary, no return hands it back, and it does not leave the function.
+    // What it was copied to can.
+    let temporary = |l: &Loc| l.addr.get_space().map(|s| s.get_type()) == Some(spacetype::IPTR_INTERNAL);
     let mut seen: BTreeMap<BlockId, Vec<Loc>> = BTreeMap::new();
     let mut stack: Vec<(BlockId, Vec<Loc>)> = targets.iter().map(|&t| (t, vec![start.clone()])).collect();
     while let Some((b, mut live)) = stack.pop() {
@@ -584,7 +585,7 @@ fn uses_before_written(
                         Some(_) => !modelled,
                         None => !modelled || proto.possible_input_param(&l.addr, l.size),
                     };
-                    if live.iter().any(taken) {
+                    if live.iter().any(|l| !temporary(l) && taken(l)) {
                         return true;
                     }
                     live.retain(|l| !(modelled && proto.has_effect(&l.addr, l.size) == crate::fspec::effect_type::KILLEDBYCALL));
@@ -598,7 +599,7 @@ fn uses_before_written(
                         }),
                         None => !modelled || proto.possible_output_param(&l.addr, l.size),
                     };
-                    if live.iter().any(returned) {
+                    if live.iter().any(|l| !temporary(l) && returned(l)) {
                         return true;
                     }
                 }
@@ -621,7 +622,7 @@ fn uses_before_written(
         let blk = data.bblocks_ref().block(b);
         let returns_here = returns.is_some()
             && data.bb_op_tail(b).and_then(|op| data.obank().get(op)).is_some_and(|op| op.code() == OpCode::CPUI_RETURN);
-        if blk.size_out() == 0 && !returns_here && live.iter().any(|l| !modelled || proto.possible_input_param(&l.addr, l.size)) {
+        if blk.size_out() == 0 && !returns_here && live.iter().any(|l| !temporary(l) && (!modelled || proto.possible_input_param(&l.addr, l.size))) {
             return true;
         }
         stack.extend((0..blk.size_out()).map(|i| (blk.get_out(i), live.clone())));

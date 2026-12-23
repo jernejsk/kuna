@@ -3700,6 +3700,10 @@ branched past it, so the function returned what `r0` held at entry (`enter_share
 Where only some values run such a block the install declines.
 `kuna-cli/tests/shared_switch_entry_cli.rs` pins it.
 
+A temporary that a deleted block writes counts among those values: `cmp $3,%ebx ;
+cmove %edi,%eax` reads `edi` into one before the branch inside the instruction.
+`kuna-cli/tests/switch_temporary_cli.rs` pins it.
+
 Labels carry a signedness the install records from the compare tree before any
 type is inferred, and over a one- or two-byte selector a label with the sign bit
 set names different values signed and unsigned once C promotes the selector

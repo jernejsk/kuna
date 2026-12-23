@@ -1489,3 +1489,5 @@ mod i386_extern_call_cli;
 
 #[path = "i386_long_division_cli.rs"]
 mod i386_long_division_cli;
+#[path = "switch_temporary_cli.rs"]
+mod switch_temporary_cli;
