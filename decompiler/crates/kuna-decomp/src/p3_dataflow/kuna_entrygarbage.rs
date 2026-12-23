@@ -1,0 +1,161 @@
+//! (kuna) What stands in the upper part of `eax`, `ecx` or `edx` when an i386 function
+//! starts is nothing the function was given.
+//!
+//! ```text
+//!   setbe al              eax = PIECE(eax_in(1,3), a0 <= 10)
+//!   shl   eax, 3          return eax << 3
+//! ```
+//!
+//! gcc writes the low part alone, computes with all of it, and returns a byte. The rest
+//! of the register is garbage that the result does not show, the caller's or what a call
+//! left there, and it became a parameter:
+//! `f(a0, a1) { return CONCAT31(a0 >> 8, a1 <= 10) << 3; }`, with the real one behind it.
+//! Such a rest reads as zero. A register whose low part is read too can be an argument
+//! passed in it, and a joined value that is returned as it is has its own handling.
+
+use kuna_base::space::spacetype;
+use kuna_num::opcodes::OpCode::{self, *};
+
+use crate::action::{ActionGroupList, Rule};
+use crate::context::{OpId, VarnodeId};
+use crate::funcdata::Funcdata;
+use crate::kuna_divnarrow::constant;
+
+/// One past `edx`: `eax`, `ecx` and `edx` are the first three registers.
+const SCRATCH_END: u64 = 12;
+
+pub struct RuleEntryGarbage {
+    group: String,
+}
+
+impl RuleEntryGarbage {
+    pub fn new(group: impl Into<String>) -> Self {
+        Self { group: group.into() }
+    }
+}
+
+/// Is `vn` an upper part of a scratch register's entry value whose low part nothing reads,
+/// or of what a call left there, or a choice between two such?
+fn is_garbage(data: &Funcdata, vn: VarnodeId, seen: &mut Vec<VarnodeId>) -> bool {
+    if seen.contains(&vn) {
+        return true;
+    }
+    if seen.len() > 16 {
+        return false;
+    }
+    seen.push(vn);
+    let Some(node) = data.vbank().get(vn) else { return false };
+    let scratch = |vn: VarnodeId| {
+        data.vbank().get(vn).filter(|v| v.is_input() && !v.is_type_lock()).is_some_and(|v| {
+            v.get_space().get_type() == spacetype::IPTR_PROCESSOR && v.get_space().get_name() == "register" && v.get_offset() < SCRATCH_END
+        })
+    };
+    // Every reader of a whole register takes an upper part of it.
+    let upper_only = |vn: VarnodeId| {
+        let mut readers = data.vbank().get(vn).into_iter().flat_map(|v| v.descend_iter()).filter_map(|op| data.obank().get(op));
+        readers.all(|op| op.is_dead() || op.code() == CPUI_SUBPIECE && op.get_in(1).and_then(|c| constant(data, c)).is_some_and(|cut| cut > 0))
+    };
+    if !node.is_input() {
+        let Some(op) = node.get_def().and_then(|def| data.obank().get(def)) else { return false };
+        let left_by_a_call = |vn: VarnodeId| {
+            let Some(node) = data.vbank().get(vn) else { return false };
+            node.get_space().get_name() == "register"
+                && node.get_offset() < SCRATCH_END
+                && node.get_def().and_then(|def| data.obank().get(def)).is_some_and(|def| {
+                    // Where the call may return something the rest can be the high half of it.
+                    def.code() == CPUI_INDIRECT
+                        && def.is_indirect_creation()
+                        && (def.get_in(0).and_then(|vn| data.vbank().get(vn)).is_some_and(|vn| vn.is_indirect_zero())
+                            || returns_elsewhere(data, def, node))
+                })
+        };
+        return match op.code() {
+            CPUI_SUBPIECE => {
+                let upper = op.get_in(1).and_then(|cut| constant(data, cut)).is_some_and(|cut| cut > 0);
+                upper && op.get_in(0).is_some_and(|whole| (scratch(whole) || left_by_a_call(whole)) && upper_only(whole))
+            }
+            CPUI_INDIRECT => left_by_a_call(vn) && node.get_offset() & 3 != 0,
+            CPUI_MULTIEQUAL => (0..op.num_input()).all(|i| op.get_in(i).is_some_and(|input| is_garbage(data, input, seen))),
+            _ => false,
+        };
+    }
+    let start = node.get_offset() & !3;
+    scratch(vn)
+        && node.get_offset() != start
+        && (1..=4).all(|size| {
+            let low = kuna_base::address::Address::new(std::rc::Rc::clone(node.get_space()), start);
+            data.find_varnode_input(size, &low).is_none_or(upper_only)
+        })
+}
+
+/// Does the INDIRECT `effect` belong to a call whose callee's recovered result leaves
+/// `register` out?
+fn returns_elsewhere(data: &Funcdata, effect: &crate::op::PcodeOp, register: &crate::varnode::Varnode) -> bool {
+    let call = effect
+        .get_in(1)
+        .and_then(|cause| data.vbank().get(cause))
+        .filter(|cause| cause.get_space().get_type() == spacetype::IPTR_IOP)
+        .map(|cause| OpId::from(slotmap::KeyData::from_ffi(cause.get_offset())));
+    let stated = call
+        .and_then(|call| data.get_call_specs_index(call))
+        .and_then(|at| data.kuna_protoorder_types(data.get_call_specs(at).get_entry_address()));
+    stated.and_then(|stated| stated.result.as_ref()).is_some_and(|(at, size)| {
+        at.get_space().is_some_and(|space| space.get_index() == register.get_space().get_index())
+            && (register.get_offset() >= at.get_offset() + *size as u64 || register.get_offset() + register.get_size() as u64 <= at.get_offset())
+    })
+}
+
+/// Does the function return `vn`, or its upper part, as it is?
+fn is_returned(data: &Funcdata, vn: VarnodeId) -> bool {
+    let (mut work, mut seen) = (vec![vn], Vec::new());
+    while let Some(vn) = work.pop() {
+        if seen.contains(&vn) {
+            continue;
+        }
+        seen.push(vn);
+        if seen.len() > 16 {
+            return true;
+        }
+        for op in data.vbank().get(vn).into_iter().flat_map(|v| v.descend_iter()).filter_map(|op| data.obank().get(op)) {
+            match op.code() {
+                CPUI_RETURN => return true,
+                CPUI_COPY | CPUI_MULTIEQUAL | CPUI_INDIRECT => work.extend(op.get_out()),
+                // `mov dl,[m]; xor dl,1`: the upper part goes on beside the next low one,
+                // or as the high half of `edx:eax`.
+                CPUI_SUBPIECE if op.get_in(1).and_then(|cut| constant(data, cut)).is_some_and(|cut| cut > 0) => work.extend(op.get_out()),
+                CPUI_PIECE if op.get_in(0) == Some(vn) => work.extend(op.get_out()),
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
+impl Rule for RuleEntryGarbage {
+    fn get_op_list(&self) -> Vec<OpCode> {
+        vec![CPUI_PIECE]
+    }
+
+    fn clone_rule(&self, groups: &ActionGroupList) -> Option<Box<dyn Rule>> {
+        groups.contains(&self.group).then(|| Box::new(Self::new(self.group.clone())) as Box<dyn Rule>)
+    }
+
+    fn apply_op(&mut self, op: OpId, data: &mut Funcdata) -> i32 {
+        if !data.get_arch().x86_32_slots {
+            return 0;
+        }
+        let Some((high, out)) = data.obank().get(op).and_then(|op| Some((op.get_in(0)?, op.get_out()?))) else { return 0 };
+        // A joined value that something computes with is no leftover beside the result.
+        let works = data.vbank().get(out).is_some_and(|value| {
+            value.descend_iter().filter_map(|reader| data.obank().get(reader)).any(|reader| {
+                !matches!(reader.code(), CPUI_SUBPIECE | CPUI_RETURN | CPUI_INDIRECT) && !(reader.code() == CPUI_PIECE && reader.get_in(0) == Some(out))
+            })
+        });
+        if !is_garbage(data, high, &mut Vec::new()) || !works && is_returned(data, out) {
+            return 0;
+        }
+        let size = data.vbank().get(high).map_or(1, |v| v.get_size());
+        let zero = data.new_constant(size, 0);
+        i32::from(data.op_set_input(op, zero, 0).is_ok())
+    }
+}

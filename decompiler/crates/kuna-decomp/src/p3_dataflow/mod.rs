@@ -82,6 +82,7 @@ pub(crate) mod kuna_naturalbits;
 pub(crate) mod kuna_splitaccess;
 pub(crate) mod kuna_loopindex;
 pub(crate) mod kuna_arithidiom;
+pub mod kuna_entrygarbage; // (kuna) the upper part of an i386 scratch register at entry
 pub(crate) mod kuna_divnarrow;
 pub mod kuna_devectorize;
 pub(crate) mod kuna_strbase;
