@@ -672,11 +672,11 @@ fn promotes_with_other_sign(
     reqtype: &Datatype,
 ) -> bool {
     let Some(v) = data.vbank().get(vn) else { return false };
-    // A byte of no known type prints as a `char`.
+    // A byte of no known type prints as a `char`, a longer value as an unsigned integer.
     let signed = |t: &Datatype| match t.get_metatype() {
         type_metatype::TYPE_INT => Some(true),
         type_metatype::TYPE_UINT => Some(false),
-        type_metatype::TYPE_UNKNOWN if t.get_size() == 1 && data.get_arch().unknown_byte_is_char => Some(true),
+        type_metatype::TYPE_UNKNOWN if data.get_arch().unknown_byte_is_char => Some(t.get_size() == 1),
         _ => None,
     };
     let (Some(from), Some(to)) = (signed(slottype), signed(reqtype)) else { return false };
@@ -1207,8 +1207,16 @@ fn get_output_token_subpiece(data: &mut Funcdata, op: OpId) -> Rc<Datatype> {
         }
     }
     let dt = data.vn_high_type_def_facing(out_vn);
-    if dt.get_metatype() != type_metatype::TYPE_UNKNOWN {
+    // (kuna) A piece of a wide product, `SUB164(v1,0xc)`, is bits as well.
+    // A member of a structure has its own type.
+    let number = !matches!(ct.get_metatype(), type_metatype::TYPE_STRUCT | type_metatype::TYPE_UNION
+        | type_metatype::TYPE_PARTIALSTRUCT | type_metatype::TYPE_PARTIALUNION);
+    let bits = number && dt.get_metatype() == type_metatype::TYPE_INT && ct.get_size() > 8 && read_signed(data, out_vn);
+    if dt.get_metatype() != type_metatype::TYPE_UNKNOWN && !bits {
         return dt;
+    }
+    if let Some(unsigned) = data.get_arch().types_rc().filter(|_| bits).and_then(|types| types.get_base(out_size, type_metatype::TYPE_UINT).ok()) {
+        return unsigned;
     }
     match data.get_arch().types_rc() {
         Some(tlst) => tlst
@@ -1216,6 +1224,18 @@ fn get_output_token_subpiece(data: &mut Funcdata, op: OpId) -> Rc<Datatype> {
             .unwrap_or_else(|_| output_type_local(data, op)),
         None => output_type_local(data, op),
     }
+}
+
+/// (kuna) Is `vn` printed in place, under an operation on a signed value?
+fn read_signed(data: &Funcdata, vn: VarnodeId) -> bool {
+    data.vbank().get(vn).is_some_and(|vn| vn.is_implied())
+        && data.descend_snapshot(vn).into_iter().filter_map(|id| data.obank().get(id)).any(|reader| {
+            matches!(
+                reader.code(),
+                OpCode::CPUI_INT_SDIV | OpCode::CPUI_INT_SREM | OpCode::CPUI_INT_SRIGHT
+                    | OpCode::CPUI_INT_SLESS | OpCode::CPUI_INT_SLESSEQUAL | OpCode::CPUI_INT_SEXT
+            )
+        })
 }
 
 /// TypeOpPiece::getOutputToken (typeop.cc:2065-2074).
@@ -1230,15 +1250,7 @@ fn get_output_token_piece(data: &mut Funcdata, op: OpId) -> Rc<Datatype> {
     // (kuna) `CONCAT44(a,b)` is bits, so a signed operation on it needs a cast:
     // upstream lets the join claim the sign of its variable, and `(a:b) s% 12` printed
     // as the remainder of an unsigned value. Assigned to that variable it needs none.
-    let signed_use = meta == type_metatype::TYPE_INT && out_size >= 4
-        && data.vbank().get(outvn).is_some_and(|vn| vn.is_implied())
-        && data.descend_snapshot(outvn).into_iter().filter_map(|id| data.obank().get(id)).any(|reader| {
-            matches!(
-                reader.code(),
-                OpCode::CPUI_INT_SDIV | OpCode::CPUI_INT_SREM | OpCode::CPUI_INT_SRIGHT
-                    | OpCode::CPUI_INT_SLESS | OpCode::CPUI_INT_SLESSEQUAL | OpCode::CPUI_INT_SEXT
-            )
-        });
+    let signed_use = meta == type_metatype::TYPE_INT && out_size >= 4 && read_signed(data, outvn);
     if (meta == type_metatype::TYPE_INT && !signed_use) || meta == type_metatype::TYPE_UINT {
         return dt;
     }

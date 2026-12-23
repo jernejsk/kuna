@@ -918,6 +918,10 @@ and `tests/stages/kuna-rangetest-thumb.xml`, and
 clang at -O0 and -O2 and compares each function with its source at the
 boundary values.
 
+C computes a product of two shorts as an `int`. Where an expression's C value can leave
+the compared type, the merged test and its cast stay
+(`kuna_rangetest.rs (PrintC::prints_exactly)`).
+
 **Brace form (P9/`brace-form`, `option braceelide`).** A single-statement if
 body renders braceless with the statement indented on the next line (kuna
 default, DIV-38): `printc.rs (PrintC::emit_block_if)` consults
@@ -1349,6 +1353,11 @@ turns every nonzero value into 1: `(bool)*a0 == (a1 != 0)` held for a byte of 2
 where the binary's byte compare does not. An integer operand beside a `bool`
 of its size is the compared type instead (`integer_beside_bool`), and the
 comparison prints `*a0 == (a1 != 0)`. This is a correctness fix with no option.
+
+(kuna) A value of no known type that is longer than a byte prints unsigned, so a two-byte
+one beside a `short` gets the cast as well. A piece of a wide product, `SUB164(v1,0xc)`,
+is bits like `CONCAT44`, and an operation on a signed value casts it.
+`kuna-cli/tests/compared_widths_cli.rs` pins these.
 
 **Integer equality on float bits (kuna).** An `INT_EQUAL` or `INT_NOTEQUAL`
 compares bits, but when the more ordered operand type is a 4- or 8-byte float
@@ -1941,6 +1950,13 @@ that the binary compares in 32 bits. A result tested for zero, or assigned to a
 variable that the assignment converts, keeps the plain call. Over the decbench
 binaries most of these are `(int)f(..) == -1` beside a callee recovered
 returning 8 bytes.
+
+A callee recovered returning less than the call's output holds gets the output's type
+where the result is shifted left in place (`kuna_voidret.rs (widened_call_result)`):
+`(long)(g(a0) << 0x27) >> 0x29` shifted an `int` by more than it has. And a caller that
+returns a result as a zero-extended two-byte word computes with those two bytes of it, so
+a callee that returns one byte zero-extended returns `unsigned char`.
+`kuna-cli/tests/returned_width_cli.rs` pins both.
 
 **Union edges.** A value whose data-type still `needs_resolution()` (a union,
 or a pointer to one) is resolved per read/write edge: `coreaction_casts.rs
@@ -3978,6 +3994,10 @@ this collapse, and differing user/debug names are never merged. If such grouped
 pieces still collide after every semantic collapse, each is instead suffixed and
 its access is rendered relative to its own piece-sized declaration (never, for
 example, `byte_2._1_1_` against a one-byte object).
+
+Only declared pieces count: a dead 16-byte `rdx:rax` in the group used to keep `rax` from
+owning its two words, and the function returned a variable that nothing had set.
+`kuna-cli/tests/result_pieces_cli.rs` pins it.
 
 After the semantic and rendered-line collapses, declaration identifiers are
 made unconditionally unique within the C function scope. The allocator reserves

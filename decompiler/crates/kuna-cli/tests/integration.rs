@@ -1220,6 +1220,13 @@ mod printf_pad_cli;
 #[path = "i386_extern_call_cli.rs"]
 mod i386_extern_call_cli;
 
+#[path = "whole_results_cli.rs"]
+mod whole_results_cli;
+#[path = "arith_idioms_cli.rs"]
+mod arith_idioms_cli;
+
+#[path = "printed_widths_cli.rs"]
+mod printed_widths_cli;
 #[path = "arm_aeabi_cli.rs"]
 mod arm_aeabi_cli;
 
@@ -1342,3 +1349,6 @@ mod settled_switch_cli;
 
 #[path = "collected_terms_cli.rs"]
 mod collected_terms_cli;
+
+#[path = "compared_widths_cli.rs"]
+mod compared_widths_cli;
