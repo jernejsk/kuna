@@ -1203,3 +1203,6 @@ mod arith_idioms_cli;
 
 #[path = "two_word_switch_cli.rs"]
 mod two_word_switch_cli;
+
+#[path = "arith_shapes_cli.rs"]
+mod arith_shapes_cli;
