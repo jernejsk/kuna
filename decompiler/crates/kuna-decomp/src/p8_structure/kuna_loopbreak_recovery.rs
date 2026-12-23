@@ -189,11 +189,47 @@ fn scope_break(
                     }
                 } else {
                     scope_break(bg, bl, curexit, curexit);
+                    // (kuna) A nested switch or loop that the case ends in, and that only a
+                    // `break` leaves now, runs on to the case's own `break`.
+                    if ends_in_break(bg, bl) {
+                        if let Some(cbs) = bg.block_mut(this_id).switch_caseblocks_mut() {
+                            cbs[i].isexit = true;
+                        }
+                    }
                 }
             }
         }
         // Base FlowBlock::scopeBreak (block.hh:205) does nothing: t_basic/t_copy/t_plain.
         _ => {}
+    }
+}
+
+/// Does `id` end in a switch or a loop that a `break` leaves?
+fn ends_in_break(bg: &BlockGraph, id: BlockId) -> bool {
+    let block = bg.block(id);
+    let within = |from: i32| (from..block.get_size()).map(|i| block.get_block(i));
+    match block.get_type() {
+        BlockType::Graph | BlockType::Ls => block.get_size() > 0 && ends_in_break(bg, block.get_block(block.get_size() - 1)),
+        BlockType::If => within(1).any(|b| ends_in_break(bg, b)),
+        BlockType::Switch => {
+            block.switch_caseblocks().iter().any(|case| case.gototype == block_flags::f_break_goto || case.gototype == 0 && breaks(bg, case.block))
+        }
+        BlockType::WhileDo | BlockType::DoWhile | BlockType::InfLoop => within(0).any(|b| breaks(bg, b)),
+        _ => false,
+    }
+}
+
+/// Does `id` hold a `break` out of the switch or loop around it?
+fn breaks(bg: &BlockGraph, id: BlockId) -> bool {
+    let block = bg.block(id);
+    match block.get_type() {
+        BlockType::Switch | BlockType::WhileDo | BlockType::DoWhile | BlockType::InfLoop => false,
+        BlockType::Basic | BlockType::Copy | BlockType::Plain => false,
+        kind => {
+            (kind == BlockType::Goto && block.get_goto_type() == block_flags::f_break_goto)
+                || (kind == BlockType::If && block.get_if_goto_type() == block_flags::f_break_goto)
+                || (0..block.get_size()).any(|i| breaks(bg, block.get_block(i)))
+        }
     }
 }
 
