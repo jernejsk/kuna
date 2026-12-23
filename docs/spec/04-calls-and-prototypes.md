@@ -6411,6 +6411,12 @@ x86-64 SysV the result is `undefined16 main(…)` whose emitted body writes
 `v[8] = <uninitialized stack slot>`: output that reads memory the function never
 wrote.
 
+A half that the function did compute is still a leftover when it is the other word of
+a widening multiply (`reciprocal_low`): `x / 10` is the high word of `umull lo,hi,x,m`,
+and an ARM leaf that ends there leaves the low word in `r1`, so `x % 10` came back as
+`CONCAT44(x * -0x33333333, x % 10)`. Beside a value made of `x / d`, the product of `x`
+and the reciprocal of `d` is dropped.
+
 The rule is that a half carrying no value the function computed is not a return
 value. "Computed" is a bounded walk back through the operations that only *move* a
 value — copies, phis, indirects, piece/subpiece reshaping — stopping at the first

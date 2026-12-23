@@ -37,7 +37,7 @@ use crate::funcdata::Funcdata;
 
 /// Operations followed below a constant operand: a `cqo` dividend is an OR of a
 /// shifted extension of the high `SUBPIECE` of a sign extension.
-const MAX_DEPTH: u32 = 5;
+pub(super) const MAX_DEPTH: u32 = 5;
 /// Copies of a result followed to its readers.
 const MAX_COPIES: usize = 16;
 
@@ -59,20 +59,20 @@ enum Operand {
     Sext(VarnodeId),
 }
 
-fn size(data: &Funcdata, vn: VarnodeId) -> i32 {
+pub(super) fn size(data: &Funcdata, vn: VarnodeId) -> i32 {
     data.vbank().get(vn).expect("divnarrow: stale varnode").get_size()
 }
 
-fn is_free(data: &Funcdata, vn: VarnodeId) -> bool {
+pub(super) fn is_free(data: &Funcdata, vn: VarnodeId) -> bool {
     data.vbank().get(vn).expect("divnarrow: stale varnode").is_free()
 }
 
-fn constant(data: &Funcdata, vn: VarnodeId) -> Option<u64> {
+pub(super) fn constant(data: &Funcdata, vn: VarnodeId) -> Option<u64> {
     let node = data.vbank().get(vn)?;
     node.is_constant().then(|| node.get_offset())
 }
 
-fn def(data: &Funcdata, vn: VarnodeId) -> Option<&crate::op::PcodeOp> {
+pub(super) fn def(data: &Funcdata, vn: VarnodeId) -> Option<&crate::op::PcodeOp> {
     data.obank().get(data.vbank().get(vn)?.get_def()?)
 }
 
@@ -88,7 +88,7 @@ fn sign_extended(value: u128, width: i32) -> u128 {
 
 /// The value of `vn` when it is built from constants.  Constant folding stops
 /// at 8 bytes, so `(0 << 64) | 5` keeps its operations.
-fn wide_constant(data: &Funcdata, vn: VarnodeId, depth: u32) -> Option<u128> {
+pub(super) fn wide_constant(data: &Funcdata, vn: VarnodeId, depth: u32) -> Option<u128> {
     let width = size(data, vn);
     if let Some(value) = constant(data, vn) {
         // A wider constant carries 64 bits; bit 63 does not say whether the
@@ -258,7 +258,7 @@ fn continues_wide(data: &Funcdata, out: VarnodeId, half: i32) -> bool {
     false
 }
 
-fn insert_before(
+pub(super) fn insert_before(
     data: &mut Funcdata,
     before: OpId,
     code: OpCode,
