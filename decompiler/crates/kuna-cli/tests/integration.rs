@@ -1210,3 +1210,6 @@ mod guardwin_round_trip;
 mod varhomes_cli;
 #[path = "keil_long_helpers.rs"]
 mod keil_long_helpers;
+
+#[path = "arm_init_mode_cli.rs"]
+mod arm_init_mode_cli;

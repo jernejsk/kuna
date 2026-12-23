@@ -9545,8 +9545,12 @@ Ghidra's disassembler instead carries the context along the flow it follows
 and applies a `globalset` to its target.
 
 With the option on, the walk carries a mode the way the instruction set does,
-starting from code whose mode the image states: an even `e_entry` and each even
-function symbol, which the ELF for the ARM architecture makes A32. An
+starting from code whose mode the image states: `e_entry`, each function symbol
+and each `.dynamic` function pointer, whose bit 0 the ELF for the ARM
+architecture makes the mode. Mapping symbols say more, so an image that has them
+is left to their paints, but Thumb function symbols are paints at points only: a
+`blx` from Thumb code into the A32 PLT fills A32 up to the first of them, over
+the Thumb startup functions no symbol names. An
 instruction decoded in a carried mode passes it to its branch targets and its
 fall-through, and a direct call passes its target the mode it commits there
 (`blx imm` switches) or else its own (`bl`); the first call to reach a target

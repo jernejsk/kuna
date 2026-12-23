@@ -37,7 +37,7 @@ const EF_ARM_BE8: u32 = 0x0080_0000;
 
 pub struct ArmFuncModePass;
 
-fn is_mapping_mode_symbol(name: &str) -> bool {
+pub(crate) fn is_mapping_mode_symbol(name: &str) -> bool {
     matches!(name, "$a" | "$t") || name.starts_with("$a.") || name.starts_with("$t.")
 }
 

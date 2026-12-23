@@ -1,14 +1,17 @@
 //! (kuna `armwalkmode`) The ARM decode mode the Listing walk carries along the
 //! control flow it follows from code whose mode the image states, on an image
-//! whose metadata paints no mode.
+//! without mapping symbols.
 //!
 //! A `blx imm` commits `TMode` at its target, and the context database fills
 //! that value up to the next point where the mode was set. A stripped image has
 //! no such point, so every address above a Thumb helper read as Thumb, and an
 //! A32 function placed there decoded as Thumb even when an A32 `bl` called it.
 //!
-//! The walk starts carrying a mode at an even `e_entry` and at each even
-//! function symbol, which the ELF for the ARM architecture makes A32. From an
+//! The walk starts carrying a mode at `e_entry`, at each function symbol and at
+//! each `.dynamic` function pointer, whose bit 0 the ELF for the ARM
+//! architecture makes the mode. The odd ones are also painted, but only as
+//! points: a `blx` from Thumb code into the A32 PLT fills A32 from there up to
+//! the first of them, over the Thumb functions no symbol names. From an
 //! instruction decoded in a carried mode, a branch target and a fall-through
 //! keep the mode, and a direct call target takes the mode the call commits
 //! there (`blx imm` switches) or else keeps it (`bl`). Every other function
@@ -31,7 +34,7 @@
 //! address after each painted run is marked as set, so the decompiler reads the
 //! instructions the walk found and a later `blx` write at a run stops at its end.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use kuna_base::address::Address;
@@ -41,6 +44,7 @@ use kuna_sleigh::translate::{ContextCommitRecord, Translate};
 use object::{Object, ObjectKind, ObjectSymbol, SymbolKind};
 
 use super::context::ContextPainter;
+use crate::loader::kuna_armfuncmode::is_mapping_mode_symbol;
 use super::kuna_insnstore::InstructionStore;
 use super::model::FlowType;
 
@@ -49,11 +53,11 @@ const TMODE: &[u8] = b"TMode";
 /// The instruction budget for deciding whether a callee can return.
 pub(super) const RETURN_SEARCH_LIMIT: usize = 1 << 16;
 
-/// The `TMode` field of the language and the A32 roots, for an image the pass
-/// applies to.
+/// The `TMode` field of the language and the roots with the mode each states,
+/// for an image the pass applies to.
 pub(super) struct ArmWalkMode {
     field: ModeField,
-    roots: BTreeSet<u64>,
+    roots: BTreeMap<u64, u32>,
 }
 
 /// The SLEIGH `TMode` field shared by the object and raw ARM walks.
@@ -129,33 +133,44 @@ impl ModeField {
 }
 
 impl ArmWalkMode {
-    /// `Some` for a linked ARM ELF with an even `e_entry`, build attributes that
-    /// allow A32, no metadata `TMode` paint (mapping symbol, Thumb function
-    /// symbol, Cortex-M vector table, A32 function extent) and no `--isa`.
+    /// `Some` for a linked ARM ELF whose build attributes allow A32, without
+    /// mapping symbols, a Cortex-M vector table or `--isa`. An odd `e_entry`
+    /// needs an odd function symbol or pointer beside it: alone it belongs to
+    /// the entry's own Thumb walk (`kuna_entrythumbflow`).
     pub(super) fn for_object(
         file: &object::File<'_>,
         arch: &Architecture,
         painter: &ContextPainter,
     ) -> Option<ArmWalkMode> {
+        let symbols = || file.symbols().chain(file.dynamic_symbols());
         if !arch.analysis_armwalkmode
             || arch.input_arm_isa_override
             || file.format() != object::BinaryFormat::Elf
             || file.architecture() != object::Architecture::Arm
             || file.kind() == ObjectKind::Relocatable
-            || file.entry() & 1 != 0
-            || painter.paints("TMode")
             || crate::loader::kuna_armfloatabi::thumb_only(file)
         {
             return None;
         }
-        let roots: BTreeSet<u64> = file
-            .symbols()
-            .chain(file.dynamic_symbols())
+        if painter.paints("TMode") {
+            if symbols().any(|sym| sym.name().is_ok_and(is_mapping_mode_symbol))
+                || !crate::analyzers::entry::cortexm_thumb_paints(file, true).is_empty()
+            {
+                return None;
+            }
+        } else if file.entry() & 1 != 0 {
+            return None;
+        }
+        let mut stated: Vec<u64> = symbols()
             .filter(|sym| sym.kind() == SymbolKind::Text && sym.is_definition())
             .map(|sym| sym.address())
             .chain(std::iter::once(file.entry()))
-            .filter(|&at| at != 0 && at & 1 == 0)
+            .chain(crate::analyzers::entry::dynamic_function_pointers(file))
+            .filter(|&at| at != 0)
             .collect();
+        // Where an address is stated both ways, the Thumb bit was set on purpose.
+        stated.sort_unstable_by_key(|at| at & 1);
+        let roots = stated.into_iter().map(|at| (at & !1, (at & 1) as u32)).collect();
         Some(ArmWalkMode { field: ModeField::from_arch(arch)?, roots })
     }
 
@@ -189,12 +204,9 @@ pub(super) struct WalkModes<'a> {
 }
 
 impl WalkModes<'_> {
-    /// The carried mode of a function entry: A32 at a root, else its call's.
+    /// The carried mode of a function entry: a root's own, else its call's.
     pub fn entry(&self, at: u64) -> Option<u32> {
-        if self.mode.roots.contains(&at) {
-            return Some(0);
-        }
-        self.calls.get(&at).copied()
+        self.mode.roots.get(&at).or_else(|| self.calls.get(&at)).copied()
     }
 
     /// The mode `at`, a successor of an instruction decoded in `mode`, takes.
