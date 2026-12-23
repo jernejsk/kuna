@@ -18,7 +18,7 @@ fn decompile_all(fixture: &str) -> String {
 #[test]
 fn a_division_helper_takes_both_operands_and_returns_the_remainder() {
     let all = decompile_all("aeabidiv_thumb.o");
-    for call in ["__aeabi_uidivmod(a0,a1) >> 0x20", "__aeabi_idivmod(a0,a1) >> 0x20", "return __aeabi_uldivmod("] {
+    for call in ["__aeabi_uidivmod(a0,a1) >> 0x20", "__aeabi_idivmod(a0,a1) >> 0x20", "CONCAT44(a1,a0) / CONCAT44(a3,a2)"] {
         assert!(all.contains(call), "{call}: {all}");
     }
 }

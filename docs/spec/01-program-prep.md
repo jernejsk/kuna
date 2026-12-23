@@ -3884,7 +3884,13 @@ moves.
   argument an inferred integer. On ARM32 the integer and memory helpers of the
   run-time ABI are listed too (`protos/kuna_aeabisigs.rs`): the ABI fixes them, and
   without `udiv` every `a % b` is an `__aeabi_uidivmod(a,b)` whose remainder comes
-  back in `r1`, the high word of the 8-byte result it is declared with. The table also lists the C++ allocation
+  back in `r1`, the high word of the 8-byte result it is declared with. A 64-bit
+  division returns its remainder in `r2`/`r3`, which no output covers, so
+  `__aeabi_uldivmod` and `__aeabi_ldivmod` are call fixups instead
+  (`ARM.cspec`, `uldivmod_le`), whose bodies are the `/` and the `%`; a name in
+  `_le` is not installed on a big-endian core. A Thumb function is installed at
+  its symbol's odd address and at its even entry, and a fact keyed by name
+  reaches both (`Architecture::query_global_function_entries`). The table also lists the C++ allocation
   operators by their Itanium names (`_Znwm`, `_Znam`, `_ZdlPv`, `_ZdlPvm`,
   `_ZdaPv`, their `nothrow_t` and `align_val_t` forms, and the `j` and `y`
   spellings where `size_t` is `unsigned int` or MinGW-w64's `unsigned long
