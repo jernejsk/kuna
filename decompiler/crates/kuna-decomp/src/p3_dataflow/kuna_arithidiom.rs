@@ -367,7 +367,7 @@ fn rounded_quotient(op: OpId, data: &mut Funcdata) -> Option<()> {
 /// `(x / d & ~(2^k - 1)) + (x / (d << k)) * c`: the mask is a product too.
 fn rounded_term(op: OpId, data: &mut Funcdata) -> Option<()> {
     let add = data.obank().get(op)?;
-    let quotient = |vn: VarnodeId| {
+    let divided = |vn: VarnodeId| {
         let op = def(data, vn).filter(|op| op.code() == CPUI_INT_DIV)?;
         Some((op.get_in(0)?, constant(data, op.get_in(1)?)?))
     };
@@ -376,10 +376,13 @@ fn rounded_term(op: OpId, data: &mut Funcdata) -> Option<()> {
         let (value, kept) = def(data, masked).filter(|op| op.code() == CPUI_INT_AND).and_then(|op| operands(data, op))?;
         let kept = constant(data, kept)?;
         let cleared = kept.trailing_zeros();
-        let (x, divisor) = quotient(value)?;
         let (whole, _) = scaled(data, other);
-        let wanted = (x, divisor.checked_mul(1u64.checked_shl(cleared)?)?);
-        (cleared > 0 && kept == calc_mask(size(data, masked)) & (u64::MAX << cleared) && quotient(whole) == Some(wanted))
+        // For 5 the high half of the product is `x / 1.25`, and no division until it is shifted.
+        let wanted = match divided(value) {
+            Some((x, divisor)) => (x, divisor.checked_mul(1u64.checked_shl(cleared)?)?),
+            None => quotient(data, value, cleared)?,
+        };
+        (cleared > 0 && kept == calc_mask(size(data, masked)) & (u64::MAX << cleared) && divided(whole) == Some(wanted))
             .then_some((slot, whole, cleared))
     })?;
     let width = size(data, whole);

@@ -56,6 +56,16 @@ fn the_low_word_of_a_reciprocal_product_is_not_returned() {
 }
 
 #[test]
+fn a_masked_high_half_is_part_of_the_remainder() {
+    // unsigned long f(unsigned long x) { return x % 5; }   x - ((hi & ~3) + (hi >> 2)), hi = x / 1.25
+    let code = x64(&[
+        0x48, 0xb8, 0xcd, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0x48, 0xf7, 0xe7, 0x48, 0x89, 0xd0, 0x48,
+        0x83, 0xe2, 0xfc, 0x48, 0xc1, 0xe8, 0x02, 0x48, 0x01, 0xc2, 0x48, 0x89, 0xf8, 0x48, 0x29, 0xd0, 0xc3,
+    ]);
+    assert!(code.contains("return a0 % 5;"), "{code}");
+}
+
+#[test]
 fn a_quotient_of_a_quotient_leaves_a_remainder() {
     // unsigned f(unsigned s) { return s / 10 % 6; }
     let code = a32(&[
