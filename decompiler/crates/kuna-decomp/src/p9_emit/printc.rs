@@ -4028,13 +4028,11 @@ impl PrintC {
         let declared_names: std::collections::HashMap<crate::context::HighVariableId, String> =
             decls.iter().cloned().collect();
         decls.retain(|(high, name)| {
-            let owner = fd.high_bank().unique_group_covering_high(*high);
-            match owner.filter(|owner| owner != high).and_then(|owner| {
-                declared_names
-                    .get(&owner)
-                    .filter(|owner_name| *owner_name == name)
-                    .map(|_| owner)
-            }) {
+            // A member that is not declared, such as a dead wider value, owns nothing.
+            let owner = fd.high_bank().unique_group_covering_high(*high, |member| {
+                declared_names.get(&member) == Some(name)
+            });
+            match owner.filter(|owner| owner != high) {
                 Some(owner) => {
                     self.local_name_aliases.insert(*high, owner);
                     false

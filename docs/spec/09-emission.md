@@ -3925,6 +3925,10 @@ pieces still collide after every semantic collapse, each is instead suffixed and
 its access is rendered relative to its own piece-sized declaration (never, for
 example, `byte_2._1_1_` against a one-byte object).
 
+Only declared pieces count: a dead 16-byte `rdx:rax` in the group used to keep `rax` from
+owning its two words, and the function returned a variable that nothing had set.
+`kuna-cli/tests/result_pieces_cli.rs` pins it.
+
 After the semantic and rendered-line collapses, declaration identifiers are
 made unconditionally unique within the C function scope. The allocator reserves
 parameter names, every original local spelling, every snapshotted global-symbol

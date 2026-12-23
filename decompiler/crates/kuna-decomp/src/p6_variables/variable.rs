@@ -1823,9 +1823,13 @@ impl HighVariableBank {
     }
 
     /// Return the unique HighVariable whose piece covers every byte of `id`'s
-    /// overlap group. A group with no piece, one piece, or multiple equal-sized
-    /// covering pieces has no unambiguous whole-value owner.
-    pub fn unique_group_covering_high(&self, id: HighVariableId) -> Option<HighVariableId> {
+    /// overlap group, among the members `counts` accepts. A group with no such piece,
+    /// one, or multiple equal-sized covering pieces has no unambiguous whole-value owner.
+    pub fn unique_group_covering_high(
+        &self,
+        id: HighVariableId,
+        counts: impl Fn(HighVariableId) -> bool,
+    ) -> Option<HighVariableId> {
         let piece = self.highs.get(&id)?.piece?;
         let group = self.pieces.get(&piece)?.group;
         let members: Vec<&VariablePiece> = self
@@ -1834,6 +1838,7 @@ impl HighVariableBank {
             .piece_set
             .iter()
             .filter_map(|key| self.pieces.get(&key.id))
+            .filter(|member| counts(member.high))
             .collect();
         if members.len() < 2 {
             return None;
@@ -2609,18 +2614,19 @@ mod tests {
         let ah = bank.new_high(vid(3));
         bank.group_with(al, 0, ax, 1, 2).unwrap();
         bank.group_with(ah, 1, ax, 1, 2).unwrap();
-        assert_eq!(bank.unique_group_covering_high(ax), Some(ax));
-        assert_eq!(bank.unique_group_covering_high(al), Some(ax));
-        assert_eq!(bank.unique_group_covering_high(ah), Some(ax));
+        assert_eq!(bank.unique_group_covering_high(ax, |_| true), Some(ax));
+        assert_eq!(bank.unique_group_covering_high(al, |_| true), Some(ax));
+        assert_eq!(bank.unique_group_covering_high(ah, |_| true), Some(ax));
+        assert_eq!(bank.unique_group_covering_high(al, |high| high != ax), None);
 
         let left = bank.new_high(vid(4));
         let right = bank.new_high(vid(5));
         bank.group_with(left, 0, right, 2, 2).unwrap();
-        assert_eq!(bank.unique_group_covering_high(left), None);
-        assert_eq!(bank.unique_group_covering_high(right), None);
+        assert_eq!(bank.unique_group_covering_high(left, |_| true), None);
+        assert_eq!(bank.unique_group_covering_high(right, |_| true), None);
 
         let lone = bank.new_high(vid(6));
-        assert_eq!(bank.unique_group_covering_high(lone), None);
+        assert_eq!(bank.unique_group_covering_high(lone, |_| true), None);
     }
 
     #[test]
