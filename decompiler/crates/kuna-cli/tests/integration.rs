@@ -1203,3 +1203,6 @@ mod arith_idioms_cli;
 
 #[path = "natural_ops_cli.rs"]
 mod natural_ops_cli;
+
+#[path = "loop_index_cli.rs"]
+mod loop_index_cli;

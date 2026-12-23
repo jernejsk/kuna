@@ -4552,6 +4552,19 @@ shifted into the high half is followed through its 4-byte register as well, so
 the first step keeps that form when its dividend is a constant.
 `tests/stages/kuna-divnarrow.xml` pins each shape.
 
+(kuna) **A loop that walks one array and indexes another** (`option loopindex`, default
+on; `decompiler/crates/kuna-decomp/src/p3_dataflow/kuna_loopindex.rs`). For
+`REG[i] = table[i]` with `REG` at a constant address a compiler keeps the pointer into
+`REG` and reads the table at `table - REG + p`, which printed as
+`*(int *)((int)table + (int)&p[-0x10008030])`. `RuleLoopIndex` replaces a phi that
+starts at a constant address and advances by a constant with `start + i * step`, `i`
+counting from zero, where a reader adds a constant that takes the start away again. The
+start then cancels, and a comparison of the pointer with a constant becomes one of the
+count: the pointer passes every value from its start in steps, so the first turn that
+decides differently is the same. The count is advanced as late in the turn as its
+readers let it, so the loop prints as a `for`. `kuna-cli/tests/loop_index_cli.rs` pins
+both spellings.
+
 (kuna) **More reciprocals, and bits tested in place** (always on;
 `decompiler/crates/kuna-decomp/src/p3_dataflow/kuna_arithidiom.rs`). `RuleArithIdiom`
 runs beside `divopt` and `modopt` in the repeated analysis pool and reads the shapes
