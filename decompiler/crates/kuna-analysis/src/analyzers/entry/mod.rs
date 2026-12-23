@@ -665,7 +665,11 @@ fn collect_entries_with_pe_mode(file: &object::File, bytes: &[u8], pe_arm: bool)
     // the executable-section bytes). The vendored gcc pattern subset; the
     // ARM/AARCH64/MIPS/PPC patternconstraints are a follow-up.
     if file.architecture() == object::Architecture::X86_64 {
-        cand.extend(prologue_pattern_starts(&execs));
+        // Inside a sized function symbol the bytes are that function's: `endbr64` at
+        // 12 modulo 16 puts the `push %rbp; mov %rsp,%rbp` behind it on a boundary.
+        let mut starts = prologue_pattern_starts(&execs);
+        drop_inside_sized_bodies(file, &mut starts);
+        cand.extend(starts);
     }
 
     // Keep only plausible code addresses (inside an executable section, or the one

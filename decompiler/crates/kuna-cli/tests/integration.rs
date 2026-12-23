@@ -1263,3 +1263,6 @@ mod aarch64_addv_cli;
 
 #[path = "register_pieces_cli.rs"]
 mod register_pieces_cli;
+
+#[path = "sized_prologue_cli.rs"]
+mod sized_prologue_cli;
