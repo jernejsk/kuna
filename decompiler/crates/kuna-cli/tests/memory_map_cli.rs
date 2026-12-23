@@ -73,12 +73,15 @@ fn a_map_of_the_sections_matches_the_linked_image() {
         assert_eq!(sizes(&from_map), sizes(&from_raw), "{command}");
     }
     // The pool word at 0x10028 is in read-only code, so it folds to the string
-    // it points at; as a raw image, whose bytes may be written, it does not.
+    // it points at; a raw image, whose bytes may be written, folds it by `poolconst`.
     let code = |doc: Value| doc["functions"][0]["code"].as_str().unwrap().to_owned();
     let from_map = code(json(&["decompile-all", &map, "--memory-map", "--json", "--addr", "0x10020"]));
     assert!(from_map.contains("return \"kuna poolref prompt\";"), "{from_map}");
     let mut args = vec!["decompile-all", text.as_str(), "--json", "--addr", "0x10020"];
     args.extend(raw);
+    let from_raw = code(json(&args));
+    assert!(from_raw.contains("return 0x10100;"), "{from_raw}");
+    args.extend(["--option", "poolconst", "off"]);
     let from_raw = code(json(&args));
     assert!(from_raw.contains("return dat_10028;"), "{from_raw}");
 }

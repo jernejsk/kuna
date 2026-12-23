@@ -1185,6 +1185,10 @@ Three tiers:
 | UBSan reports a signed integer overflow in a recompiled 32-bit addition | [`wrapadd`](#wrapadd----on--off-default-off) |
 | a sign-extended 32-bit sum differs from the binary at INT32_MAX in recompiled output | [`wrapadd`](#wrapadd----on--off-default-off) |
 | (long)(a + 1) where the machine wraps at 32 bits | [`wrapadd`](#wrapadd----on--off-default-off) |
+| a raw ARM image prints register accesses through dat_ globals | [`poolconst`](#poolconst----on--off-default-on) |
+| *(unsigned int *)dat_8110 = 1; instead of the peripheral address | [`poolconst`](#poolconst----on--off-default-on) |
+| a constant in a raw firmware image prints as an unread global | [`poolconst`](#poolconst----on--off-default-on) |
+| a raw image's variable beside its code prints as a constant | [`poolconst`](#poolconst----on--off-default-on) |
 | a function that reads many constant globals between calls exhausts memory during heritage | [`readonlycalls`](#readonlycalls----off--on---default-65536) |
 | decompile of a huge function is killed before the first jump table is recovered | [`readonlycalls`](#readonlycalls----off--on---default-65536) |
 | thousands of INDIRECTs over read-only globals survive in a large function's IR | [`readonlycalls`](#readonlycalls----off--on---default-65536) |
@@ -3511,6 +3515,14 @@ Part of the decompiler; not the control surface. Flip only to reproduce upstream
 - **When to flip:** Turn on when the emitted C must be free of signed-overflow undefined behavior, e.g. before recompiling it with sanitizers or comparing it against the binary; MIPS `addiu` and RISC-V `addw` results that are sign-extended into 64-bit registers are the usual source. Off by default because the casts land on every widened int sum such as `return a0 + 3;`.
 - **Where / provenance:** P9/cast-policy · kuna · correctness-fix · widened-signed-add
 - **Example:** `option wrapadd on`
+
+### `poolconst` -- on | off, default `on`
+
+- **Symptoms:** a raw ARM image prints register accesses through dat_ globals; *(unsigned int *)dat_8110 = 1; instead of the peripheral address; a constant in a raw firmware image prints as an unread global; a raw image's variable beside its code prints as a constant.
+- **What it does:** In a raw little-endian ARM32 image (`--raw-image`; a memory map states its own permissions), a word that a PC-relative `ldr`, `ldrd` or `vldr` reads is its value in the image. ARM code keeps the constants an instruction cannot hold in literal pools beside it; in an object file the pool lies in read-only `.text`, but a raw image states no permission, so every peripheral address printed as an unnamed global, `*(unsigned int *)(a0 + dat_8110) = v1;` for `*(unsigned int *)(a0 + 0x40021058) = v1;`. p2_lift/kuna_poolconst.rs replaces the read by the constant once flow is known. A word stays a load when the image shows that code may write it: a PC-relative A32 `str` to it, an A32 `adr` to it or to at most 63 bytes before it, or a word that holds its address.
+- **When to flip:** On by default. Set off for an image whose hand-written code keeps variables beside itself and writes them in a way the scan does not see (a Thumb `adr` followed by a store), or that patches its literal pools at run time.
+- **Where / provenance:** P2/flow-classification · kuna · correctness-fix · kuna-poolconst
+- **Example:** `option poolconst off`
 
 ### `readonlycalls` -- off | on | <n>, default `65536`
 

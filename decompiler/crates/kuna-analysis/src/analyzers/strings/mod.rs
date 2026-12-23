@@ -236,6 +236,27 @@ pub fn string_facts_in(view: &dyn crate::kuna_imageview::ImageView) -> AnalysisO
     AnalysisOutput { strings, ..Default::default() }
 }
 
+/// (kuna `poolconst`) [`string_facts_in`] for a raw 32-bit little-endian image, whose
+/// one region is code and data alike: a run of text there counts when a word of the
+/// image holds its address, as the literal pool of the code that prints it does.
+pub fn pointed_string_facts_in(view: &dyn crate::kuna_imageview::ImageView) -> AnalysisOutput {
+    let mut out = string_facts_in(view);
+    let words: std::collections::BTreeSet<u64> = view
+        .regions()
+        .iter()
+        .flat_map(|region| {
+            let skip = (region.address.wrapping_neg() & 3) as usize;
+            region.byte_slice().get(skip..).unwrap_or(&[]).chunks_exact(4)
+                .map(|word| u64::from(u32::from_le_bytes([word[0], word[1], word[2], word[3]])))
+                .collect::<Vec<u64>>()
+        })
+        .collect();
+    out.strings.retain(|fact| words.contains(&fact.addr));
+    // The one region states no permission, and only a read-only literal prints.
+    out.readonly = out.strings.iter().map(|fact| (fact.addr, fact.addr + u64::from(fact.len))).collect();
+    out
+}
+
 pub struct StringLiteralPass {
     /// Minimum visible ASCII string length.
     pub min_len: usize,

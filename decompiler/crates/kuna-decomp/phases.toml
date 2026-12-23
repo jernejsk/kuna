@@ -6707,6 +6707,28 @@ live_true = "on"
 live_false = "off"
 
 [[settable]]
+option = "poolconst"
+values = "on|off"
+default = "on"
+destructive = false
+phase = "P2"
+subphase = "flow-classification"
+strength = "HARD"
+rewind = "P2"
+issue = "kuna-poolconst"
+summary = "In a raw little-endian ARM32 image (`--raw-image`; a memory map states its own permissions), a word that a PC-relative `ldr`, `ldrd` or `vldr` reads is its value in the image. ARM code keeps the constants an instruction cannot hold in literal pools beside it; in an object file the pool lies in read-only `.text`, but a raw image states no permission, so every peripheral address printed as an unnamed global, `*(unsigned int *)(a0 + dat_8110) = v1;` for `*(unsigned int *)(a0 + 0x40021058) = v1;`. p2_lift/kuna_poolconst.rs replaces the read by the constant once flow is known. A word stays a load when the image shows that code may write it: a PC-relative A32 `str` to it, an A32 `adr` to it or to at most 63 bytes before it, or a word that holds its address."
+use_when = "On by default. Set off for an image whose hand-written code keeps variables beside itself and writes them in a way the scan does not see (a Thumb `adr` followed by a store), or that patches its literal pools at run time."
+example = "option poolconst off"
+source_decompiler = "kuna"
+inspiration = "bare-metal firmware loaded with --raw-image, where each register address came out as dat_<address>"
+change_kind = "correctness-fix"
+tier = "core"
+symptoms = "a raw ARM image prints register accesses through dat_ globals|*(unsigned int *)dat_8110 = 1; instead of the peripheral address|a constant in a raw firmware image prints as an unread global|a raw image's variable beside its code prints as a constant"
+live_field = "pool_const"
+live_true = "on"
+live_false = "off"
+
+[[settable]]
 option = "readonlycalls"
 values = "off|on|<n>"
 default = "65536"
