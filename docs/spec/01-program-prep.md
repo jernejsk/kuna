@@ -8677,7 +8677,9 @@ object, whose analysis view kept its pre-link addresses until it was rebased in 
 own byte order, the start landed at the section offset. The aggressive gap walk
 (§1.6) follows the same rule for its accepts. Over 1,496 MIPS, PowerPC, SPARC, ARM
 and x86 images this removes 492 starts, every one inside a sized symbol, and adds
-none. A stripped shared object
+none. The x86-64 prologue scan of the entry pass follows it too: a function that
+starts at 12 modulo 16 with `endbr64` has its `push %rbp; mov %rsp,%rbp` on a
+boundary, and was split there. A stripped shared object
 keeps the sizes of its exported functions in `.dynsym`, and those filter the same
 way; an image with no sized function symbol (a fully stripped executable, Mach-O)
 is unchanged. A PowerPC64 ELFv1 symbol names a function descriptor in `.opd` and states
