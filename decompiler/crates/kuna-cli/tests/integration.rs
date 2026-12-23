@@ -1498,3 +1498,5 @@ mod reused_cut_cli;
 mod odd_width_shift_cli;
 #[path = "kept_over_calls_cli.rs"]
 mod kept_over_calls_cli;
+#[path = "moved_result_cli.rs"]
+mod moved_result_cli;
