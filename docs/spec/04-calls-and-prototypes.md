@@ -8503,7 +8503,8 @@ registers the body takes, from their input Varnodes' readers. A register is
 *read* when some op computes with it for a result that reaches something,
 followed through copies, phis and low `SUBPIECE`s; as wide as the low bytes that
 result needs (`lea 0x19(%rdx),%ecx` feeding a byte store reads four bytes, the
-32-bit result, not `rdx`); and not as a call's argument, across a call's side
+32-bit result, not `rdx`), or as wide as a callee takes it from there
+(`kuna-cli/tests/wider_use_cli.rs` pins it); and not as a call's argument, across a call's side
 effect (an `INDIRECT`), as a stored value (a register-save prologue, an
 alignment push), as the preserved high part of a partial write (`PIECE`), or in
 an op whose result does not depend on it (`xor %esi,%esi`, `sbb %ecx,%ecx`'s
