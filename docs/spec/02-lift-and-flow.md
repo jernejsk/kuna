@@ -2763,6 +2763,10 @@ the case targets.
    that comes back with another state adds the rest: a firmware's `printf` was one
    call. An entry added to an address needs no read-only memory, as raw images state
    none. `kuna-cli/tests/constant_switch_cli.rs` pins it.
+   The index can also turn out to be a constant after the table was read; then
+   `ActionDeterminedBranch` cuts the edges to the other cases (`fixed_edge`), and a call
+   in front of the jump does not change a read-only table.
+   `kuna-cli/tests/settled_switch_cli.rs` pins both.
    (kuna) An OR that is false, or an AND that is true, settles both of its
    operands, and the walk goes on through each (`both_operands`). The range check
    of a 64-bit switch value on a 32-bit target is `hi == 0 && lo <= 6`: without it

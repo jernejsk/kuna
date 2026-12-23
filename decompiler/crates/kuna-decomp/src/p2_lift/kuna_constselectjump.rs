@@ -230,6 +230,21 @@ pub(crate) fn fixed_destination(fd: &Funcdata, indop: OpId) -> Option<uintb> {
     reached.then_some(target)
 }
 
+/// The out edge of a switch that its one destination leads to ([`fixed_destination`]).
+pub(crate) fn fixed_edge(fd: &Funcdata, indop: OpId) -> Option<int4> {
+    let table = fd.get_jump_table(fd.find_jump_table_index(indop)? as int4);
+    if !table.is_labelled() {
+        return None;
+    }
+    let offset = target_offset(fixed_destination(fd, indop)?, 1, fd.get_arch().funcptr_align);
+    let block = fd.obank().get(indop)?.get_parent()?;
+    let graph = fd.bblocks_ref();
+    (0..graph.block(block).size_out()).find(|&slot| {
+        let head = fd.bb_op_head(graph.block(block).get_out(slot)).and_then(|op| fd.obank().get(op));
+        head.is_some_and(|op| op.get_addr().get_offset() == offset)
+    })
+}
+
 fn fixed_value(fd: &Funcdata, vn: VarnodeId, at: &Address, writable: bool, reads: &mut usize, depth: usize) -> Option<uintb> {
     if depth > 16 {
         return None;
@@ -263,6 +278,11 @@ fn fixed_value(fd: &Funcdata, vn: VarnodeId, at: &Address, writable: bool, reads
         OpCode::CPUI_INT_AND => input(0)? & input(1)?,
         OpCode::CPUI_INT_LEFT => input(0)?.checked_shl(input(1)?.try_into().ok()?).unwrap_or(0),
         OpCode::CPUI_SUBPIECE => input(0)?.checked_shr(8 * u32::try_from(input(1)?).ok()?).unwrap_or(0),
+        // A call in front of the jump could have written the table, were it not read-only.
+        OpCode::CPUI_INDIRECT if !op.is_indirect_creation() => {
+            *reads += 1;
+            read(v.get_addr())?
+        }
         OpCode::CPUI_LOAD => {
             let index = fd.vbank().get(op.get_in(0)?)?.get_offset();
             let space = Rc::clone(fd.get_arch().manage().get_space(index as int4)?);

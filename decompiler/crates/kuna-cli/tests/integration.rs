@@ -1334,3 +1334,5 @@ mod written_for_a_call_cli;
 mod stack_store_halves_cli;
 #[path = "aarch64_word_writes_cli.rs"]
 mod aarch64_word_writes_cli;
+#[path = "settled_switch_cli.rs"]
+mod settled_switch_cli;

@@ -1020,6 +1020,16 @@ impl Action for ActionDeterminedBranch {
                 let cbranch_op = data.obank().get(cbranch).expect("determinedbranch: cbranch");
                 (cbranch_op.code(), cbranch_op.num_input(), cbranch_op.is_boolean_flip())
             };
+            // (kuna) A switch whose index turned out to be a constant after its table was
+            // read goes to one case.
+            if code == OpCode::CPUI_BRANCHIND && data.bblocks_ref().block(bb).size_out() > 1 {
+                if let Some(taken) = crate::kuna_constselectjump::fixed_edge(data, cbranch) {
+                    for slot in (0..data.bblocks_ref().block(bb).size_out()).rev().filter(|&slot| slot != taken) {
+                        self.base.count += data.remove_branch(bb, slot).map(|_| 1).unwrap_or(0);
+                    }
+                }
+                continue;
+            }
             if code != OpCode::CPUI_CBRANCH {
                 continue;
             }
