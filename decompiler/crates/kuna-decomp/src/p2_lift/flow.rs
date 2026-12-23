@@ -2266,6 +2266,8 @@ truncating the fall-through here"
                 let fallthrough = (curaddr + step as i64).get_offset();
                 self.data.kuna_pushed_registers_mut().note_push_fallthrough(fallthrough);
             }
+            let next = (curaddr + step as i64).get_offset();
+            crate::kuna_retpushedhalf::note_argument_pop(&mut self.data, &insn_ops, next);
             if flowoverride == crate::overrides::flow_type::NONE {
                 super::kuna_atomicxadd::observe(&mut self.data, &insn_ops);
             }

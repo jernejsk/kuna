@@ -289,7 +289,7 @@ fn computes_from(data: &Funcdata, vn: VarnodeId, depth: u32, placed_at: Option<&
 /// Is the high half at `slot` a register the function writes only with pops
 /// that free stack space ([`crate::kuna_retpushedhalf`])?
 fn cleanup(data: &Funcdata, slot: &Address, size: i32) -> bool {
-    data.kuna_pushed_registers().is_cleanup_pop(slot, size)
+    crate::kuna_retpushedhalf::frees_stack(data, slot, size)
 }
 
 /// Is `vn` read back from a stack slot that some call in the function takes
@@ -416,6 +416,31 @@ fn zero_low_pair(data: &Funcdata, def: OpId) -> Option<(VarnodeId, i32, VarnodeI
     (lo_size > 0 && sa.get_offset() == 8 * lo_size as u64).then_some((hi, lo_size, whole))
 }
 
+/// Was only the low byte or two of the upper half `vn` set last? `mov $0xa,%dl; div %dl`
+/// uses `rdx` as scratch. A result that wide is written whole.
+fn low_part_set(data: &Funcdata, vn: VarnodeId) -> bool {
+    let op_of = |vn: VarnodeId| data.vbank().get(vn).and_then(|v| v.get_def()).and_then(|def| data.obank().get(def));
+    let size = |vn: VarnodeId| data.vbank().get(vn).map_or(0, |v| v.get_size());
+    let zero = |vn: Option<VarnodeId>| vn.and_then(|vn| data.vbank().get(vn)).is_some_and(|vn| vn.is_constant() && vn.get_offset() == 0);
+    let mut vn = vn;
+    while let Some(op) = op_of(vn) {
+        vn = match (op.code(), op.get_in(0), op.get_in(1)) {
+            (OpCode::CPUI_INT_ZEXT | OpCode::CPUI_COPY, Some(inner), _) => inner,
+            (OpCode::CPUI_PIECE, high, Some(low)) if zero(high) => low,
+            _ => break,
+        };
+    }
+    let Some(join) = op_of(vn).filter(|op| op.code() == OpCode::CPUI_PIECE) else { return false };
+    let (Some(rest), Some(low)) = (join.get_in(0), join.get_in(1)) else { return false };
+    size(low) <= 2
+        && op_of(rest).filter(|op| op.code() == OpCode::CPUI_SUBPIECE).is_some_and(|op| {
+            let constant = |vn: Option<VarnodeId>| vn.and_then(|vn| data.vbank().get(vn)).filter(|vn| vn.is_constant()).map(|vn| vn.get_offset());
+            let cut = constant(op.get_in(1)).unwrap_or(0);
+            let shifted = op.get_in(0).and_then(op_of).filter(|op| op.code() == OpCode::CPUI_INT_RIGHT).and_then(|op| constant(op.get_in(1))).unwrap_or(0);
+            8 * cut + shifted == 8 * size(low) as u64
+        })
+}
+
 /// Does the upper half `vn` of a pair hold on some path the table entry, or the address, that
 /// a switch jumped with? `ldrb r1,[r0,r1]; add pc,pc,r1,lsl #2` leaves the entry in `r1`.
 fn jumped_through(data: &Funcdata, vn: VarnodeId) -> bool {
@@ -487,6 +512,25 @@ fn left_as_found(data: &Funcdata, vn: VarnodeId) -> bool {
         })
 }
 
+/// Is `source` among the values `vn` is worked out from?
+fn depends_on(data: &Funcdata, vn: VarnodeId, source: VarnodeId) -> bool {
+    let (mut seen, mut at) = (vec![vn], 0);
+    while at < seen.len() && at < 64 {
+        if seen[at] == source {
+            return true;
+        }
+        if let Some(op) = data.vbank().get(seen[at]).and_then(|v| v.get_def()).and_then(|def| data.obank().get(def)).filter(|op| !op.is_call()) {
+            for vn in (0..op.num_input()).filter_map(|slot| op.get_in(slot)) {
+                if !seen.contains(&vn) {
+                    seen.push(vn);
+                }
+            }
+        }
+        at += 1;
+    }
+    false
+}
+
 /// Repair a RETURN whose value is a return-recovery register **pair** with an
 /// uncomputed half: rewrite it to the half that carries a value, and destroy the
 /// now-dead concatenation.
@@ -513,11 +557,21 @@ pub fn strip_uncomputed_return_piece(data: &mut Funcdata) -> bool {
     // Collect first: the rewrite mutates the op bank.
     let mut fixes: Vec<(OpId, VarnodeId, OpId)> = Vec::new();
     let mut own_pairs: Vec<(OpId, VarnodeId, OpId)> = Vec::new();
+    let (mut wide, mut untouched): (Vec<VarnodeId>, Vec<(OpId, VarnodeId, OpId, VarnodeId)>) = Default::default();
     let mut drops: Vec<(OpId, OpId)> = Vec::new();
     let mut zeros: Vec<(OpId, i32, OpId)> = Vec::new();
     let moved = |data: &Funcdata, vn: VarnodeId, slot: &Address, size: i32| {
         crate::kuna_retinputhalf::is_moved_back(data, slot, size) && computes_from(data, vn, 0, None)
     };
+    // What one path leaves in the second register is no result on the others.
+    let leftover = |data: &Funcdata, retop: OpId| {
+        let ret = data.obank().get(retop).filter(|o| !o.is_dead() && o.get_halt_type() == 0 && o.num_input() > 1)?;
+        let whole = ret.get_in(1)?;
+        let join = data.obank().get(data.vbank().get(whole)?.get_def()?).filter(|op| op.code() == OpCode::CPUI_PIECE)?;
+        Some(spans_two_locations(data, whole) && low_part_set(data, join.get_in(0)?))
+    };
+    // On i386 `kuna_retcallhalf` settles the pair behind a call, with the call's own result.
+    let scratch_on_a_path = !data.get_arch().x86_32_slots && data.obank().iter_code(OpCode::CPUI_RETURN).any(|retop| leftover(data, retop) == Some(true));
     for retop in data.obank().iter_code(OpCode::CPUI_RETURN).collect::<Vec<_>>() {
         let Some(o) = data.obank().get(retop) else { continue };
         if o.is_dead() || o.get_halt_type() != 0 || o.num_input() < 2 {
@@ -563,7 +617,7 @@ pub fn strip_uncomputed_return_piece(data: &mut Funcdata) -> bool {
         };
         let hi_slot = slot_storage(data, whole, lo_size, hi_size).unwrap_or(hi_addr);
         let lo_slot = slot_storage(data, whole, 0, lo_size).unwrap_or(lo_addr);
-        let found = spans_two_locations(data, whole) && jumped_through(data, hi) || data.get_arch().x86_32_slots && left_as_found(data, hi) && crate::kuna_retcallhalf::in_pair_second(data, &hi_slot, hi_size);
+        let found = spans_two_locations(data, whole) && (scratch_on_a_path || jumped_through(data, hi)) || data.get_arch().x86_32_slots && left_as_found(data, hi) && crate::kuna_retcallhalf::in_pair_second(data, &hi_slot, hi_size);
         let hi_placed = !found
             && !cleanup(data, &hi_slot, hi_size)
             && !argument_slot(data, hi)
@@ -573,7 +627,10 @@ pub fn strip_uncomputed_return_piece(data: &mut Funcdata) -> bool {
         let lo_moved = !lo_placed && moved(data, lo, &lo_slot, lo_size);
         let keep = match (hi_placed || hi_moved, lo_placed || lo_moved) {
             // Both halves carry a value: a genuine wide return. Leave it alone.
-            (true, true) => continue,
+            (true, true) => {
+                wide.push(hi);
+                continue;
+            }
             // The high register is real only because the function moved its
             // argument back into it, which says the function returns the pair:
             // a low half that is the function's own argument, untouched, is
@@ -605,7 +662,14 @@ pub fn strip_uncomputed_return_piece(data: &mut Funcdata) -> bool {
             (true, false) => hi,
             // Only the low half is real — the common case, a callee-saved restore
             // in the high register.
-            (false, true) => lo,
+            (false, true) => {
+                let own = data.vbank().get(hi).filter(|v| v.is_input() && v.get_size() == 4 && *v.get_addr() == hi_slot).is_some();
+                if own && !found && !hi_slot.is_big_endian() && spans_two_locations(data, whole) {
+                    untouched.push((retop, lo, def, hi));
+                    continue;
+                }
+                lo
+            }
             // Neither half is real: this is the return the flow model synthesizes
             // where a call that never returns falls through, and both registers
             // hold the callee's clobber. There is no return value to recover, but
@@ -617,6 +681,13 @@ pub fn strip_uncomputed_return_piece(data: &mut Funcdata) -> bool {
         fixes.push((retop, keep, def));
     }
 
+    // Where another RETURN's upper half is worked out from the argument this one leaves in
+    // place (`x - popcount(y)` beside `x`), the argument is the upper half here too.
+    for (retop, lo, def, hi) in untouched {
+        if !wide.iter().any(|&other| depends_on(data, other, hi)) {
+            fixes.push((retop, lo, def));
+        }
+    }
     if fixes.is_empty() && drops.is_empty() && zeros.is_empty() {
         return false;
     }
