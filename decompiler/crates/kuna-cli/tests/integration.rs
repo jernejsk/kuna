@@ -1422,3 +1422,6 @@ mod i386_stack_arguments_cli;
 
 #[path = "freed_register_cli.rs"]
 mod freed_register_cli;
+
+#[path = "shared_switch_entry_cli.rs"]
+mod shared_switch_entry_cli;
