@@ -16,6 +16,7 @@ pub mod kuna_hiddenretarg; // (kuna) a value left in the hidden-return register 
 pub mod kuna_calleereadarg; // (kuna) keep a refused argument the callee's own body reads
 pub mod kuna_calleefloatreads; // (kuna) pass a float argument register an unstated callee's body reads
 pub mod kuna_laneglue; // (kuna) a trial read out of a wider register is followed through heritage's lane joins
+pub mod kuna_setforcall; // (kuna) a register written for a call is its argument
 pub mod kuna_surearg; // (kuna) a certain argument register behind empty ones
 pub mod kuna_savedslot; // (kuna) a register the prologue saves is no stack argument
 pub mod kuna_quotientreturn; // (kuna) a division's quotient is no return value when the float return is computed from its remainder

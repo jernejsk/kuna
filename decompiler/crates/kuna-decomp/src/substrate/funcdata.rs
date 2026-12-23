@@ -817,6 +817,9 @@ pub struct Funcdata {
     /// (kuna `passthrough`) The CALL ops the caller hands a stack argument,
     /// past a full argument-register file.
     kuna_passthrough_stack_arg_calls: Vec<crate::context::OpId>,
+    /// (kuna) Per CALL op, the argument registers written for it
+    /// ([`crate::p4_calls::kuna_setforcall`]).
+    kuna_set_for_calls: std::collections::HashMap<crate::context::OpId, Vec<Address>>,
     /// (kuna `msvcbyval`) The calls whose by-value slot `ActionDefaultParams`
     /// sized, with the constructor call that builds each.
     kuna_msvc_byval_sites: Vec<crate::p4_calls::kuna_msvcbyval::ByvalSite>,
@@ -1173,6 +1176,7 @@ impl Funcdata {
             kuna_passthrough_claims: Vec::new(),
             kuna_passthrough_vararg_calls: Vec::new(),
             kuna_passthrough_stack_arg_calls: Vec::new(),
+            kuna_set_for_calls: std::collections::HashMap::new(),
             kuna_msvc_byval_sites: Vec::new(),
             kuna_readarg_vararg_calls: Vec::new(),
             kuna_offered_args: Default::default(),
@@ -2354,6 +2358,16 @@ impl Funcdata {
     /// (kuna `passthrough`) Record the CALL ops handed a stack argument.
     pub fn kuna_set_passthrough_stack_arg_calls(&mut self, ops: Vec<crate::context::OpId>) {
         self.kuna_passthrough_stack_arg_calls = ops;
+    }
+
+    /// (kuna) Record the argument registers written for each call.
+    pub fn kuna_record_set_for_calls(&mut self, set: std::collections::HashMap<crate::context::OpId, Vec<Address>>) {
+        self.kuna_set_for_calls = set;
+    }
+
+    /// (kuna) The argument registers written for `call`.
+    pub fn kuna_set_for_call(&self, call: crate::context::OpId) -> &[Address] {
+        self.kuna_set_for_calls.get(&call).map_or(&[], |set| set.as_slice())
     }
 
     /// (kuna `passthrough`) The CALL ops handed a stack argument.

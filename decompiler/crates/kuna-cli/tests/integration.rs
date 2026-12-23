@@ -1206,3 +1206,6 @@ mod known_callee_cli;
 
 #[path = "passed_through_arguments_cli.rs"]
 mod passed_through_arguments_cli;
+
+#[path = "written_for_a_call_cli.rs"]
+mod written_for_a_call_cli;

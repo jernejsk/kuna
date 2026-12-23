@@ -2757,6 +2757,14 @@ classified:
   register stays with the return-storage proof of chapter 03. With a reader shown,
   the proof answers on ARM too, where every walk reads through a mode switch.
 
+  (kuna) A register that is written for a call is an argument of it. `p[1] = v;
+  take(v);` uses `v` twice, and the call printed as `take()`. Before heritage the
+  instructions still say it: the register is written, nothing reads it again, and the
+  call destroys it, or its old value was moved away to make room, `mov r3,r0; mov
+  r0,#77; str r0,[r3,#4]; b take` (`kuna_setforcall.rs (registers)`). It counts for a
+  callee that is not in the image; one that is answers by its code, since gcc can keep
+  the register over it. `kuna-cli/tests/written_for_a_call_cli.rs` pins it.
+
   (kuna) `forceInactiveChain` drops an active trial behind more than two empty
   slots. `p->d = k(a, b, p, a + 7)` sets `r3` alone, because the function was
   called with the first three as they are, and printed as `k(a0)`. A register is

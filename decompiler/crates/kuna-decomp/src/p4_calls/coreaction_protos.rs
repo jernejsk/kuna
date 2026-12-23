@@ -1512,6 +1512,7 @@ impl Action for ActionActiveParam {
                 // the next slot is on the stack -- the ABI reaches the stack
                 // only past a full register file.
                 fc.get_active_input().set_stack_arg_gap(true);
+                crate::p4_calls::kuna_setforcall::activate(data, &mut fc);
                 let (stored, takes, untaken) = crate::p4_calls::kuna_passthrough::forwarded_evidence(data, &fc);
                 let sure = crate::p4_calls::kuna_surearg::sure_registers(data, &fc);
                 let stored = stored || !sure.is_empty() && crate::p4_calls::kuna_surearg::stores_stack_argument(data, &fc);
