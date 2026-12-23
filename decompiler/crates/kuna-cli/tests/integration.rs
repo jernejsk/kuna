@@ -1405,3 +1405,6 @@ mod unknown_byte_extension_cli;
 
 #[path = "unread_place_cli.rs"]
 mod unread_place_cli;
+
+#[path = "cut_division_cli.rs"]
+mod cut_division_cli;
