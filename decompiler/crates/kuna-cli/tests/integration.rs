@@ -1402,3 +1402,6 @@ mod minus_product_cli;
 
 #[path = "unknown_byte_extension_cli.rs"]
 mod unknown_byte_extension_cli;
+
+#[path = "unread_place_cli.rs"]
+mod unread_place_cli;
