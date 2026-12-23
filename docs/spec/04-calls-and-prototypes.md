@@ -2765,7 +2765,11 @@ classified:
   function was called with and an instruction other than a call or a device read
   set it. A certain register keeps its place, and the empty slots before it are
   filled; a stack argument behind it still needs the caller's own store.
-  `kuna-cli/tests/passed_through_arguments_cli.rs` pins it.
+  Two more cases of an argument passed on: a parameter that the callee states and
+  never reads holds the place of a later one, with the value the caller computed
+  there (`kuna_passthrough.rs (unread_width)`), and a call whose prototype is stated
+  without `...` is never taken for variadic (`set_up_as_variadic`).
+  `kuna-cli/tests/passed_through_arguments_cli.rs` pins the three.
 
   (kuna) A register that a prologue saves is no stack argument.
   `push {r3,lr}` saves `r3` to keep the ARM stack aligned, where the fifth
