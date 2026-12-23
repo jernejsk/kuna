@@ -12,6 +12,10 @@
 //! `f(a0, a1) { return CONCAT31(a0 >> 8, a1 <= 10) << 3; }`, with the real one behind it.
 //! Such a rest reads as zero. A register whose low part is read too can be an argument
 //! passed in it, and a joined value that is returned as it is has its own handling.
+//!
+//! On either x86, a rest that is on some path what a switch jumped to is no value either:
+//! `jmp *%rax; ..; mov al, 2; ret` returned
+//! `(dat_401c08[v1 & 7] + 0x401c08) & 0xffffffffffffff00 | 2`.
 
 use kuna_base::space::spacetype;
 use kuna_num::opcodes::OpCode::{self, *};
@@ -88,6 +92,33 @@ fn is_garbage(data: &Funcdata, vn: VarnodeId, seen: &mut Vec<VarnodeId>) -> bool
         })
 }
 
+/// Is `vn` the upper part of a register that on some path still holds the address a switch
+/// jumped to?
+fn is_jump_target(data: &Funcdata, vn: VarnodeId) -> bool {
+    let def = |vn: VarnodeId| data.vbank().get(vn).and_then(|v| v.get_def()).and_then(|def| data.obank().get(def));
+    let Some(cut) = def(vn).filter(|op| op.code() == CPUI_SUBPIECE && op.get_in(1).and_then(|cut| constant(data, cut)).is_some_and(|cut| cut > 0)) else {
+        return false;
+    };
+    let (mut work, mut seen) = (Vec::from_iter(cut.get_in(0)), Vec::new());
+    while let Some(vn) = work.pop() {
+        if seen.contains(&vn) || seen.len() > 32 {
+            continue;
+        }
+        seen.push(vn);
+        let jumps = |op: OpId| data.obank().get(op).is_some_and(|op| !op.is_dead() && op.code() == CPUI_BRANCHIND);
+        if data.vbank().get(vn).is_some_and(|v| v.is_written() && v.descend_iter().any(jumps)) {
+            return true;
+        }
+        let Some(op) = def(vn) else { continue };
+        match op.code() {
+            CPUI_MULTIEQUAL => work.extend((0..op.num_input()).filter_map(|slot| op.get_in(slot))),
+            CPUI_COPY => work.extend(op.get_in(0)),
+            _ => {}
+        }
+    }
+    false
+}
+
 /// Does the INDIRECT `effect` belong to a call whose callee's recovered result leaves
 /// `register` out?
 fn returns_elsewhere(data: &Funcdata, effect: &crate::op::PcodeOp, register: &crate::varnode::Varnode) -> bool {
@@ -141,9 +172,6 @@ impl Rule for RuleEntryGarbage {
     }
 
     fn apply_op(&mut self, op: OpId, data: &mut Funcdata) -> i32 {
-        if !data.get_arch().x86_32_slots {
-            return 0;
-        }
         let Some((high, out)) = data.obank().get(op).and_then(|op| Some((op.get_in(0)?, op.get_out()?))) else { return 0 };
         // A joined value that something computes with is no leftover beside the result.
         let works = data.vbank().get(out).is_some_and(|value| {
@@ -151,7 +179,8 @@ impl Rule for RuleEntryGarbage {
                 !matches!(reader.code(), CPUI_SUBPIECE | CPUI_RETURN | CPUI_INDIRECT) && !(reader.code() == CPUI_PIECE && reader.get_in(0) == Some(out))
             })
         });
-        if !is_garbage(data, high, &mut Vec::new()) || !works && is_returned(data, out) {
+        let entry = data.get_arch().x86_32_slots && is_garbage(data, high, &mut Vec::new()) && (works || !is_returned(data, out));
+        if !entry && !is_jump_target(data, high) {
             return 0;
         }
         let size = data.vbank().get(high).map_or(1, |v| v.get_size());

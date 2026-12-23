@@ -1366,3 +1366,5 @@ mod loop_switch_cli;
 mod guard_above_a_loop_cli;
 #[path = "joined_constant_switch_cli.rs"]
 mod joined_constant_switch_cli;
+#[path = "jump_target_garbage_cli.rs"]
+mod jump_target_garbage_cli;
