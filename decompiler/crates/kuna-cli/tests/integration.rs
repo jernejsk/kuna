@@ -1461,3 +1461,5 @@ mod zero_shift_cli;
 mod nested_switch_break_cli;
 #[path = "known_states_cli.rs"]
 mod known_states_cli;
+#[path = "entry_eax_cli.rs"]
+mod entry_eax_cli;

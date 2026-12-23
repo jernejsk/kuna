@@ -4627,6 +4627,9 @@ returned the table's address with a 2 in its low byte.
 The same goes on i386 for what the caller left in `eax`, `ecx` or `edx` where nothing
 else reads it than the join of the paths.
 `kuna-cli/tests/leftovers_on_a_path_cli.rs` pins it.
+A `short` returned in `ax` leaves the caller's upper half of `eax` beside it
+(`from_entry_eax`), which made `eax` a parameter in front of the real ones.
+`kuna-cli/tests/entry_eax_cli.rs` pins it.
 
 (kuna) **A loop that walks one array and indexes another** (`option loopindex`, default
 on; `decompiler/crates/kuna-decomp/src/p3_dataflow/kuna_loopindex.rs`). For

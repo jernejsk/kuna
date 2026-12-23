@@ -11,7 +11,8 @@
 //! left there, and it became a parameter:
 //! `f(a0, a1) { return CONCAT31(a0 >> 8, a1 <= 10) << 3; }`, with the real one behind it.
 //! Such a rest reads as zero. A register whose low part is read too can be an argument
-//! passed in it, and a joined value that is returned as it is has its own handling.
+//! passed in it, and what a call left in a joined value that is returned as it is has its
+//! own handling. `movsbw %bl,%ax; ret` returns the caller's rest.
 //!
 //! On either x86, a rest that is on some path what a switch jumped to is no value either:
 //! `jmp *%rax; ..; mov al, 2; ret` returned
@@ -173,6 +174,17 @@ fn is_returned(data: &Funcdata, vn: VarnodeId) -> bool {
     false
 }
 
+/// Is `vn` the upper part of what `eax` held when the function started?
+fn from_entry_eax(data: &Funcdata, vn: VarnodeId) -> bool {
+    let Some(node) = data.vbank().get(vn) else { return false };
+    let whole = match node.get_def().and_then(|def| data.obank().get(def)) {
+        Some(op) if op.code() == CPUI_SUBPIECE => op.get_in(0).and_then(|whole| data.vbank().get(whole)),
+        Some(_) => None,
+        None => Some(node),
+    };
+    whole.is_some_and(|whole| whole.is_input() && whole.get_space().get_name() == "register" && whole.get_offset() < 4)
+}
+
 impl Rule for RuleEntryGarbage {
     fn get_op_list(&self) -> Vec<OpCode> {
         vec![CPUI_PIECE]
@@ -190,7 +202,7 @@ impl Rule for RuleEntryGarbage {
                 !matches!(reader.code(), CPUI_SUBPIECE | CPUI_RETURN | CPUI_INDIRECT) && !(reader.code() == CPUI_PIECE && reader.get_in(0) == Some(out))
             })
         });
-        let entry = data.get_arch().x86_32_slots && is_garbage(data, high, &mut Vec::new()) && (works || !is_returned(data, out));
+        let entry = data.get_arch().x86_32_slots && is_garbage(data, high, &mut Vec::new()) && (works || from_entry_eax(data, high) || !is_returned(data, out));
         if !entry && !is_leftover(data, high) {
             return 0;
         }
