@@ -364,6 +364,31 @@ fn signform_negative_c_too_small() {
 }
 
 #[test]
+fn signform_shifts_at_the_width_of_the_value() {
+    // One byte of the sign of a short: the shift stays two bytes wide.
+    for (width, code) in [(1, OpCode::CPUI_SUBPIECE), (4, OpCode::CPUI_INT_SEXT)] {
+        let mut fd = build_fd();
+        let v = make_input(&mut fd, 0x100, 2);
+        let (sext, wide) = make_op(&mut fd, 0x200, OpCode::CPUI_INT_SEXT, 1, 8);
+        wire(&mut fd, v, sext, 0);
+        let (root, _) = make_op(&mut fd, 0x210, OpCode::CPUI_SUBPIECE, 2, width);
+        wire(&mut fd, wide, root, 0);
+        let c = konst(&mut fd, 4, 4);
+        wire(&mut fd, c, root, 1);
+        let graph = fd.bblocks_ref().root.unwrap();
+        let block = fd.bblocks_mut().new_block_basic(graph);
+        fd.op_insert(root, block, None);
+        assert_eq!(RuleSignForm::new().apply_op(root, &mut fd), 1);
+        assert_eq!(fd.obank().get(root).unwrap().code(), code);
+        let sign = fd.obank().get(root).unwrap().get_in(0).unwrap();
+        assert_eq!(fd.vbank().get(sign).unwrap().get_size(), 2);
+        let shift = fd.vbank().get(sign).unwrap().get_def().unwrap();
+        let amount = fd.obank().get(shift).unwrap().get_in(1).unwrap();
+        assert_eq!(fd.vbank().get(amount).unwrap().get_offset(), 15);
+    }
+}
+
+#[test]
 fn signform_negative_not_sext() {
     let mut fd = build_fd();
     let v = make_input(&mut fd, 0x100, 4);
