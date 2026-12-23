@@ -1376,3 +1376,5 @@ mod handed_on_register_cli;
 
 #[path = "undefined_tail_call_cli.rs"]
 mod undefined_tail_call_cli;
+#[path = "kept_constant_cli.rs"]
+mod kept_constant_cli;

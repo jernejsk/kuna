@@ -38,6 +38,7 @@ pub mod kuna_globalorderkeep;
 pub mod kuna_globalcallstore;
 pub mod kuna_intfloatround;
 pub mod kuna_floatquiet;
+pub mod kuna_keptconst; // (kuna) a constant kept in a register across a call
 pub mod kuna_mulblob; // (kuna) keep a widened multiply operand a value, not an aggregate
 pub mod kuna_gostringpiece; // (kuna) a Go string argument built from two words stays one value
 pub mod kuna_booleanmask;

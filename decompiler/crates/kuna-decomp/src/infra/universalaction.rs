@@ -440,6 +440,7 @@ pub fn universal_sched(
         rrow!("splitaccess", "analysis", crate::kuna_splitaccess::RuleSplitAccess::new("analysis")),
         rrow!("arithidiom", "analysis", crate::kuna_arithidiom::RuleArithIdiom::new("analysis")),
         rrow!("entrygarbage", "analysis", crate::kuna_entrygarbage::RuleEntryGarbage::new("analysis")),
+        rrow!("keptconst", "analysis", crate::p3_dataflow::kuna_keptconst::RuleKeptConst::new("analysis")),
         rrow!("signmod2nopt", "analysis", crate::ruleaction_7::RuleSignMod2nOpt),
         rrow!("signmod2nopt2", "analysis", crate::ruleaction_7::RuleSignMod2nOpt2),
         rrow!("signmod2opt", "analysis", crate::ruleaction_7::RuleSignMod2Opt),
