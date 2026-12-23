@@ -1089,6 +1089,11 @@ order: repair PTRADD/PTRSUB ops whose pointer type no longer fits (below),
 give every unresolved union edge a last chance to resolve, cast the *inputs*
 first (the output token may depend on them), then the output.
 
+(kuna) The output token of a PIECE read by one signed operation is unsigned, whatever
+its variable is: `CONCAT44(a,b)` is bits, and without a cast the signed remainder printed
+as the unsigned one does, `CONCAT44(a1,a0) % 12`. It prints
+`(long long)CONCAT44(a1,a0) % 12` (`coreaction_casts.rs (get_output_token_piece)`).
+
 **The decision oracle.** The per-edge question — "does this conversion need a
 visible token?" — is delegated to the language's cast strategy,
 `decompiler/crates/kuna-decomp/src/p9_emit/cast.rs (CastStrategy)`, with

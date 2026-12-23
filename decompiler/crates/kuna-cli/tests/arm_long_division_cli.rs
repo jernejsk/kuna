@@ -22,7 +22,8 @@ fn a_long_division_helper_reads_as_the_operator() {
     for image in ["longdiv_thumb", "longdiv_thumb.o"] {
         let all = decompile_all(image);
         assert!(all.contains("return CONCAT44(a1,a0) / CONCAT44(a3,a2);"), "{image}: {all}");
-        assert_eq!(all.matches("return CONCAT44(a1,a0) % CONCAT44(a3,a2);").count(), 2, "{image}: {all}");
+        assert!(all.contains("return CONCAT44(a1,a0) % CONCAT44(a3,a2);"), "{image}: {all}");
+        assert!(all.contains("return (long long)CONCAT44(a1,a0) % (long long)CONCAT44(a3,a2);"), "{image}: {all}");
     }
     // The halves are the other way round on a big-endian core.
     let all = decompile_all("longdiv_armbe.o");

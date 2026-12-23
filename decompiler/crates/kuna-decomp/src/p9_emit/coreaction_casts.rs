@@ -1198,7 +1198,19 @@ fn get_output_token_piece(data: &mut Funcdata, op: OpId) -> Rc<Datatype> {
     let out_size = data.vbank().get(outvn).map(|v| v.get_size()).unwrap_or(1);
     let dt = data.vn_high_type_def_facing(outvn);
     let meta = dt.get_metatype();
-    if meta == type_metatype::TYPE_INT || meta == type_metatype::TYPE_UINT {
+    // (kuna) `CONCAT44(a,b)` is bits, so a signed operation on it needs a cast:
+    // upstream lets the join claim the sign of its variable, and `(a:b) s% 12` printed
+    // as the remainder of an unsigned value. Assigned to that variable it needs none.
+    let signed_use = meta == type_metatype::TYPE_INT && out_size >= 4
+        && data.vbank().get(outvn).is_some_and(|vn| vn.is_implied())
+        && data.descend_snapshot(outvn).into_iter().filter_map(|id| data.obank().get(id)).any(|reader| {
+            matches!(
+                reader.code(),
+                OpCode::CPUI_INT_SDIV | OpCode::CPUI_INT_SREM | OpCode::CPUI_INT_SRIGHT
+                    | OpCode::CPUI_INT_SLESS | OpCode::CPUI_INT_SLESSEQUAL | OpCode::CPUI_INT_SEXT
+            )
+        });
+    if (meta == type_metatype::TYPE_INT && !signed_use) || meta == type_metatype::TYPE_UINT {
         return dt;
     }
     match data.get_arch().types_rc() {
