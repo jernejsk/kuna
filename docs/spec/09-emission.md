@@ -1320,6 +1320,9 @@ comparison prints `*a0 == (a1 != 0)`. This is a correctness fix with no option.
 stays one. Where the sign of the expression around it counts it prints as
 `(int)0x80000000` (`kuna_leastint.rs (reads_sign)`).
 `kuna-cli/tests/least_int_cli.rs` pins it.
+A `long` below the range of `int` takes a suffix, `-0xffffff01L`, as without one the
+literal is an `unsigned int` and its negative 0xff (`negates_a_word`).
+`kuna-cli/tests/negative_long_cli.rs` pins it.
 
 (kuna) The check whether an extension needs a cast sees a byte of no known type as the
 `char` it prints as: `(unsigned int)(p->e | 0x18)` extended the sign.

@@ -1200,3 +1200,6 @@ mod varhomes_cli;
 
 #[path = "least_int_cli.rs"]
 mod least_int_cli;
+
+#[path = "negative_long_cli.rs"]
+mod negative_long_cli;

@@ -12845,6 +12845,8 @@ impl PrintC {
             }
             if let Some(unsigned) = self.widen_suffix(fd, arch, vn, op) {
                 lit.suffix_as_long(arch, unsigned);
+            } else if self.out_lang == crate::kuna_lang::OutLang::C && lit.sign && !lit.force_sized && super::kuna_leastint::negates_a_word(off, sz) {
+                lit.suffix_as_long(arch, false);
             }
             self.push_constant_ir_fmt_sign_flags(
                 off,
