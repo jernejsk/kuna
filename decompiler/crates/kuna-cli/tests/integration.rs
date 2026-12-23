@@ -1414,3 +1414,6 @@ mod unread_place_cli;
 
 #[path = "jumped_with_register_cli.rs"]
 mod jumped_with_register_cli;
+
+#[path = "unmentioned_register_cli.rs"]
+mod unmentioned_register_cli;
