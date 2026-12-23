@@ -1361,3 +1361,6 @@ mod returned_width_cli;
 
 #[path = "loop_switch_cli.rs"]
 mod loop_switch_cli;
+
+#[path = "guard_above_a_loop_cli.rs"]
+mod guard_above_a_loop_cli;

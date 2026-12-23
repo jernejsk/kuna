@@ -3135,6 +3135,13 @@ the case targets.
    inside the function costs nothing, and the decode runs only for a table
    already unguarded and leaving the function.
 
+   **Guards above a loop or a join.** A block with several predecessors ended the search
+   for guards. `bsr` lifts to a loop behind a test for zero, and with one between the
+   bounds check and the jump the table was read from garbage rows. The search goes on
+   from the edge that enters a loop (`jumptable.rs (loop_entry)`), or from the immediate
+   dominator of a join. A guard there still bounds every value computed before it.
+   `kuna-cli/tests/guard_above_a_loop_cli.rs` pins it.
+
    **Guards that leave the top open (always on).**
    `jumptable.rs (JumpBasicModel::analyze_guards)` records the
    conditional branches on the path just before the dispatch as guards
