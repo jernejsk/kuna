@@ -1384,3 +1384,5 @@ mod least_int_cli;
 
 #[path = "sign_field_cli.rs"]
 mod sign_field_cli;
+#[path = "table_row_labels_cli.rs"]
+mod table_row_labels_cli;
