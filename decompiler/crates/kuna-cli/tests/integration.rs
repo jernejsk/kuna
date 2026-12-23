@@ -1189,3 +1189,6 @@ mod deadtail_round_trip;
 mod memstated_round_trip;
 #[path = "guardwin_round_trip.rs"]
 mod guardwin_round_trip;
+
+#[path = "undefined_tail_call_cli.rs"]
+mod undefined_tail_call_cli;

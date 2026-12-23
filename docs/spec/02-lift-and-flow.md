@@ -1334,6 +1334,10 @@ surviving the import call. `tests/stages/kuna-conditional-tail-stub.xml` pins
 the call, the flow under `off`, the refusal of a non-stub entry from an
 unbounded function, and a value left in `rax` before the jump.
 
+A known entry that the image holds no byte of, an object file's undefined symbol, is
+treated like a stub: clang's `js ext1` is a conditional tail call.
+`kuna-cli/tests/undefined_tail_call_cli.rs` pins it.
+
 `option tailcalljump` takes three values. `off` disables the rule, `direct`
 applies it to direct jumps only, and `on` (the default) also applies it to a
 computed jump with exactly one destination. A linker veneer or long-branch

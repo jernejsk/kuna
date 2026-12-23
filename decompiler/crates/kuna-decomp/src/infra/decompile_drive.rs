@@ -752,9 +752,12 @@ impl FlowEnvironment for ArchFlowEnv {
         let Some(memory) = arch.manage().get_default_data_space() else {
             return false;
         };
+        // A function the image holds no byte of, an object file's undefined symbol, is none
+        // of the caller's own blocks either.
         self.query_call(dest).is_some()
-            && decode_raw_run(arch, dest, 2, 8)
-                .is_some_and(|ops| crate::kuna_tailcalljump::kuna_is_import_stub(&ops, memory.get_index()))
+            && (!self.flow_target_mapped(dest)
+                || decode_raw_run(arch, dest, 2, 8)
+                    .is_some_and(|ops| crate::kuna_tailcalljump::kuna_is_import_stub(&ops, memory.get_index())))
     }
 
     fn is_tail_call_table(
