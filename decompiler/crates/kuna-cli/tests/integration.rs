@@ -1379,26 +1379,32 @@ mod returned_width_cli;
 #[path = "undefined_tail_call_cli.rs"]
 mod undefined_tail_call_cli;
 
+#[path = "cut_division_cli.rs"]
+mod cut_division_cli;
+
 #[path = "least_int_cli.rs"]
 mod least_int_cli;
 
-#[path = "sign_field_cli.rs"]
-mod sign_field_cli;
-#[path = "table_row_labels_cli.rs"]
-mod table_row_labels_cli;
+#[path = "leftovers_on_a_path_cli.rs"]
+mod leftovers_on_a_path_cli;
+
+#[path = "minus_product_cli.rs"]
+mod minus_product_cli;
 
 #[path = "restarted_table_cli.rs"]
 mod restarted_table_cli;
+
 #[path = "settled_table_cli.rs"]
 mod settled_table_cli;
-#[path = "leftovers_on_a_path_cli.rs"]
-mod leftovers_on_a_path_cli;
-#[path = "jumped_with_register_cli.rs"]
-mod jumped_with_register_cli;
+
+#[path = "sign_field_cli.rs"]
+mod sign_field_cli;
+
 #[path = "split_register_argument_cli.rs"]
 mod split_register_argument_cli;
-#[path = "minus_product_cli.rs"]
-mod minus_product_cli;
+
+#[path = "table_row_labels_cli.rs"]
+mod table_row_labels_cli;
 
 #[path = "unknown_byte_extension_cli.rs"]
 mod unknown_byte_extension_cli;
@@ -1406,5 +1412,5 @@ mod unknown_byte_extension_cli;
 #[path = "unread_place_cli.rs"]
 mod unread_place_cli;
 
-#[path = "cut_division_cli.rs"]
-mod cut_division_cli;
+#[path = "jumped_with_register_cli.rs"]
+mod jumped_with_register_cli;
