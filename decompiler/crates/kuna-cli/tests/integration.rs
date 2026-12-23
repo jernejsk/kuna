@@ -1285,6 +1285,11 @@ mod unnamed_format_cli;
 #[path = "one_record_cli.rs"]
 mod one_record_cli;
 
+#[path = "unread_place_cli.rs"]
+mod unread_place_cli;
+
+#[path = "unmentioned_register_cli.rs"]
+mod unmentioned_register_cli;
 #[path = "kept_argument_cli.rs"]
 mod kept_argument_cli;
 
@@ -1435,3 +1440,6 @@ mod vector_constant_cli;
 mod kept_past_a_switch_cli;
 #[path = "hidden_result_tree_cli.rs"]
 mod hidden_result_tree_cli;
+
+#[path = "unread_past_a_pad_cli.rs"]
+mod unread_past_a_pad_cli;
