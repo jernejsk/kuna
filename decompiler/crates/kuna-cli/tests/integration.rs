@@ -1298,3 +1298,5 @@ mod two_word_switch_cli;
 
 #[path = "whole_results_cli.rs"]
 mod whole_results_cli;
+#[path = "passed_through_arguments_cli.rs"]
+mod passed_through_arguments_cli;

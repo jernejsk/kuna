@@ -91,8 +91,8 @@ ffffff01d85bc331c05bc3000000000000000000000000000000000000000000
   <com>print C</com>
   <com>quit</com>
 </script>
-<stringmatch name="calleearitycut #1: only the whole-file discriminator renders an empty argument list" min="1" max="1">callee2?\(\)</stringmatch>
+<stringmatch name="calleearitycut #1: no call renders an empty argument list" min="0" max="0">callee2?\(\)</stringmatch>
 <stringmatch name="calleearitycut #2: the four arguments the callee's body reads are recovered, bounded by the register the run stops at" min="1" max="1">callee\(a[0-9]+,a[0-9]+,a[0-9]+,1\)</stringmatch>
-<stringmatch name="calleearitycut #3: a callee that reads every argument register leaves the run no boundary, so its site is untouched" min="1" max="1">callee2\(\)</stringmatch>
+<stringmatch name="calleearitycut #3: a callee that reads every argument register leaves the run no boundary, and its site keeps what it reads" min="1" max="1">callee2\(a[0-9]+,a[0-9]+,a[0-9]+,1\)</stringmatch>
 <stringmatch name="calleearitycut #4: `caller3` writes the register the run stops at, so it is carrying a further argument and the list is not truncated before it" min="1" max="1">callee\(a[0-9]+,a[0-9]+,a[0-9]+,1,2\)</stringmatch>
 </decompilertest>
