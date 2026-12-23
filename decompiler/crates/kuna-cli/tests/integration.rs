@@ -1277,3 +1277,6 @@ mod seen_truncation_cli;
 mod narrow_count_cli;
 #[path = "loop_index_cli.rs"]
 mod loop_index_cli;
+
+#[path = "device_read_return_cli.rs"]
+mod device_read_return_cli;

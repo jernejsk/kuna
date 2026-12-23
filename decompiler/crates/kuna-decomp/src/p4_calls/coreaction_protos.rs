@@ -1514,9 +1514,14 @@ impl Action for ActionActiveParam {
                 // register this caller never wrote ends the argument list when
                 // the next slot is on the stack -- the ABI reaches the stack
                 // only past a full register file.
-                fc.get_active_input().set_stack_arg_gap(true);
+                // At a tail call such a register still holds the caller's own argument.
+                let tail = crate::p4_calls::kuna_callkeep::is_tail_call(data, &fc);
+                fc.get_active_input().set_stack_arg_gap(!tail);
                 let (stored, takes, untaken) = crate::p4_calls::kuna_passthrough::forwarded_evidence(data, &fc);
+                let sure = crate::p4_calls::kuna_surearg::sure_registers(data, &fc);
+                let stored = stored || !sure.is_empty() && crate::p4_calls::kuna_surearg::stores_stack_argument(data, &fc);
                 fc.get_active_input().set_forwarded_evidence(stored, takes, untaken);
+                fc.get_active_input().set_sure_registers(sure);
                 let reads = fc.callee_reg_model().is_some_and(|m| fc.proto().has_matching_model(m));
                 fc.get_active_input().set_callee_reads_registers(reads);
                 crate::kuna_armfloatargs::mark_single_floats(&mut fc, data);
@@ -1970,6 +1975,8 @@ impl Action for ActionReturnRecovery {
             crate::kuna_retsysreg::drop_set_aside(data, &mut active, &return_ops);
             crate::p4_calls::kuna_x87emptyreturn::drop_empty(data, &mut active, &return_ops);
             crate::p4_calls::kuna_quotientreturn::drop_quotient(data, &mut active, &return_ops);
+            crate::p4_calls::kuna_devicereadreturn::drop_overwritten(data, &mut active, &return_ops);
+            crate::p4_calls::kuna_retpushedhalf::drop_freed(data, &mut active);
             crate::p4_calls::kuna_inplaceret::drop_fresh(data, &mut active, &return_ops);
             crate::p4_calls::kuna_epiloguepop::yield_to_other_class(data, &mut active);
             let own_input = crate::kuna_retcallhalf::accept(data, &mut active, &return_ops);
@@ -2330,6 +2337,19 @@ impl ActionOutputPrototype {
     }
 }
 
+/// (kuna) Does some live RETURN hand back a value that can be more than 0 or 1?
+fn returns_a_number(data: &mut Funcdata) -> bool {
+    let live = |data: &Funcdata, id| data.obank().get(id).filter(|op| !op.is_dead() && op.get_halt_type() == 0)?.get_in(1);
+    let returned: Vec<_> = data.obank().iter_code(OpCode::CPUI_RETURN).filter_map(|id| live(data, id)).collect();
+    returned.into_iter().any(|vn| {
+        data.vbank().get(vn).is_some_and(|value| value.get_nz_mask() > 1)
+            && data.high_get_type(vn).is_none_or(|ty| {
+                ty.get_metatype() != crate::dtype::type_metatype::TYPE_BOOL
+                    || data.vbank().get(vn).is_some_and(|value| value.is_constant())
+            })
+    })
+}
+
 impl Action for ActionOutputPrototype {
     fn base(&self) -> &ActionBase {
         &self.base
@@ -2408,6 +2428,16 @@ impl Action for ActionOutputPrototype {
         let out_type = data
             .high_get_type(trial0)
             .unwrap_or_else(|| Rc::new(crate::dtype::Datatype::new(1, crate::dtype::type_metatype::TYPE_UNKNOWN)));
+        // (kuna) The type is read off one RETURN. `return c ? 21 : x > 127;` is no bool:
+        // `return (bool)0x15;` gives 1.
+        let out_type = match out_type.get_metatype() {
+            crate::dtype::type_metatype::TYPE_BOOL if returns_a_number(data) => data
+                .get_arch()
+                .types_rc()
+                .and_then(|types| crate::dtype::TypeFactory::get_base(types.as_ref(), out_type.get_size(), crate::dtype::type_metatype::TYPE_UINT).ok())
+                .unwrap_or(out_type),
+            _ => out_type,
+        };
         let pieces = crate::fspec::ParameterPieces { addr: out_addr, type_: Some(out_type), flags: 0 };
         data.get_func_proto_mut().set_output(&pieces);
         0
