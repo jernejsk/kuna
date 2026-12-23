@@ -1381,3 +1381,6 @@ mod undefined_tail_call_cli;
 
 #[path = "least_int_cli.rs"]
 mod least_int_cli;
+
+#[path = "sign_field_cli.rs"]
+mod sign_field_cli;
