@@ -308,6 +308,8 @@ pub struct Architecture {
     /// The [`Self::loader_mips_imports`] whose symbol version binds them to glibc,
     /// with the versioned symbol's name.
     pub loader_glibc_imports: Rc<std::collections::BTreeMap<Address, String>>,
+    /// (kuna) In a relocatable object, the ranges its relocations refer to.
+    pub object_addresses: Option<Rc<[(u64, u64)]>>,
     pub nullable_relocations: Rc<std::collections::BTreeMap<u64, Vec<crate::kuna_nullable_reloc::NullableRelocation>>>,
     pub nullable_literal_values: Rc<std::collections::BTreeSet<u64>>,
     /// Caller-supplied field constants keyed by (register byte address, byte width, mask).
@@ -2760,6 +2762,7 @@ impl Architecture {
             loader_call_imports: Rc::default(),
             loader_glibc_imports: Rc::default(),
             nullable_relocations: Rc::default(),
+            object_addresses: None,
             nullable_literal_values: Rc::default(),
             mmio_field_masks: std::collections::BTreeMap::new(),
 
@@ -4555,6 +4558,7 @@ impl Architecture {
         ctx.loader_call_imports = Rc::clone(&self.loader_call_imports);
         ctx.loader_glibc_imports = Rc::clone(&self.loader_glibc_imports);
         ctx.nullable_relocations = Rc::clone(&self.nullable_relocations);
+        ctx.object_addresses = self.object_addresses.clone();
         ctx.nullable_literal_values = Rc::clone(&self.nullable_literal_values);
         // (kuna) The convention each of those callees was DECLARED under, keyed
         // the same way the pieces are (entry address).  The declaration names the

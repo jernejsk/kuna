@@ -1207,6 +1207,13 @@ fn is_pointer(
         if spc.get_pointer_upper_bound() < vn_offset {
             return None;
         }
+        // (kuna) A relocatable object's first function stands at a round address that its
+        // code can hold as a number; an address in it has a relocation.
+        if glb.object_addresses.as_ref().is_some_and(|ranges| !ranges.iter().any(|&(lo, hi)| (lo..hi).contains(&vn_offset)))
+            && kuna_const_is_function_entry(data, spc, vn_offset, vn_size, &op_addr)
+        {
+            return None;
+        }
         // Check if the constant looks like a single bit or mask.  The kuna GH-6930
         // divergence keeps single-bit values that are EXACT function entries; reuse
         // kuna_is_function_entry (no re-special-casing).

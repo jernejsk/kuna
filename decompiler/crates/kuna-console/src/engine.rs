@@ -6069,6 +6069,9 @@ pub(crate) fn bootstrap_object(
     }
     sleigh.base_mut().unwrap().nullable_literal_values = std::rc::Rc::new(literals);
     sleigh.base_mut().unwrap().nullable_relocations = std::rc::Rc::new(nullable);
+    if !loader.reloc_sections().is_empty() {
+        sleigh.base_mut().unwrap().object_addresses = Some(loader.address_ranges().into());
+    }
     pending_analysis.extend(object_import_slot_stash(
         !loader.reloc_sections().is_empty(),
         loader.import_slot_ranges(),

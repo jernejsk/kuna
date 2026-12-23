@@ -1200,3 +1200,6 @@ mod varhomes_cli;
 
 #[path = "i386_extern_call_cli.rs"]
 mod i386_extern_call_cli;
+
+#[path = "object_constants_cli.rs"]
+mod object_constants_cli;

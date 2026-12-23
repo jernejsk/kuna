@@ -2123,7 +2123,10 @@ Three (kuna) escapes hook exactly here; the first two are always on:
   (kuna_is_function_entry)`, wired in `coreaction_render.rs
   (kuna_const_is_function_entry)`) — a function placed at a power-of-two image
   base is a single-bit value, but it is still a function. Ordinary data
-  constants never match, so flag semantics are preserved.
+  constants never match, so flag semantics are preserved. In a relocatable object an
+  address has a relocation, and the first function stands at a round address: a constant
+  that no relocation refers to (`Architecture::object_addresses`) stays a number.
+  `kuna-cli/tests/object_constants_cli.rs` pins it.
 
   The rejection this skips is the only guard that keeps integer flags, masks
   and round sizes out of the symbol table, so the skip is allowed only where
