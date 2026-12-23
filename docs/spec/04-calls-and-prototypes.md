@@ -5810,7 +5810,12 @@ another's and a slot the caller wrote would read as stale. lua's
 `luaO_pushfstring(L,"%s near %s",msg,tok)` after
 `luaO_pushfstring(L,"%s:%d: %s",buff,line,msg)` no longer reads the first
 call's fifth argument as its own, nor `lua_pushfstring(L," in main chunk")`
-an earlier call's third argument. And where heritage joins a
+an earlier call's third argument. On a 32-bit target a slot is also not an
+argument when it holds a register the function was entered with and lies past
+everything the call's constant, immutable `printf` format consumes
+(`decompiler/crates/kuna-decomp/src/p4_calls/kuna_varargforward.rs
+(past_format)`): `push {r3,r4,r5,lr}` saves `r3` only to keep the stack aligned,
+where the fifth argument of `printf("%x\n",v)` would be. And where heritage joins a
 slot past the named parameters with a named one into one range (an earlier
 call's `double` was written across both), the range yields a trial for each
 whole slot past the named ones, the SUBPIECE of the range
