@@ -2704,6 +2704,13 @@ the case targets.
    case, exceeding the 5% default speed budget while preserving all 675
    original datatest assertions. An explicit `highsliceguard on` requests the
    additional recovery work.
+   (kuna) An OR that is false, or an AND that is true, settles both of its
+   operands, and the walk goes on through each (`both_operands`). The range check
+   of a 64-bit switch value on a 32-bit target is `hi == 0 && lo <= 6`: without it
+   the table had no bound, or one entry too many from the mask of `x & 7`. On i386
+   the check ends in a borrow, `hi != 0 || -hi < ZEXT(6 < lo)`, which
+   `kuna_arithidiom.rs (borrow_test)` writes as `hi != 0 || 6 < lo` first.
+   `kuna-cli/tests/two_word_switch_cli.rs` pins it.
 3. **Range.** For each meld candidate, `jumptable.rs
    (JumpBasicModel::calc_range)` seeds a range from what the Varnode itself
    proves (a constant; a boolean output = {0,1}; an AND-mask bound + power-of-2
