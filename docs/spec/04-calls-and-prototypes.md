@@ -7322,6 +7322,11 @@ half and the parameter that fed it. No compiler output in the corpora has
 that shape, while Delphi's and GCC's 32-bit functions use it to free stack
 space, so the rule takes the common reading.
 
+A high half that on some path is what `edx` held at entry is not placed either
+(`left_as_found`): a function that takes an argument in `edx` takes one in `eax` first, so
+without that one it is the caller's leftover, and the high word of a product on the other
+paths is as little a result. `kuna-cli/tests/edx_left_as_found_cli.rs` pins it.
+
 #### (kuna) The register an epilogue pops to release the frame (`kuna_epiloguepop.rs`)
 
 `float f(void *p, unsigned i) { double d = *(double *)((char *)p + 0x108);
