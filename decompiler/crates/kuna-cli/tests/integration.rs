@@ -1203,3 +1203,6 @@ mod arith_idioms_cli;
 
 #[path = "natural_ops_cli.rs"]
 mod natural_ops_cli;
+
+#[path = "minus_product_cli.rs"]
+mod minus_product_cli;
