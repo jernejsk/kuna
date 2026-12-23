@@ -2022,7 +2022,9 @@ impl Rule for RuleSwitchSingle {
             return 0;
         }
         let addr = jt.get_address_by_index(0);
-        let constant_input = data.vbank().get(in_vn(data, op, 0)).expect("RuleSwitchSingle: stale input").is_constant();
+        let constant_input = data.vbank().get(in_vn(data, op, 0)).expect("RuleSwitchSingle: stale input").is_constant()
+            // (kuna) or a table entry that a constant selects
+            || num == 1 && jt.kuna_has_fixed_destination();
         if num == 1 && !constant_input {
             return 0;
         }
