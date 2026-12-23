@@ -1203,3 +1203,11 @@ mod arith_idioms_cli;
 
 #[path = "natural_ops_cli.rs"]
 mod natural_ops_cli;
+#[path = "cut_division_cli.rs"]
+mod cut_division_cli;
+
+#[path = "zero_shift_cli.rs"]
+mod zero_shift_cli;
+
+#[path = "reused_cut_cli.rs"]
+mod reused_cut_cli;
