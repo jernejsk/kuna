@@ -1024,6 +1024,10 @@ impl Action for ActionDeterminedBranch {
             // read goes to one case.
             if code == OpCode::CPUI_BRANCHIND && data.bblocks_ref().block(bb).size_out() > 1 {
                 if let Some(taken) = crate::kuna_constselectjump::fixed_edge(data, cbranch) {
+                    // Structuring looks for the cases of a block that still has a table.
+                    if let Some(table) = data.find_jump_table_index(cbranch) {
+                        data.remove_jump_table(table);
+                    }
                     for slot in (0..data.bblocks_ref().block(bb).size_out()).rev().filter(|&slot| slot != taken) {
                         self.base.count += data.remove_branch(bb, slot).map(|_| 1).unwrap_or(0);
                     }

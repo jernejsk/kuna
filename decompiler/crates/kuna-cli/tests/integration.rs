@@ -1206,3 +1206,6 @@ mod settled_switch_cli;
 
 #[path = "joined_constant_switch_cli.rs"]
 mod joined_constant_switch_cli;
+
+#[path = "settled_table_cli.rs"]
+mod settled_table_cli;

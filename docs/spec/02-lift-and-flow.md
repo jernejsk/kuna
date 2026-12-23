@@ -2720,6 +2720,8 @@ the case targets.
    Both hold where the entry reaches the jump through a join that nothing on the way
    writes (`never_written`), and where the selected case lost its first operation:
    `kuna-cli/tests/joined_constant_switch_cli.rs`.
+   Its table goes with the edges, as structuring looks for the cases of a block that has
+   one: `kuna-cli/tests/settled_table_cli.rs`.
 3. **Range.** For each meld candidate, `jumptable.rs
    (JumpBasicModel::calc_range)` seeds a range from what the Varnode itself
    proves (a constant; a boolean output = {0,1}; an AND-mask bound + power-of-2
