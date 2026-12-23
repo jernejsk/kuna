@@ -5240,3 +5240,19 @@ p-code operations back, stopping at a call, a branch or a partial write. If it d
 not, the call keeps the prototype `void (unsigned int size)` with the size in EAX
 and pops its return address alone, so the frame keeps its offsets and the size is
 printed. A probe a symbol names takes the fixup at every call.
+
+### (kuna) `poolconst` -- the literal pool of a raw ARM32 image
+
+(`option poolconst`, default on; `decompiler/crates/kuna-decomp/src/p2_lift/kuna_poolconst.rs`.)
+ARM code keeps the constants an instruction cannot hold in pools beside it. In an
+object file a pool lies in read-only `.text`; a raw image is one region that states no
+permission, so each peripheral address printed as an unnamed global. Once flow is
+known, `fold` replaces what a PC-relative `ldr`, `ldrd` or `vldr` reads by the word in
+the image. The instruction's own encoding, read in the mode the context states, says
+which word that is. A compiler never writes a word it reads this way, but hand-written
+code can keep a variable beside itself, and `PoolWords::scan` looks for it once per
+image: a PC-relative `str` to the word, an `adr` to it or to at most 63 bytes before
+it, or its address in another word keeps the load. Text that a word of the image points
+at becomes a read-only `char` array (`strings::pointed_string_facts_in`), so a constant
+that names it prints as the literal. Pinned by
+`kuna-cli/tests/raw_pool_constants_cli.rs`.

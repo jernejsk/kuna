@@ -1244,3 +1244,6 @@ mod asm_debug_info_cli;
 
 #[path = "arith_idioms_cli.rs"]
 mod arith_idioms_cli;
+
+#[path = "raw_pool_constants_cli.rs"]
+mod raw_pool_constants_cli;

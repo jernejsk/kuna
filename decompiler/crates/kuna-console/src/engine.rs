@@ -3766,6 +3766,22 @@ impl ConsoleProgram {
         }
         self.flow_ends = found.flow_ends;
         *mode_paints = found.mode_paints;
+        // (kuna `poolconst`) The words of a raw ARM32 image that code may write.
+        // A memory map states the permissions of its regions itself.
+        if self.memory_map.is_none() && is_arm32_language(&self.arch().archid) && !code_space.is_big_endian() {
+            let regions: Vec<(u64, Vec<u8>)> = self.sections().into_iter()
+                .filter(|(_, _, flags)| flags & section_flags::NOLOAD == 0)
+                .filter_map(|(lo, size, _)| Some((lo, self.read_bytes(lo, usize::try_from(size).ok()?)?)))
+                .collect();
+            self.arch_mut().kuna_pool_words = Some(kuna_decomp::kuna_poolconst::PoolWords::scan(&regions));
+            // A constant that names text prints as the text. A map brings its own strings.
+            if self.arch().pool_const {
+                if let Some(image) = self.headerless_image() {
+                    let strings = kuna_analysis::strings::pointed_string_facts_in(&self.view_of(&image));
+                    self.pending_analysis.push(("strings", strings));
+                }
+            }
+        }
         let arch = self.arch_mut();
         arch.dos_exit_sites = found.dos_exits.sites;
         arch.kuna_raw_thumb_call_returns = found.call_returns;

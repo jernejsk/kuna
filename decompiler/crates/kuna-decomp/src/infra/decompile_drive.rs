@@ -1189,6 +1189,7 @@ pub(crate) fn follow_flow_on_fd(arch: &mut Architecture, fd: Funcdata) -> KunaRe
         data.ppc32_pic_calls = bindings;
         data = follow_lr_flow(arch, data)?;
     }
+    crate::p2_lift::kuna_poolconst::fold(arch, &mut data)?; // (kuna) poolconst
     publish_flow(arch, data)
 }
 
