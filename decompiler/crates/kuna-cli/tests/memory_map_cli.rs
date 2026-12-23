@@ -685,3 +685,39 @@ fn a_prototype_names_an_absent_routine() {
         .expect("overlay entry");
     assert!(caller["code"].as_str().unwrap().contains("rom_get("), "{caller}");
 }
+
+/// At 0x10000 (GNU as, cortex-a7): A32 stub `ldr sp,=..; bl 1f; b .; 1: ldr
+/// r3,=0x1001d; bx r3`; 0x1001c Thumb `push {r4,lr}; bl 0x10040; mov r4,r0; bl
+/// 0x10036; add r4,r0; bl 0x10032; add r0,r4; pop {r4,pc}`; 0x10032 Thumb
+/// `movs r0,#7; bx lr`; 0x10036 the veneer `ldr r3,=0x1005c; bx r3`; 0x10040
+/// Thumb `subs r0,#1; cmp r0,#2; bhi 1f; tbb [pc,r0]` with cases 11, 22 and 33,
+/// the last two past the `1: bx lr`; 0x1005c A32 `add r0,r0,#1; bx lr`. Nothing
+/// reaches the Thumb code after it: 0x10064 `push {r4,lr}; mov r0,#3; bl
+/// 0x10078; add r0,#2; pop {r4,pc}`; 0x10070 `add r0,#9; lsl r0,#1; bx lr`, only
+/// branched to; 0x10078 `add r0,#1; b.w 0x10070`.
+const VENEER: &str = "0cd09fe5000000ebfeffffea04309fe513ff2fe1001000401d00010010b500f00ff8040000f007f8241800f002f8001910bd\
+07207047014b184770475c0001000138022804d8dfe800f0020406000b207047162070472120fae700bf010080e21eff2fe1\
+10b5032000f006f8023010bd09304000704700bf0130fff7f9bf00bf";
+
+#[test]
+fn a_thumb_function_keeps_its_mode_past_a_veneer_call_and_into_table_cases() {
+    let dir = tempfile::tempdir().unwrap();
+    let bytes: Vec<u8> = (0..VENEER.len()).step_by(2).map(|i| u8::from_str_radix(&VENEER[i..i + 2], 16).unwrap()).collect();
+    let raw = dir.path().join("veneer.bin");
+    std::fs::write(&raw, &bytes).unwrap();
+    let doc = json(&[
+        "decompile-all", raw.to_str().unwrap(), "--json", "--raw-image", "--target", "ARM:LE:32:v7:default",
+        "--base", "0x10000", "--isa", "arm", "--entry", "0x10000",
+    ]);
+    let rows = rows(&doc);
+    assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), [0x10000, 0x1000c, 0x1001c, 0x10032, 0x10036, 0x10040, 0x1005c, 0x10078], "{doc}");
+    let code = |at: u64| rows.iter().find(|r| r.0 == at).unwrap().1;
+    // The veneer returns through its A32 target, so the call after it is seen.
+    assert!(code(0x1001c).contains("sub_10032") && !code(0x1001c).contains("halt"), "{}", code(0x1001c));
+    // The cases past the function's last directly reached instruction are Thumb.
+    let table = code(0x10040);
+    assert!(table.contains("0x16") && table.contains("0x21") && !table.contains("halt"), "{table}");
+    // Code no seed reaches is swept in the mode its bytes show, not in the
+    // stub's, and a branch back out of it keeps that mode.
+    assert!(code(0x10078).contains("+ 10") && !code(0x10078).contains("halt"), "{}", code(0x10078));
+}
