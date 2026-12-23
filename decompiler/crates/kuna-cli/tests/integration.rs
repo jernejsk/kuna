@@ -1209,3 +1209,6 @@ mod kept_registers_cli;
 
 #[path = "kept_past_a_switch_cli.rs"]
 mod kept_past_a_switch_cli;
+
+#[path = "kept_over_calls_cli.rs"]
+mod kept_over_calls_cli;
