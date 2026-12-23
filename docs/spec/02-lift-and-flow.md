@@ -2748,6 +2748,15 @@ the case targets.
    case, exceeding the 5% default speed budget while preserving all 675
    original datatest assertions. An explicit `highsliceguard on` requests the
    additional recovery work.
+   (kuna) At `-O0` a switch on a constant, `v = 125; switch (v & 7)`, still reads its
+   table, and no model has an index to follow there. Where the destination is worked
+   out from constants and read-only memory alone, it is the only one
+   (`kuna_constselectjump.rs (fixed_destination)`), and `RuleSwitchSingle` makes the
+   jump a plain branch. The branch was taken for a call and the function lost every
+   case. A state machine that starts in a constant state is the same at first, and flow
+   that comes back with another state adds the rest: a firmware's `printf` was one
+   call. An entry added to an address needs no read-only memory, as raw images state
+   none. `kuna-cli/tests/constant_switch_cli.rs` pins it.
    (kuna) An OR that is false, or an AND that is true, settles both of its
    operands, and the walk goes on through each (`both_operands`). The range check
    of a 64-bit switch value on a 32-bit target is `hi == 0 && lo <= 6`: without it

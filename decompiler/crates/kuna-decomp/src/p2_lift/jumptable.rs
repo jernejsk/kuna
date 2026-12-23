@@ -6079,6 +6079,13 @@ impl JumpTable {
             .filter(|model| model.kuna_returns_to_caller())
             .and_then(|_| self.addresstable.last())
     }
+    /// (kuna) Was the one destination worked out from constants and read-only memory?
+    pub(crate) fn kuna_has_fixed_destination(&self) -> bool {
+        self.jmodel
+            .as_ref()
+            .and_then(|model| model.as_any().downcast_ref::<crate::kuna_constselectjump::JumpModelConstSelect>())
+            .is_some_and(|model| model.is_fixed())
+    }
     /// (kuna) Forget the synthetic return destination; the remaining constant
     /// targets keep their model.
     pub(crate) fn kuna_drop_return_default(&mut self) {
@@ -6808,6 +6815,11 @@ impl JumpTable {
                 self.jmodel = Some(Box::new(jconst));
                 return Ok(());
             }
+        }
+        // (kuna) The index of `v = 125; switch (v & 7)` is a constant at -O0.
+        if let Some(target) = crate::kuna_constselectjump::fixed_destination(fd, indirect) {
+            self.jmodel = Some(Box::new(crate::kuna_constselectjump::JumpModelConstSelect::fixed(target)));
+            return Ok(());
         }
         // No model matched.
         self.jmodel = None;

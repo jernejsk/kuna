@@ -1306,3 +1306,6 @@ mod register_list_cli;
 
 #[path = "match_names_cli.rs"]
 mod match_names_cli;
+
+#[path = "constant_switch_cli.rs"]
+mod constant_switch_cli;

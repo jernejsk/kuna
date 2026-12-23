@@ -58,6 +58,7 @@ use kuna_num::opcodes::OpCode;
 use crate::context::{OpId, VarnodeId};
 use crate::funcdata::Funcdata;
 use crate::jumptable::{JumpModel, LoadTable};
+use crate::varnode::varnode_flags;
 
 /// Widest distance from the indirect branch at which a constant destination is
 /// still taken as intraprocedural.  Upstream uses the same `0xffff` window to
@@ -208,6 +209,72 @@ fn collect_within(
     Some(dests)
 }
 
+/// The one destination of the indirect branch `indop` when it is worked out from constants
+/// and read-only memory alone, as the table entry of a switch on a constant is.
+///
+/// The value-range models follow a table's index, and here there is none to follow. The
+/// branch became a call and every case was lost. Only an address in reach of the branch
+/// that holds code is taken, as for a select. An entry that is added to an address needs no
+/// read-only memory: it is a table's offset, where a whole address may be a variable.
+pub(crate) fn fixed_destination(fd: &Funcdata, indop: OpId) -> Option<uintb> {
+    let op = fd.obank().get(indop)?;
+    let root = op.get_in(0)?;
+    let space = Rc::clone(op.get_addr().get_space()?);
+    let mut reads = 0;
+    let offset = fd.vbank().get(root)?.get_def().and_then(|def| fd.obank().get(def)).is_some_and(|def| def.code() == OpCode::CPUI_INT_ADD);
+    let target = fixed_value(fd, root, op.get_addr(), offset, &mut reads, 0)?;
+    let offset = target_offset(target, space.get_word_size(), fd.get_arch().funcptr_align);
+    let reached = reads > 0
+        && kuna_destination_is_local(op.get_addr().get_offset(), offset)
+        && fd.get_arch().get_load_image_value(&Address::new(space, offset), 1).is_ok();
+    reached.then_some(target)
+}
+
+fn fixed_value(fd: &Funcdata, vn: VarnodeId, at: &Address, writable: bool, reads: &mut usize, depth: usize) -> Option<uintb> {
+    if depth > 16 {
+        return None;
+    }
+    let v = fd.vbank().get(vn)?;
+    let size = v.get_size();
+    if !(1..=8).contains(&size) {
+        return None;
+    }
+    if v.is_constant() {
+        return Some(v.get_offset());
+    }
+    let read = |address: &Address| {
+        let flags = fd.get_arch().query_global_properties(address, size, at) & (varnode_flags::readonly | varnode_flags::volatil);
+        let register = address.get_space().is_none_or(|space| Some(space.get_index()) != fd.get_arch().manage().get_default_data_space().map(|space| space.get_index()));
+        (flags == varnode_flags::readonly || writable && flags == 0 && !register).then(|| fd.get_arch().get_load_image_value(address, size).ok()).flatten()
+    };
+    let Some(op) = v.get_def().and_then(|def| fd.obank().get(def)) else {
+        *reads += 1;
+        return read(v.get_addr());
+    };
+    let mut input = |slot| fixed_value(fd, op.get_in(slot)?, at, writable, reads, depth + 1);
+    let width = |slot| Some(fd.vbank().get(op.get_in(slot)?)?.get_size());
+    let value = match op.code() {
+        OpCode::CPUI_COPY | OpCode::CPUI_INT_ZEXT => input(0)?,
+        OpCode::CPUI_INT_SEXT => kuna_base::address::sign_extend_sized(input(0)?, width(0)?, size),
+        OpCode::CPUI_INT_ADD | OpCode::CPUI_PTRSUB => input(0)?.wrapping_add(input(1)?),
+        OpCode::CPUI_PTRADD => input(0)?.wrapping_add(input(1)?.wrapping_mul(input(2)?)),
+        OpCode::CPUI_INT_SUB => input(0)?.wrapping_sub(input(1)?),
+        OpCode::CPUI_INT_MULT => input(0)?.wrapping_mul(input(1)?),
+        OpCode::CPUI_INT_AND => input(0)? & input(1)?,
+        OpCode::CPUI_INT_LEFT => input(0)?.checked_shl(input(1)?.try_into().ok()?).unwrap_or(0),
+        OpCode::CPUI_SUBPIECE => input(0)?.checked_shr(8 * u32::try_from(input(1)?).ok()?).unwrap_or(0),
+        OpCode::CPUI_LOAD => {
+            let index = fd.vbank().get(op.get_in(0)?)?.get_offset();
+            let space = Rc::clone(fd.get_arch().manage().get_space(index as int4)?);
+            let offset = AddrSpace::address_to_byte(input(1)?, space.get_word_size());
+            *reads += 1;
+            read(&Address::new(space, offset))?
+        }
+        _ => return None,
+    };
+    Some(value & kuna_base::address::calc_mask(size))
+}
+
 /// (kuna) A jump-table model over a fixed set of constant destinations.
 ///
 /// Shaped after `JumpModelTrivial`: the destinations are recovered once, the
@@ -227,6 +294,8 @@ pub struct JumpModelConstSelect {
     /// bounded by the table ceiling instead of the select's small one.
     reentered: bool,
     stated: Option<crate::jumptable::StatedSelector>,
+    /// The one destination was worked out by [`fixed_destination`].
+    fixed: bool,
 }
 
 impl JumpModelConstSelect {
@@ -285,6 +354,14 @@ impl JumpModelConstSelect {
 
     pub(crate) fn from_flow_targets(dests: Vec<u64>, stub: Option<u64>) -> Self {
         Self { dests, return_stub: stub, reentered: true, ..Self::default() }
+    }
+
+    pub(crate) fn fixed(dest: u64) -> Self {
+        Self { dests: vec![dest], fixed: true, ..Self::default() }
+    }
+
+    pub(crate) fn is_fixed(&self) -> bool {
+        self.fixed
     }
 
     pub(crate) fn stated(dests: Vec<u64>, selector: crate::jumptable::StatedSelector) -> Self {
