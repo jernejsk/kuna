@@ -240,6 +240,11 @@ impl PrintC {
         if 8 * ty.get_size() as u32 != bits || ty.is_enum_type() {
             return false;
         }
+        // C computes a narrow product as an `int` and keeps what the machine cut off.
+        let promoted = bits < 32 && fd.vbank().get(x).is_some_and(|v| v.is_implied());
+        if promoted && !super::kuna_truncarg::c_range(fd, x, 0).is_some_and(|(low, high)| low >= 0 && high >> bits == 0) {
+            return false;
+        }
         match ty.get_metatype() {
             TYPE_UINT => exact(hi, bits, true),
             TYPE_INT | TYPE_UNKNOWN => exact(hi, bits, false),

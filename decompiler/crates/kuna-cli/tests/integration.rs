@@ -1213,3 +1213,6 @@ mod thumb_named_facts_cli;
 
 #[path = "arm_long_division_cli.rs"]
 mod arm_long_division_cli;
+
+#[path = "compared_widths_cli.rs"]
+mod compared_widths_cli;

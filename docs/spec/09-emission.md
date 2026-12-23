@@ -899,6 +899,10 @@ and `tests/stages/kuna-rangetest-thumb.xml`, and
 clang at -O0 and -O2 and compares each function with its source at the
 boundary values.
 
+C computes a product of two shorts as an `int`. Where an expression's C value can leave
+the compared type, the merged test and its cast stay
+(`kuna_rangetest.rs (PrintC::prints_exactly)`).
+
 **Brace form (P9/`brace-form`, `option braceelide`).** A single-statement if
 body renders braceless with the statement indented on the next line (kuna
 default, DIV-38): `printc.rs (PrintC::emit_block_if)` consults
@@ -1325,6 +1329,11 @@ turns every nonzero value into 1: `(bool)*a0 == (a1 != 0)` held for a byte of 2
 where the binary's byte compare does not. An integer operand beside a `bool`
 of its size is the compared type instead (`integer_beside_bool`), and the
 comparison prints `*a0 == (a1 != 0)`. This is a correctness fix with no option.
+
+(kuna) A value of no known type that is longer than a byte prints unsigned, so a two-byte
+one beside a `short` gets the cast as well. A piece of a wide product, `SUB164(v1,0xc)`,
+is bits like `CONCAT44`, and an operation on a signed value casts it.
+`kuna-cli/tests/compared_widths_cli.rs` pins these.
 
 **Integer equality on float bits (kuna).** An `INT_EQUAL` or `INT_NOTEQUAL`
 compares bits, but when the more ordered operand type is a 4- or 8-byte float
