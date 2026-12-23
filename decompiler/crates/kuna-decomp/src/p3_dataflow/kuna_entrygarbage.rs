@@ -93,21 +93,25 @@ fn is_garbage(data: &Funcdata, vn: VarnodeId, seen: &mut Vec<VarnodeId>) -> bool
 }
 
 /// Is `vn` the upper part of a register that on some path still holds the address a switch
-/// jumped to?
-fn is_jump_target(data: &Funcdata, vn: VarnodeId) -> bool {
+/// jumped to, or on i386 what the caller left in it?
+fn is_leftover(data: &Funcdata, vn: VarnodeId) -> bool {
     let def = |vn: VarnodeId| data.vbank().get(vn).and_then(|v| v.get_def()).and_then(|def| data.obank().get(def));
     let Some(cut) = def(vn).filter(|op| op.code() == CPUI_SUBPIECE && op.get_in(1).and_then(|cut| constant(data, cut)).is_some_and(|cut| cut > 0)) else {
         return false;
     };
-    let (mut work, mut seen) = (Vec::from_iter(cut.get_in(0)), Vec::new());
+    let (mut work, mut seen, mut entry) = (Vec::from_iter(cut.get_in(0)), Vec::new(), None);
     while let Some(vn) = work.pop() {
         if seen.contains(&vn) || seen.len() > 32 {
             continue;
         }
         seen.push(vn);
         let jumps = |op: OpId| data.obank().get(op).is_some_and(|op| !op.is_dead() && op.code() == CPUI_BRANCHIND);
-        if data.vbank().get(vn).is_some_and(|v| v.is_written() && v.descend_iter().any(jumps)) {
+        let Some(v) = data.vbank().get(vn) else { continue };
+        if v.is_written() && v.descend_iter().any(jumps) {
             return true;
+        }
+        if v.is_input() && !v.is_type_lock() && v.get_space().get_name() == "register" && v.get_offset() < SCRATCH_END {
+            entry = Some(vn);
         }
         let Some(op) = def(vn) else { continue };
         match op.code() {
@@ -116,7 +120,14 @@ fn is_jump_target(data: &Funcdata, vn: VarnodeId) -> bool {
             _ => {}
         }
     }
-    false
+    // An argument in the register would be read for itself, not only where paths join.
+    data.get_arch().x86_32_slots
+        && seen.len() > 1
+        && entry.and_then(|entry| data.vbank().get(entry)).is_some_and(|v| {
+            v.descend_iter().filter_map(|reader| data.obank().get(reader)).all(|reader| {
+                reader.is_dead() || matches!(reader.code(), CPUI_MULTIEQUAL | CPUI_COPY) && reader.get_out().is_some_and(|out| seen.contains(&out))
+            })
+        })
 }
 
 /// Does the INDIRECT `effect` belong to a call whose callee's recovered result leaves
@@ -180,7 +191,7 @@ impl Rule for RuleEntryGarbage {
             })
         });
         let entry = data.get_arch().x86_32_slots && is_garbage(data, high, &mut Vec::new()) && (works || !is_returned(data, out));
-        if !entry && !is_jump_target(data, high) {
+        if !entry && !is_leftover(data, high) {
             return 0;
         }
         let size = data.vbank().get(high).map_or(1, |v| v.get_size());

@@ -1206,3 +1206,6 @@ mod entry_garbage_cli;
 
 #[path = "jump_target_garbage_cli.rs"]
 mod jump_target_garbage_cli;
+
+#[path = "leftovers_on_a_path_cli.rs"]
+mod leftovers_on_a_path_cli;
