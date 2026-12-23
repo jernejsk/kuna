@@ -1255,3 +1255,5 @@ mod natural_ops_cli;
 
 #[path = "stack_only_parameter_cli.rs"]
 mod stack_only_parameter_cli;
+#[path = "bit_helpers_cli.rs"]
+mod bit_helpers_cli;

@@ -3921,7 +3921,10 @@ moves.
   (`ARM.cspec`, `uldivmod_le`), whose bodies are the `/` and the `%`; a name in
   `_le` is not installed on a big-endian core. A Thumb function is installed at
   its symbol's odd address and at its even entry, and a fact keyed by name
-  reaches both (`Architecture::query_global_function_entries`). The table also lists the C++ allocation
+  reaches both (`Architecture::query_global_function_entries`). On any ELF whose `int`
+  is four bytes the bit counting helpers of the compiler runtime are listed as well
+  (`protos/kuna_bitsigs.rs`): `__popcountdi2()` printed without the value it counts,
+  because only the callee reads the register. The table also lists the C++ allocation
   operators by their Itanium names (`_Znwm`, `_Znam`, `_ZdlPv`, `_ZdlPvm`,
   `_ZdaPv`, their `nothrow_t` and `align_val_t` forms, and the `j` and `y`
   spellings where `size_t` is `unsigned int` or MinGW-w64's `unsigned long
@@ -8740,7 +8743,9 @@ object, whose analysis view kept its pre-link addresses until it was rebased in 
 own byte order, the start landed at the section offset. The aggressive gap walk
 (§1.6) follows the same rule for its accepts. Over 1,496 MIPS, PowerPC, SPARC, ARM
 and x86 images this removes 492 starts, every one inside a sized symbol, and adds
-none. A stripped shared object
+none. The x86-64 prologue scan of the entry pass follows it too: a function that
+starts at 12 modulo 16 with `endbr64` has its `push %rbp; mov %rsp,%rbp` on a
+boundary, and was split there. A stripped shared object
 keeps the sizes of its exported functions in `.dynsym`, and those filter the same
 way; an image with no sized function symbol (a fully stripped executable, Mach-O)
 is unchanged. A PowerPC64 ELFv1 symbol names a function descriptor in `.opd` and states
