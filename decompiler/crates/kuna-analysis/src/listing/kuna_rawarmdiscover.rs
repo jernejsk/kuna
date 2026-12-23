@@ -115,7 +115,12 @@ pub(super) fn discover(
     };
     // The sweep reads data as code too, so its targets have to look like starts.
     let image = ImageCode::new(arch, translate, space);
-    swept_modes.retain(|&(target, mode)| image.may_start(target, mode, hints.at(target)));
+    // Where the seeds prove no Thumb code in A32 input, a `blx` in a table has to
+    // name a frame to count.
+    swept_modes.retain(|&(target, mode)| {
+        image.may_start(target, mode, hints.at(target))
+            && (mode == 0 || !plan.is_empty() || hints.at(target) != 0 || image.pushes_lr(target))
+    });
     let stated_mode: BTreeSet<u64> = swept_modes.iter().map(|&(target, _)| target).collect();
     entries.retain(|target| {
         stated_mode.contains(target) || plan.is_empty() && image.may_start(*target, hints.at(*target), hints.at(*target))
@@ -368,6 +373,14 @@ impl<'a> ImageCode<'a> {
     fn is_text(&self, at: u64, len: u64) -> bool {
         self.bytes(at, len)
             .is_some_and(|bytes| bytes.iter().all(|&byte| byte == 0 || matches!(byte, 9..=13 | 0x20..=0x7e)))
+    }
+
+    /// Whether the Thumb instruction at `target` pushes `lr`, in either size.
+    fn pushes_lr(&self, target: u64) -> bool {
+        self.bytes(target, 4).is_some_and(|code| {
+            let half = |at: usize| u16::from_le_bytes(if self.top == 0 { [code[at + 1], code[at]] } else { [code[at], code[at + 1]] });
+            half(0) & 0xff00 == 0xb500 || half(0) == 0xe92d && half(2) & 0x4000 != 0
+        })
     }
 
     /// How many words from `at` say something, and how many of them carry the A32
