@@ -1206,3 +1206,6 @@ mod known_callee_cli;
 
 #[path = "kept_registers_cli.rs"]
 mod kept_registers_cli;
+
+#[path = "kept_past_a_switch_cli.rs"]
+mod kept_past_a_switch_cli;
