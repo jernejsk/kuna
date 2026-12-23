@@ -1568,6 +1568,13 @@ impl JumpModel for JumpModelTrivial {
 // JumpBasic static helpers (jumptable.hh:374, jumptable.cc:425-547)
 // ---------------------------------------------------------------------------
 
+/// (kuna) The one edge into the block `bl` that is no back edge, where a loop starts there.
+fn loop_entry(fd: &Funcdata, bl: BlockId) -> Option<int4> {
+    let block = fd.bblocks_ref().block(bl);
+    let mut entries = (0..block.size_in()).filter(|&edge| !block.is_loop_in(edge));
+    entries.next().filter(|_| entries.next().is_none())
+}
+
 /// (kuna) Concrete-evaluate a guard boolean expression as a function of the
 /// chosen switch-index value `v` (helper for `JumpBasic::scan_guard_tree`).
 ///
@@ -2431,7 +2438,9 @@ impl JumpBasicModel {
                 pathout = -1;
             } else {
                 pathout = -1; // Make sure not to use pathout next time around
+                let mut edge;
                 loop {
+                    edge = 0;
                     if fd.bblocks_ref().block(bl).size_in() != 1 {
                         if fd.bblocks_ref().block(bl).size_in() > 1 {
                             let recorded = self.selectguards.len();
@@ -2439,18 +2448,32 @@ impl JumpBasicModel {
                             if self.selectguards.len() == recorded {
                                 self.check_unrolled_guard_by_edge(fd, bl, maxpullback, usenzmask);
                             }
+                            if self.selectguards.len() != recorded {
+                                return;
+                            }
+                            // (kuna) `bsr` is a loop behind a test for zero, and a guard in
+                            // front of both still bounds the values computed before it.
+                            if let Some(entry) = loop_entry(fd, bl) {
+                                edge = entry;
+                            } else if let Some(above) = fd.bblocks_ref().block(bl).get_immed_dom().filter(|&above| above != bl) {
+                                bl = above;
+                                continue;
+                            } else {
+                                return;
+                            }
+                        } else {
+                            return;
                         }
-                        return;
                     }
-                    let pb = fd.bblocks_ref().block(bl).get_in(0);
+                    let pb = fd.bblocks_ref().block(bl).get_in(edge);
                     if fd.bblocks_ref().block(pb).size_out() != 1 {
                         // Possible to deviate from switch path in this block
                         break;
                     }
                     bl = pb; // back up to next block
                 }
-                prevbl = fd.bblocks_ref().block(bl).get_in(0);
-                indpath = fd.bblocks_ref().block(bl).get_in_rev_index(0);
+                prevbl = fd.bblocks_ref().block(bl).get_in(edge);
+                indpath = fd.bblocks_ref().block(bl).get_in_rev_index(edge);
             }
             let cbranch = match fd.bb_op_tail(prevbl) {
                 None => break,
