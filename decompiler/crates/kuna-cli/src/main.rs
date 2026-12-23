@@ -34,6 +34,7 @@ mod limits;
 mod listfile;
 mod loadtime;
 mod managed;
+mod match_names;
 mod optname;
 mod output;
 mod paths;
@@ -77,6 +78,7 @@ const COMMANDS: &[(&str, CommandHandler)] = &[
     ("specs", specs::run),
     ("fid", fid::run),
     ("bsim", bsim::run),
+    ("match-names", match_names::run),
     ("flirt", flirt::run),
     ("rust-signatures", rust_signatures::run),
 ];
@@ -188,6 +190,7 @@ fn usage() {
          kuna modes [--json]\n\
          kuna specs [-a <dir>] [<slaspec>...] [--diff]\n\
          kuna bsim <build|query|compare|info> ...\n\
+         kuna match-names <target.json> --reference <reference.json> [--json]\n\
          kuna fid build <lib.a|*.o ...> -o <out.fid> --lang <id> --cspec <id>\n\
          kuna fid query <binary> --db <database> --addr <address|@FILE> [--addr <address|@FILE> ...] --json\n\
                    [--raw-image --target T --base VMA [--isa arm|thumb]]\n\

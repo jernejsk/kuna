@@ -1303,3 +1303,6 @@ mod passed_through_arguments_cli;
 
 #[path = "register_list_cli.rs"]
 mod register_list_cli;
+
+#[path = "match_names_cli.rs"]
+mod match_names_cli;

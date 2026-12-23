@@ -111,6 +111,7 @@ fn every_json_surface_names_its_root_in_help() {
     let stated: &[(&str, &str)] = &[
         ("fid", "{binary,"),
         ("bsim", "{binary,"),
+        ("match-names", "{target,"),
         ("rust-signatures", "{status,"),
         ("decompile", "{binary,"),
         ("decompile-all", "{binary,"),

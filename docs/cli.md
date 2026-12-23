@@ -6220,6 +6220,35 @@ its decompilation fails or is truncated at 1,000 lines, `diff` is null. Textual
 agreement does not establish semantic equivalence. Direct local comparison
 does not verify reference identity.
 
+## `kuna match-names` — names from a similar image
+
+A new firmware release, or the next chip's version of a library, often comes without the
+symbols an older one had. `match-names` compares two `decompile-all --json` documents and
+suggests names for the functions that have none:
+
+```bash
+kuna decompile-all old.elf --json > old.json
+kuna decompile-all new.bin --raw-image --target ARM:LE:32:v7 --base 0x8000 --json > new.json
+kuna match-names new.json --reference old.json > names.kuna
+kuna decompile-all new.bin --raw-image --target ARM:LE:32:v7 --base 0x8000 --assert @names.kuna
+```
+
+```text
+function 0x8010=read_half  # 0.38 calls
+function 0x8100=crc32  # 0.97 code
+```
+
+The number is the share of features the two functions have in common: runs of three
+operators, keywords and calls, constants, strings and member offsets, each counting for
+more the fewer functions have it. `code` pairs are each other's best match with a clear
+lead. `calls` pairs are named because functions already paired call them in the same
+place, or are called by them. Functions with the same name on both sides anchor the
+search. Two images of different processors can be compared, since their C is. `--json`
+lists the pairs with both addresses.
+
+A suggestion is likeness and no proof. Two versions of a function that were given
+different names pair up, and so can two small functions of one purpose.
+
 ## `kuna fid` — function identification by fingerprint
 
 The Visual C++ runtime a Windows program links statically needs no database:
