@@ -6296,6 +6296,11 @@ a proven floating-point type retain the generic operation spelling.
 
 ### Narrow recovered scalar call results
 
+In C a variable or a parameter of the narrow type converts by itself. A result that is
+tested in place, or passed for a wider parameter, prints with the cast,
+`if ((char)f(x))` for `test %al,%al`. `kuna-cli/tests/narrow_result_cli.rs` pins it.
+
+
 `kuna_callresult.rs` makes the conversion explicit when a Go or Rust caller keeps
 the low part of a wider integer returned by an already-decompiled callee.
 The callee's recorded return statement describes the emitted function's type

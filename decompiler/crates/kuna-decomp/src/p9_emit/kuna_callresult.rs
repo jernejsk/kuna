@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use crate::architecture::Architecture;
-use crate::context::OpId;
+use crate::context::{OpId, VarnodeId};
 use crate::dtype::{type_metatype, Datatype};
 use crate::funcdata::Funcdata;
 use crate::kuna_lang::OutLang;
@@ -22,6 +22,14 @@ fn integer(ty: &Datatype) -> bool {
 fn low_storage(source: &Address, source_size: i32, target: &Address, target_size: i32) -> bool {
     let (Some(space), Some(target_space)) = (source.get_space(), target.get_space())
         else { return false; };
+    if space.get_type() == spacetype::IPTR_JOIN {
+        // A pair: its last piece is the low one.
+        return space.find_join(source.get_offset()).is_ok_and(|join| {
+            let low = join.get_piece(join.num_pieces() - 1);
+            low.space.as_ref().is_some_and(|space| space.get_index() == target_space.get_index() && !space.is_big_endian())
+                && low.offset == target.get_offset() && low.size as i32 >= target_size && source_size > target_size
+        });
+    }
     if source_size <= target_size || target_size <= 0
         || space.get_type() != spacetype::IPTR_PROCESSOR
         || target_space.get_type() != spacetype::IPTR_PROCESSOR
@@ -36,6 +44,29 @@ fn low_storage(source: &Address, source_size: i32, target: &Address, target_size
     target.get_offset() == low
 }
 
+/// Does a call pass `vn`, `size` bytes wide, for a parameter that its callee takes wider?
+/// `g(f(x) & 0xffff)` lost the mask: the argument was the low half of the result.
+fn passed_wider(fd: &Funcdata, vn: VarnodeId, size: i32) -> bool {
+    let Some(value) = fd.vbank().get(vn) else { return false };
+    value.descend_iter().any(|reader| {
+        let Some(call) = fd.obank().get(reader).filter(|op| op.code() == OpCode::CPUI_CALL) else { return false };
+        let Some(entry) = fd.get_call_specs_index(reader).map(|i| fd.get_call_specs(i).get_entry_address()) else { return false };
+        let slot = call.get_slot(vn);
+        slot > 0 && fd.kuna_protoorder_types(entry).and_then(|stated| stated.inputs.get(slot as usize - 1)).is_none_or(|(_, width, _)| *width > size)
+    })
+}
+
+/// Does a comparison or a condition read `vn`? `if (f(x))` tests all of a wider result
+/// where `test %al,%al` tests its low byte.
+fn tested(fd: &Funcdata, vn: VarnodeId) -> bool {
+    fd.vbank().get(vn).is_some_and(|value| {
+        value.descend_iter().filter_map(|reader| fd.obank().get(reader)).any(|op| {
+            matches!(op.code(), OpCode::CPUI_INT_EQUAL | OpCode::CPUI_INT_NOTEQUAL | OpCode::CPUI_INT_LESS | OpCode::CPUI_INT_LESSEQUAL
+                | OpCode::CPUI_INT_SLESS | OpCode::CPUI_INT_SLESSEQUAL)
+        })
+    })
+}
+
 pub(crate) struct CallResultPlan {
     pub target: Rc<Datatype>,
     cast_type: Rc<Datatype>,
@@ -46,15 +77,18 @@ impl PrintC {
     pub(crate) fn call_result_plan(
         &self, fd: &Funcdata, arch: &Architecture, op: OpId,
     ) -> Option<CallResultPlan> {
-        if !matches!(self.out_lang, OutLang::Go | OutLang::Rust)
-            || (self.out_lang == OutLang::Rust && self.options.nocasts)
-        {
+        // C: a variable or a parameter of the narrow type converts by itself.
+        let c = !matches!(self.out_lang, OutLang::Go | OutLang::Rust);
+        if self.out_lang != OutLang::Go && self.options.nocasts {
             return None;
         }
         let operation = fd.obank().get(op)?;
         if operation.code() != OpCode::CPUI_CALL { return None; }
         let output = operation.get_out()?;
         let node = fd.vbank().get(output)?;
+        if c && !(node.is_implied() && (passed_wider(fd, output, node.get_size()) || tested(fd, output))) {
+            return None;
+        }
         let call = fd.get_call_specs(fd.get_call_specs_index(op)?);
         if call.proto().is_output_locked() || call.get_entry_address() == fd.get_address() {
             return None;
