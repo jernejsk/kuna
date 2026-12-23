@@ -1431,3 +1431,5 @@ mod masked_table_cli;
 mod zero_shift_cli;
 #[path = "vector_constant_cli.rs"]
 mod vector_constant_cli;
+#[path = "kept_past_a_switch_cli.rs"]
+mod kept_past_a_switch_cli;

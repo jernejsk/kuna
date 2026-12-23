@@ -454,7 +454,8 @@ fn scan_own_reads(data: &Funcdata, call: OpId) -> Vec<(int4, u64, int4)> {
                     crossed += 1;
                     ended = crossed >= MAX_SCAN_CALLS;
                 }
-                OpCode::CPUI_CALLIND | OpCode::CPUI_CALLOTHER | OpCode::CPUI_RETURN | OpCode::CPUI_BRANCHIND => ended = true,
+                // A jump table's cases follow it like any other branch.
+                OpCode::CPUI_CALLIND | OpCode::CPUI_CALLOTHER | OpCode::CPUI_RETURN => ended = true,
                 _ => {
                     let inputs: Vec<_> = (0..op.num_input()).filter_map(|i| data.vbank().get(op.get_in(i)?)).collect();
                     let same = inputs.len() == 2 && range(inputs[0]) == range(inputs[1]) && !inputs[0].is_constant();
