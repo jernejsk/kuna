@@ -2748,6 +2748,12 @@ classified:
   only add reads, so it cannot contradict one. A walk that met an undecodable
   instruction keeps nothing.
 
+  (kuna) A callee that tests one byte of a register has a `bool` parameter, for
+  which C turns every argument but 0 into 1: `k(a0 << 8)` passed true where the
+  callee had tested a zero byte. When the lists are final, an argument that can hold
+  more than 0 or 1 is cut to that byte (`kuna_boolargs.rs (cut_to_tested_byte)`), and
+  prints as `k((unsigned char)(a0 << 8))`. `kuna-cli/tests/bool_argument_cli.rs` pins it.
+
   (kuna) Where both bodies speak for a value, the other call that uses it does
   not count against it in `checkCallDoubleUse`
   (`decompiler/crates/kuna-decomp/src/substrate/funcdata_varnode.rs
