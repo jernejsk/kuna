@@ -127,6 +127,79 @@ fn target(data: &Funcdata, id: OpId, memo: &mut Memo) -> Option<(i32, u64, i32)>
     (properties & varnode_flags::volatil != 0).then(|| (space.get_index(), addr.get_offset(), size))
 }
 
+/// The smallest constant taken for a base address rather than an offset or a count.
+const BASE: u64 = 0x1_0000;
+
+/// Does every start of the pointer `id` lie in volatile storage? A device's registers
+/// are read through a constant base and an index, or by a pointer that walks from one:
+///
+/// ```text
+///   for (p = (int *)0x40021000; p != (int *)0x40021020; p++) { *p; total += *p; }
+/// ```
+///
+/// A base decides for the whole walk; where it ends is the program's business.
+/// `None` for a value that only comes back around a loop.
+fn walks(
+    data: &Funcdata,
+    id: VarnodeId,
+    space: &std::rc::Rc<AddrSpace>,
+    at: &Address,
+    memo: &mut Memo,
+    visiting: &mut BTreeSet<VarnodeId>,
+    budget: &mut u32,
+) -> Option<bool> {
+    if let Some(offset) = constant(data, id, memo, &mut BTreeSet::new(), budget) {
+        // A small constant, or a small negative one, is an offset.
+        if !(BASE..space.get_highest().saturating_sub(BASE)).contains(&offset) {
+            return Some(false);
+        }
+        let addr = Address::new(space.clone(), AddrSpace::address_to_byte(offset, space.get_word_size()));
+        let properties = data.query_local_properties(&addr, 1, at) | data.get_arch().query_global_properties(&addr, 1, at);
+        return Some(properties & varnode_flags::volatil != 0);
+    }
+    if visiting.contains(&id) {
+        return None;
+    }
+    if *budget == 0 {
+        return Some(false);
+    }
+    *budget -= 1;
+    let Some(op) = data.vbank().get(id).and_then(|vn| vn.get_def()).and_then(|def| data.obank().get(def)) else {
+        return Some(false);
+    };
+    visiting.insert(id);
+    let mut input = |slot| op.get_in(slot).map_or(Some(false), |vn| walks(data, vn, space, at, memo, visiting, budget));
+    let answer = match op.code() {
+        OpCode::CPUI_COPY | OpCode::CPUI_CAST | OpCode::CPUI_PTRADD | OpCode::CPUI_PTRSUB | OpCode::CPUI_INT_SUB => input(0),
+        OpCode::CPUI_INT_ADD => match input(0) {
+            Some(false) => Some(input(1) == Some(true)),
+            walk => walk,
+        },
+        OpCode::CPUI_MULTIEQUAL => (0..op.num_input()).fold(None, |all, slot| match (all, input(slot)) {
+            (Some(false), _) | (_, Some(false)) => Some(false),
+            (None, start) | (start, None) => start,
+            (Some(true), Some(true)) => Some(true),
+        }),
+        _ => Some(false),
+    };
+    visiting.remove(&id);
+    answer
+}
+
+/// Whether the LOAD `id` reads through a pointer that [`walks`] volatile storage.
+fn walks_volatile(data: &Funcdata, id: OpId, memo: &mut Memo) -> bool {
+    let Some(op) = data.obank().get(id).filter(|op| op.code() == OpCode::CPUI_LOAD) else { return false };
+    let manager = data.get_arch().manage();
+    let space = op
+        .get_in(0)
+        .and_then(|vn| data.vbank().get(vn))
+        .filter(|vn| vn.is_constant() && vn.get_offset() < manager.num_spaces() as u64)
+        .and_then(|vn| manager.get_space(vn.get_offset() as i32));
+    let (Some(space), Some(pointer)) = (space, op.get_in(1)) else { return false };
+    let mut budget = BUDGET;
+    walks(data, pointer, &space.clone(), op.get_addr(), memo, &mut BTreeSet::new(), &mut budget) == Some(true)
+}
+
 /// Whether a LOAD provably reads volatile storage.
 pub(crate) fn is_volatile(data: &Funcdata, id: OpId) -> bool {
     is_volatile_with(data, id, &mut Memo::new())
@@ -154,7 +227,7 @@ pub(crate) fn is_volatile_with(data: &Funcdata, id: OpId, memo: &mut Memo) -> bo
             return true;
         }
     }
-    target(data, id, memo).is_some()
+    target(data, id, memo).is_some() || walks_volatile(data, id, memo)
 }
 
 /// Whether a volatile LOAD repeats a read its instruction already makes:
@@ -232,6 +305,7 @@ mod tests {
         let mut query = GlobalQuery::default();
         *query.flagbase_mut().split(&Address::new(ram.clone(), 0x50000004)) = 0;
         *query.flagbase_mut().split(&Address::new(ram.clone(), 0x50000000)) = varnode_flags::volatil;
+        *query.flagbase_mut().split(&Address::new(ram.clone(), 0xfffff000)) = varnode_flags::volatil;
         arch.global_query = Some(Rc::new(query));
         Funcdata::new(
             "read",
@@ -306,6 +380,44 @@ mod tests {
             let (copy, _) = operation(&mut fd, OpCode::CPUI_COPY, 4, &[other]);
             assert!(!is_volatile(&fd, copy));
         }
+    }
+    #[test]
+    fn a_pointer_that_starts_in_volatile_storage_walks_it() {
+        let mut fd = function(1);
+        let expected_base = |volatile: bool| if volatile { 0x50000000 } else { 0x60000000 };
+        let ram = |fd: &mut Funcdata| fd.new_constant(4, 2);
+        let phi = |fd: &mut Funcdata, start: VarnodeId| {
+            let pending = fd.new_unique(4, None);
+            let (merge, pointer) = operation(fd, OpCode::CPUI_MULTIEQUAL, 4, &[start, pending]);
+            let four = fd.new_constant(4, 4);
+            let next = operation(fd, OpCode::CPUI_INT_ADD, 4, &[pointer, four]).1;
+            fd.op_set_input(merge, next, 1).unwrap();
+            pointer
+        };
+        for (start, expected) in [(0x50000000, true), (0x60000000, false)] {
+            let start = fd.new_constant(4, start);
+            let pointer = phi(&mut fd, start);
+            let space = ram(&mut fd);
+        let (load, _) = operation(&mut fd, OpCode::CPUI_LOAD, 4, &[space, pointer]);
+            assert_eq!(is_volatile(&fd, load), expected);
+            let (base, unknown) = (fd.new_constant(4, expected_base(expected)), fd.new_unique(4, None));
+            let indexed = operation(&mut fd, OpCode::CPUI_INT_ADD, 4, &[unknown, base]).1;
+            let space = ram(&mut fd);
+        let (load, _) = operation(&mut fd, OpCode::CPUI_LOAD, 4, &[space, indexed]);
+            assert_eq!(is_volatile(&fd, load), expected);
+        }
+        // An offset below a pointer is no base, whatever its bits are painted as.
+        let unknown = fd.new_unique(4, None);
+        let minus = fd.new_constant(4, 0xfffffff8);
+        let below = operation(&mut fd, OpCode::CPUI_INT_ADD, 4, &[unknown, minus]).1;
+        let space = ram(&mut fd);
+        let (load, _) = operation(&mut fd, OpCode::CPUI_LOAD, 4, &[space, below]);
+        assert!(!is_volatile(&fd, load));
+        let unknown = fd.new_unique(4, None);
+        let pointer = phi(&mut fd, unknown);
+        let space = ram(&mut fd);
+        let (load, _) = operation(&mut fd, OpCode::CPUI_LOAD, 4, &[space, pointer]);
+        assert!(!is_volatile(&fd, load));
     }
     #[test]
     fn a_second_load_of_one_address_in_an_instruction_is_a_reread() {

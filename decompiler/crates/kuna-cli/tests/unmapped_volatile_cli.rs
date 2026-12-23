@@ -112,3 +112,17 @@ fn an_exported_project_declares_its_registers_volatile() {
         assert!(header.lines().any(|l| l.starts_with("extern volatile ") && l.ends_with(&format!(" {name};"))), "{header}");
     }
 }
+
+#[test]
+fn a_discarded_read_through_a_walking_pointer_stays() {
+    // for (p = 0x40021000; p != 0x40021020; p++) { ldr r1,[r3]; ldr r1,[r3],#4; add r0,r0,r1 }
+    let words = [
+        0xe3013000, 0xe3443002, 0xe2832020, 0xe3a00000, 0xe5931000, 0xe4931004,
+        0xe0800001, 0xe1530002, 0x1afffffa, 0xe12fff1e,
+    ];
+    let reads = |code: &str| code.lines().filter(|l| l.contains("= *") || l.contains("+= *")).count();
+    let on = function(&words, "on");
+    assert_eq!(reads(&on), 2, "{on}");
+    let off = function(&words, "off");
+    assert_eq!(reads(&off), 1, "{off}");
+}
