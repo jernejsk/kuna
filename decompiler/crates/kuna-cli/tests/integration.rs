@@ -1257,3 +1257,6 @@ mod natural_ops_cli;
 mod stack_only_parameter_cli;
 #[path = "bit_helpers_cli.rs"]
 mod bit_helpers_cli;
+
+#[path = "aarch64_addv_cli.rs"]
+mod aarch64_addv_cli;
