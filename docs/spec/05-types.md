@@ -1623,6 +1623,7 @@ reaches the printer.
   parameter and that the function also computes with, or works out by arithmetic, stays an
   `unsigned char` (`kuna_boolbyte.rs (number_not_bool)`): a caller would pass `x != 0`.
   `kuna-cli/tests/number_not_bool_cli.rs` pins it.
+  Adding to it is enough: `kuna-cli/tests/number_added_to_cli.rs`.
 * **Where a byte lands in the speculative merge moves**, because §6 merges by
   type: a `bool` and a `char` in one storage stop being merge candidates and two
   `bool`s start. So a function can gain or lose a declaration, and an expression

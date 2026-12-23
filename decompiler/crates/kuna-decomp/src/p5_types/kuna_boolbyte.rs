@@ -212,7 +212,8 @@ fn computed_with(data: &Funcdata, start: VarnodeId) -> bool {
                         return true;
                     }
                 }
-                OpCode::CPUI_INT_SEXT | OpCode::CPUI_INT_DIV | OpCode::CPUI_INT_SDIV | OpCode::CPUI_INT_REM | OpCode::CPUI_INT_SREM
+                OpCode::CPUI_INT_ADD | OpCode::CPUI_INT_SUB | OpCode::CPUI_INT_MULT | OpCode::CPUI_INT_2COMP | OpCode::CPUI_INT_LEFT
+                | OpCode::CPUI_INT_SEXT | OpCode::CPUI_INT_DIV | OpCode::CPUI_INT_SDIV | OpCode::CPUI_INT_REM | OpCode::CPUI_INT_SREM
                 | OpCode::CPUI_INT_RIGHT | OpCode::CPUI_INT_SRIGHT | OpCode::CPUI_INT_NEGATE => return true,
                 OpCode::CPUI_INT_LESS | OpCode::CPUI_INT_LESSEQUAL | OpCode::CPUI_INT_SLESS | OpCode::CPUI_INT_SLESSEQUAL => {
                     if constant.is_some_and(|value| value > 1) {

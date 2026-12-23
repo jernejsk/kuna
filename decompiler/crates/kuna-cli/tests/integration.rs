@@ -1466,3 +1466,5 @@ mod entry_eax_cli;
 
 #[path = "masked_use_cli.rs"]
 mod masked_use_cli;
+#[path = "number_added_to_cli.rs"]
+mod number_added_to_cli;
