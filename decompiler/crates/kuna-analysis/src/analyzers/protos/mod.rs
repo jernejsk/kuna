@@ -45,6 +45,7 @@ mod kuna_crtsigs;
 pub mod kuna_libgcc;
 mod kuna_libcnames;
 mod kuna_aeabisigs;
+mod kuna_bitsigs;
 pub mod kuna_libcsigs;
 pub mod kuna_libctypes;
 pub mod kuna_win32sigs;
@@ -732,6 +733,10 @@ impl AnalysisPass for LibProtoPass {
         if crate::loadimage_object::is_arm32_language(&ctx.arch.archid) {
             seed_named_prototypes(&mut out, &present, kuna_aeabisigs::AEABI, types, word_size, L);
             seed_resolved_prototypes(&mut out, &imports, kuna_aeabisigs::AEABI, types, word_size, L);
+        }
+        if ctx.file.format() == object::BinaryFormat::Elf && types.get_size_of_int() == 4 {
+            seed_named_prototypes(&mut out, &present, kuna_bitsigs::BITS, types, word_size, L);
+            seed_resolved_prototypes(&mut out, &imports, kuna_bitsigs::BITS, types, word_size, L);
         }
         out.c_runtime_imports = crate::loader::pe_iat::c_runtime_import_names(ctx.bytes);
         kuna_crtcdecl::bind(ctx, &imports, &mut out);

@@ -3884,7 +3884,10 @@ moves.
   argument an inferred integer. On ARM32 the integer and memory helpers of the
   run-time ABI are listed too (`protos/kuna_aeabisigs.rs`): the ABI fixes them, and
   without `udiv` every `a % b` is an `__aeabi_uidivmod(a,b)` whose remainder comes
-  back in `r1`, the high word of the 8-byte result it is declared with. The table also lists the C++ allocation
+  back in `r1`, the high word of the 8-byte result it is declared with. On any ELF whose `int`
+  is four bytes the bit counting helpers of the compiler runtime are listed as well
+  (`protos/kuna_bitsigs.rs`): `__popcountdi2()` printed without the value it counts,
+  because only the callee reads the register. The table also lists the C++ allocation
   operators by their Itanium names (`_Znwm`, `_Znam`, `_ZdlPv`, `_ZdlPvm`,
   `_ZdaPv`, their `nothrow_t` and `align_val_t` forms, and the `j` and `y`
   spellings where `size_t` is `unsigned int` or MinGW-w64's `unsigned long

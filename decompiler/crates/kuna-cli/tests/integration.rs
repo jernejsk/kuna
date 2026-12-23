@@ -1200,3 +1200,6 @@ mod varhomes_cli;
 
 #[path = "arm_aeabi_cli.rs"]
 mod arm_aeabi_cli;
+
+#[path = "bit_helpers_cli.rs"]
+mod bit_helpers_cli;
