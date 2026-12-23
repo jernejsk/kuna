@@ -1200,3 +1200,5 @@ mod varhomes_cli;
 
 #[path = "whole_results_cli.rs"]
 mod whole_results_cli;
+#[path = "arith_idioms_cli.rs"]
+mod arith_idioms_cli;
