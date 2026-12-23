@@ -236,12 +236,13 @@ pub(crate) fn fixed_edge(fd: &Funcdata, indop: OpId) -> Option<int4> {
     if !table.is_labelled() {
         return None;
     }
-    let offset = target_offset(fixed_destination(fd, indop)?, 1, fd.get_arch().funcptr_align);
+    let space = Rc::clone(fd.obank().get(indop)?.get_addr().get_space()?);
+    let target = Address::new(space, target_offset(fixed_destination(fd, indop)?, 1, fd.get_arch().funcptr_align));
     let block = fd.obank().get(indop)?.get_parent()?;
     let graph = fd.bblocks_ref();
     (0..graph.block(block).size_out()).find(|&slot| {
-        let head = fd.bb_op_head(graph.block(block).get_out(slot)).and_then(|op| fd.obank().get(op));
-        head.is_some_and(|op| op.get_addr().get_offset() == offset)
+        // The first op of a case may be gone.
+        matches!(graph.block(graph.block(block).get_out(slot)).kind(), crate::block::BlockKind::Basic(case) if case.cover.in_range(&target, 1))
     })
 }
 
@@ -279,7 +280,7 @@ fn fixed_value(fd: &Funcdata, vn: VarnodeId, at: &Address, writable: bool, reads
         OpCode::CPUI_INT_LEFT => input(0)?.checked_shl(input(1)?.try_into().ok()?).unwrap_or(0),
         OpCode::CPUI_SUBPIECE => input(0)?.checked_shr(8 * u32::try_from(input(1)?).ok()?).unwrap_or(0),
         // A call in front of the jump could have written the table, were it not read-only.
-        OpCode::CPUI_INDIRECT if !op.is_indirect_creation() => {
+        OpCode::CPUI_INDIRECT | OpCode::CPUI_MULTIEQUAL if never_written(fd, vn) => {
             *reads += 1;
             read(v.get_addr())?
         }
@@ -293,6 +294,27 @@ fn fixed_value(fd: &Funcdata, vn: VarnodeId, at: &Address, writable: bool, reads
         _ => return None,
     };
     Some(value & kuna_base::address::calc_mask(size))
+}
+
+/// Does `vn` hold what its address held when the function started, but for what the calls and
+/// stores on the way may have done?
+fn never_written(fd: &Funcdata, vn: VarnodeId) -> bool {
+    let Some(at) = fd.vbank().get(vn).map(|v| v.get_addr().clone()) else { return false };
+    let (mut work, mut seen) = (vec![vn], Vec::new());
+    while let Some(vn) = work.pop() {
+        if seen.contains(&vn) {
+            continue;
+        }
+        seen.push(vn);
+        let Some(v) = fd.vbank().get(vn).filter(|v| *v.get_addr() == at && seen.len() <= 64) else { return false };
+        let Some(op) = v.get_def().and_then(|def| fd.obank().get(def)) else { continue };
+        match op.code() {
+            OpCode::CPUI_INDIRECT if !op.is_indirect_creation() => work.extend(op.get_in(0)),
+            OpCode::CPUI_MULTIEQUAL => work.extend((0..op.num_input()).filter_map(|slot| op.get_in(slot))),
+            _ => return false,
+        }
+    }
+    true
 }
 
 /// (kuna) A jump-table model over a fixed set of constant destinations.

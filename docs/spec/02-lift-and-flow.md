@@ -1346,6 +1346,10 @@ surviving the import call. `tests/stages/kuna-conditional-tail-stub.xml` pins
 the call, the flow under `off`, the refusal of a non-stub entry from an
 unbounded function, and a value left in `rax` before the jump.
 
+A known entry that the image holds no byte of, an object file's undefined symbol, is
+treated like a stub: clang's `js ext1` is a conditional tail call.
+`kuna-cli/tests/undefined_tail_call_cli.rs` pins it.
+
 `option tailcalljump` takes three values. `off` disables the rule, `direct`
 applies it to direct jumps only, and `on` (the default) also applies it to a
 computed jump with exactly one destination. A linker veneer or long-branch
@@ -2767,6 +2771,9 @@ the case targets.
    `ActionDeterminedBranch` cuts the edges to the other cases (`fixed_edge`), and a call
    in front of the jump does not change a read-only table.
    `kuna-cli/tests/settled_switch_cli.rs` pins both.
+   Both hold where the entry reaches the jump through a join that nothing on the way
+   writes (`never_written`), and where the selected case lost its first operation:
+   `kuna-cli/tests/joined_constant_switch_cli.rs`.
    (kuna) An OR that is false, or an AND that is true, settles both of its
    operands, and the walk goes on through each (`both_operands`). The range check
    of a 64-bit switch value on a 32-bit target is `hi == 0 && lo <= 6`: without it
@@ -3608,6 +3615,11 @@ cannot judge. A withdrawal or retry takes effect on the restart it requests, so 
 function that has already spent the pipeline's cross-flow restart budget
 (`run_pipeline`, eight re-flows) keeps the switch it last installed. Measured
 byte-identical on the 675-assertion datatest corpus when the check was introduced.
+
+(kuna) An extension of a narrower value is judged by that value: when it is provably not
+even the low bytes of the recorded one, the switch is a wrong dispatch. `esi` held
+`x & 7` for the comparisons, and a short counter where the chain starts.
+`kuna-cli/tests/lowered_switch_value_cli.rs` pins it.
 
 ### The switch is the compare tree (DIV-183, part of `loweredswitch`)
 

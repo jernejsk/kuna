@@ -1364,3 +1364,5 @@ mod loop_switch_cli;
 
 #[path = "guard_above_a_loop_cli.rs"]
 mod guard_above_a_loop_cli;
+#[path = "joined_constant_switch_cli.rs"]
+mod joined_constant_switch_cli;
