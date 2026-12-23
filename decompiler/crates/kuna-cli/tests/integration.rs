@@ -1197,3 +1197,6 @@ mod memstated_round_trip;
 mod guardwin_round_trip;
 #[path = "varhomes_cli.rs"]
 mod varhomes_cli;
+
+#[path = "shared_switch_entry_cli.rs"]
+mod shared_switch_entry_cli;

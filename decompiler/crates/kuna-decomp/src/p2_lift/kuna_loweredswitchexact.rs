@@ -338,8 +338,11 @@ pub(crate) fn raw_cases_private(data: &Funcdata, head: BlockId, cases: &[BlockId
 /// branching past it would delete the load. A target whose only predecessor in
 /// the compare tree is such a block, with that block's only successor the
 /// target, is entered through it instead, so every value reaching the body still
-/// runs it.
-pub(crate) fn raw_case_entries(data: &Funcdata, head: BlockId, targets: &mut [BlockId]) {
+/// runs it. The rest of the function may enter that block too (`case 1` and the code
+/// after the switch share `mov r0,r2 ; b out`): [`enter_shared`].
+///
+/// False when the tree runs such a block on the way to a target for some values only.
+pub(crate) fn raw_case_entries(data: &Funcdata, head: BlockId, targets: &mut [BlockId]) -> bool {
     for _ in 0..8 {
         let removed = removed_blocks(data, head, targets);
         let mut changed = false;
@@ -362,6 +365,40 @@ pub(crate) fn raw_case_entries(data: &Funcdata, head: BlockId, targets: &mut [Bl
             break;
         }
     }
+    enter_shared(data, head, targets)
+}
+
+/// Enter each target through the block the compare tree leaves for when that block is no
+/// target itself, does something and runs on into the target.
+fn enter_shared(data: &Funcdata, head: BlockId, targets: &mut [BlockId]) -> bool {
+    let graph = data.bblocks_ref();
+    let outs = |b: BlockId| (0..graph.block(b).size_out()).map(|i| graph.block(b).get_out(i)).collect::<Vec<_>>();
+    let mut tree = removed_blocks(data, head, targets);
+    tree.insert(head);
+    let exits: BTreeSet<BlockId> = tree.iter().flat_map(|&b| outs(b)).filter(|b| !tree.contains(b)).collect();
+    let entered: Vec<BlockId> = targets.to_vec();
+    for &exit in exits.iter().filter(|exit| !entered.contains(exit)) {
+        let (mut at, mut acts) = (exit, false);
+        for _ in 0..8 {
+            if entered.contains(&at) {
+                break;
+            }
+            acts |= data.bb_ops(at).into_iter().filter_map(|op| data.obank().get(op)).any(|op| op.code() != OpCode::CPUI_BRANCH);
+            match outs(at)[..] {
+                [next] => at = next,
+                _ => break,
+            }
+        }
+        let Some(arm) = entered.iter().position(|&target| target == at) else { continue };
+        if !acts {
+            continue;
+        }
+        if exits.contains(&at) || targets[arm] != at {
+            return false;
+        }
+        targets[arm] = exit;
+    }
+    true
 }
 
 /// True when, on the raw p-code the install edits, nothing a deleted block

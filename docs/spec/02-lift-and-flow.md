@@ -3534,6 +3534,13 @@ tail call that may take it as a parameter, and before a return that may return
 it. A declined record renders exactly as `option loweredswitch off` renders it, so
 the gate can only replace an inexact switch with the compiler's own tree.
 
+A case is entered through the raw block the tree leaves for. Detection names the block
+behind one that the simplified graph dropped as empty, and other code may enter that one
+too: `case 1` and the code after the switch shared `mov r0,r2 ; b out`, and the switch
+branched past it, so the function returned what `r0` held at entry (`enter_shared`).
+Where only some values run such a block the install declines.
+`kuna-cli/tests/shared_switch_entry_cli.rs` pins it.
+
 Labels carry a signedness the install records from the compare tree before any
 type is inferred, and over a one- or two-byte selector a label with the sign bit
 set names different values signed and unsigned once C promotes the selector

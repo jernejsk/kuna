@@ -2098,7 +2098,9 @@ impl Funcdata {
             // (kuna `loweredswitchexact`) Enter each body through the raw block the tree
             // reaches it by.
             let entered = out_blocks.clone();
-            crate::p2_lift::kuna_loweredswitchexact::raw_case_entries(self, head, &mut out_blocks);
+            if !crate::p2_lift::kuna_loweredswitchexact::raw_case_entries(self, head, &mut out_blocks) {
+                return Ok(None);
+            }
             // Need at least 2 case edges + a default for a switch; the cases of a
             // bit test may share one body.
             if out_blocks.len() < if bits { 2 } else { 3 } {
