@@ -1037,6 +1037,8 @@ pub struct ArchContext {
     /// (`realtypes` on, C output), so its promotion sign-extends.  Read by
     /// [`kuna_truncarg`](crate::p9_emit::kuna_truncarg).
     pub unknown_byte_is_char: bool,
+    /// (kuna) The offsets in the default code space that the processor specification names.
+    pub pspec_vectors: Rc<std::collections::BTreeSet<u64>>,
     /// (kuna) The printer spells residual TYPE_UNKNOWN bytes as an integer
     /// (`realtypes` on, or an output language with no unknown-bytes type), so a
     /// float assigned into them reads as a numeric conversion.  Read by
@@ -2014,6 +2016,7 @@ impl ArchContext {
             struct_headless: crate::p5_types::kuna_structheadless::StructHeadlessMode::Off, // (kuna) option structheadless, default `any`; the real value is copied from the engine Architecture in `build_arch_handle`
             field_type: false, // (kuna) option fieldtype, copied from Architecture
             bool_byte: true, // (kuna) option boolbyte (default on)
+            pspec_vectors: Rc::default(),
             unknown_byte_is_char: false, // (kuna) realtypes + C output
             unknown_is_integer: false, // (kuna) realtypes, or not C output
             int_promotion: true,         // (kuna) LangCaps::integer_promotion (C)

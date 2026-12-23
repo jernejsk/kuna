@@ -1429,3 +1429,5 @@ mod shared_switch_entry_cli;
 mod masked_table_cli;
 #[path = "zero_shift_cli.rs"]
 mod zero_shift_cli;
+#[path = "vector_constant_cli.rs"]
+mod vector_constant_cli;
