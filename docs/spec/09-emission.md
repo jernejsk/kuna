@@ -1089,6 +1089,11 @@ order: repair PTRADD/PTRSUB ops whose pointer type no longer fits (below),
 give every unresolved union edge a last chance to resolve, cast the *inputs*
 first (the output token may depend on them), then the output.
 
+(kuna) `intPromotionType` takes the negation of a sign-extended value for sign-extended
+in upstream. The negative of the least value of a type does not fit the type, so
+`-(short)-a` printed as `-(int)-a`; `INT_2COMP` is an unknown promotion here and keeps
+the cast (`cast.rs (int_promotion_type)`).
+
 **The decision oracle.** The per-edge question — "does this conversion need a
 visible token?" — is delegated to the language's cast strategy,
 `decompiler/crates/kuna-decomp/src/p9_emit/cast.rs (CastStrategy)`, with

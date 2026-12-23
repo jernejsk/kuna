@@ -1947,6 +1947,15 @@ impl Rule for RulePullsubIndirect {
             &vn_addr + (vn_size - max_byte - 1) as i64
         };
 
+        // (kuna) What a call may return is looked for in the low part of the return
+        // register: `(int)f() >> 25` cut down to a byte read the register's top byte,
+        // which is no return value, and the call lost its result.
+        let creation = data.obank().get(indir).expect("RulePullsubIndirect: stale indir").is_indirect_creation();
+        let returned = creation && data.vbank().get(indir_in0).is_some_and(|vn| !vn.is_indirect_zero());
+        if returned && min_byte > 0 {
+            return 0;
+        }
+
         let small2: VarnodeId;
         if data.obank().get(indir).expect("RulePullsubIndirect: stale indir").is_indirect_creation() {
             let possibleout =
