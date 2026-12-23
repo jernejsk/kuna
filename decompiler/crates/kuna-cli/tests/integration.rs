@@ -1200,3 +1200,6 @@ mod varhomes_cli;
 
 #[path = "number_not_bool_cli.rs"]
 mod number_not_bool_cli;
+
+#[path = "number_added_to_cli.rs"]
+mod number_added_to_cli;
