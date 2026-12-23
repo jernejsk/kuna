@@ -147,6 +147,7 @@ pub fn seed(arch: &mut Architecture, data: &mut Funcdata) {
     let userops = crate::kuna_rustabi::probe_user_ops(arch);
     let mut wanted: Vec<(Address, (int4, u64, int4))> = Vec::new();
     let mut carried: Vec<(OpId, Vec<((int4, u64, int4), OpId)>)> = Vec::new();
+    let mut owned: Vec<(OpId, Vec<(int4, u64, int4)>)> = Vec::new();
     let mut untaken: Vec<(Address, (int4, u64, int4))> = Vec::new();
     let mut reads = crate::kuna_fasthash::FxHashMap::default();
     let mut models: Vec<(&crate::fspec::ProtoModel, Vec<(int4, u64, int4)>)> = Vec::new();
@@ -163,6 +164,20 @@ pub fn seed(arch: &mut Architecture, data: &mut Funcdata) {
         }
         let Some((_, regs)) = models.iter().find(|(m, _)| std::ptr::eq(*m, model)) else { continue };
         let regs = regs.clone();
+        let own = scan_own_reads(data, fc.get_op());
+        if !w.is_complete() {
+            for &(idx, off, size) in &own {
+                let within = |r: &&(int4, u64, int4)| r.0 == idx && r.1 < off + size as u64 && off < r.1 + r.2 as u64;
+                if let Some(&r) = regs.iter().find(within) {
+                    if !wanted.iter().any(|(e, x)| e == entry && *x == r) {
+                        wanted.push((entry.clone(), r));
+                    }
+                }
+            }
+        }
+        if !own.is_empty() {
+            owned.push((fc.get_op(), own));
+        }
         let found = scan_forward(data, fc.get_op(), &regs, &mut reads);
         if found.is_empty() {
             continue;
@@ -189,6 +204,9 @@ pub fn seed(arch: &mut Architecture, data: &mut Funcdata) {
             }
         }
         carried.push((fc.get_op(), found));
+    }
+    for (op, regs) in owned {
+        data.kuna_set_argkeep_own(op, regs);
     }
     for (op, regs) in carried {
         for &(_, reader) in &regs {
@@ -352,6 +370,98 @@ fn scan_forward(
     found
 }
 
+/// The registers that this function's own code reads after `call` on some path that has
+/// not written them since, as `(space index, offset, size)`.
+///
+/// No compiler reads a register a call may have clobbered. A result apart, such a read
+/// says that the caller knew the callee leaves the register alone (`-fipa-ra`). Two
+/// instructions read a register without wanting its value: one that takes both operands
+/// from it (`xor ecx,ecx`), and one that also moves the stack pointer (`push ecx` makes a
+/// slot). The scan has the bounds of [`scan_forward`].
+fn scan_own_reads(data: &Funcdata, call: OpId) -> Vec<(int4, u64, int4)> {
+    let mut found: Vec<(int4, u64, int4)> = Vec::new();
+    let stack = data.get_arch().manage().get_stack_space().and_then(|sp| sp.get_spacebase(0).ok());
+    let register = |vn: &crate::varnode::Varnode| {
+        let space = vn.get_space();
+        space.get_type() == spacetype::IPTR_PROCESSOR && space.get_name() == "register"
+    };
+    let overlaps = |a: &(int4, u64, int4), b: &(int4, u64, int4)| {
+        a.0 == b.0 && a.1 < b.1 + b.2.max(0) as u64 && b.1 < a.1 + a.2.max(0) as u64
+    };
+    let range = |vn: &crate::varnode::Varnode| (vn.get_space().get_index(), vn.get_offset(), vn.get_size());
+    let mut work: std::collections::VecDeque<(Option<OpId>, Vec<(int4, u64, int4)>, usize)> =
+        std::collections::VecDeque::from([(next_in_block(data, call), Vec::new(), 0)]);
+    let mut seen: Vec<crate::context::BlockId> = Vec::new();
+    let mut budget = MAX_SCAN_OPS;
+    while let Some((mut cur, mut written, mut crossed)) = work.pop_front() {
+        let mut last = call;
+        let mut ended = false;
+        while let Some(id) = cur {
+            if budget == 0 {
+                return found;
+            }
+            budget -= 1;
+            last = id;
+            let Some(op) = data.obank().get(id) else { break };
+            match op.code() {
+                OpCode::CPUI_CALL => {
+                    crossed += 1;
+                    ended = crossed >= MAX_SCAN_CALLS;
+                }
+                OpCode::CPUI_CALLIND | OpCode::CPUI_CALLOTHER | OpCode::CPUI_RETURN | OpCode::CPUI_BRANCHIND => ended = true,
+                _ => {
+                    let inputs: Vec<_> = (0..op.num_input()).filter_map(|i| data.vbank().get(op.get_in(i)?)).collect();
+                    let same = inputs.len() == 2 && range(inputs[0]) == range(inputs[1]) && !inputs[0].is_constant();
+                    let moves_stack = || {
+                        let mut at = Some(id);
+                        while let Some(next) = at.filter(|&n| data.obank().get(n).is_some_and(|o| o.get_addr() == op.get_addr())) {
+                            let out = data.obank().get(next).and_then(|o| o.get_out()).and_then(|vn| data.vbank().get(vn));
+                            if out.zip(stack.as_ref()).is_some_and(|(out, sp)| {
+                                sp.space.as_ref().is_some_and(|space| overlaps(&range(out), &(space.get_index(), sp.offset, sp.size as int4)))
+                            }) {
+                                return true;
+                            }
+                            at = next_in_block(data, next);
+                        }
+                        false
+                    };
+                    for vn in inputs.into_iter().filter(|vn| register(vn)) {
+                        let read = range(vn);
+                        if !same && !found.contains(&read) && !written.iter().any(|w| overlaps(w, &read)) && !moves_stack() {
+                            found.push(read);
+                        }
+                    }
+                }
+            }
+            if ended {
+                break;
+            }
+            if let Some(out) = op.get_out().and_then(|vn| data.vbank().get(vn)).filter(|vn| register(vn)) {
+                written.push(range(out));
+            }
+            cur = next_in_block(data, id);
+        }
+        if ended {
+            continue;
+        }
+        let Some(parent) = data.obank().get(last).and_then(|op| op.get_parent()) else { continue };
+        let block = data.bblocks_ref().block(parent);
+        for k in 0..block.size_out() {
+            let next = block.get_out(k);
+            if seen.len() >= MAX_SCAN_BLOCKS || seen.contains(&next) {
+                continue;
+            }
+            seen.push(next);
+            let head = match data.bblocks_ref().block(next).kind() {
+                crate::block::BlockKind::Basic(bd) => bd.op_head,
+                _ => None,
+            };
+            work.push_back((head, written.clone(), crossed));
+        }
+    }
+    found
+}
+
 /// The op after `op` in its basic block, `None` at the block's end.
 fn next_in_block(data: &Funcdata, op: OpId) -> Option<OpId> {
     data.obank().get(op).and_then(|o| o.basic_neighbours().1)
@@ -366,14 +476,15 @@ pub fn leaves_alone(data: &Funcdata, fc: &FuncCallSpecs, addr: &Address, size: i
     }
     let Some(entry) = local_callee(fc) else { return false };
     let Some(w) = data.kuna_callee_ret_writes(entry) else { return false };
-    let model = crate::kuna_rustabi::call_model(fc.proto());
+    // Every caller of this shows who reads the register after the call, so a walk through
+    // ARM's mode switch answers as any other (`proves_untouched_for`).
     if w.is_complete() {
-        return w.proves_untouched_for(model, addr, size)
+        return w.proves_untouched(addr, size)
             && crate::p4_calls::kuna_callkeep::did_work(data.get_arch().manage(), w);
     }
     let (Some(sp), Some(reg)) = (entry.get_space(), register_holding(data, fc, addr, size)) else { return false };
     data.kuna_argkeep_tree(&(sp.get_index(), entry.get_offset(), reg))
-        .is_some_and(|t| t.is_complete() && t.proves_untouched_for(model, addr, size))
+        .is_some_and(|t| t.is_complete() && t.proves_untouched(addr, size))
 }
 
 /// Does the direct call `fc` keep `[addr, addr+size)`, which the convention
@@ -392,6 +503,21 @@ pub fn keeps_for_reader(data: &Funcdata, fc: &FuncCallSpecs, addr: &Address, siz
     let Some(reg) = register_holding(data, fc, addr, size) else { return false };
     data.kuna_argkeep_carried(fc.get_op()).iter().any(|(r, _)| *r == reg)
         && !crate::p4_calls::kuna_callkeep::is_tail_call(data, fc)
+        && leaves_alone(data, fc, addr, size)
+}
+
+/// Does the direct call `fc` keep `[addr, addr+size)`, which the convention says it
+/// kills, for this function's own code to read ([`scan_own_reads`])?
+///
+/// `v = p->a; leaf(p); return v * 3;` keeps `v` in `r3` over a leaf that uses only `r1`
+/// and `r2`, and the product read a variable nothing assigns.
+pub fn keeps_for_own_read(data: &Funcdata, fc: &FuncCallSpecs, addr: &Address, size: int4) -> bool {
+    let Some(space) = addr.get_space() else { return false };
+    let (idx, off, end) = (space.get_index(), addr.get_offset(), addr.get_offset() + size.max(0) as u64);
+    data.kuna_argkeep_own(fc.get_op()).iter().any(|&(i, o, s)| i == idx && o < end && off < o + s.max(0) as u64)
+        && !crate::p4_calls::kuna_callkeep::is_tail_call(data, fc)
+        // What the first return register holds is `calleeretpreserves`'s question.
+        && crate::p4_calls::kuna_calleeretpreserves::first_output(fc, addr, size).is_none()
         && leaves_alone(data, fc, addr, size)
 }
 

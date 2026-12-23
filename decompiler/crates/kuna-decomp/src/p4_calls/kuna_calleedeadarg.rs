@@ -470,6 +470,18 @@ impl CalleeEntryDead {
         reads.contains(&(self.reg_idx, low))
     }
 
+    /// [`Self::prefix_reads_low_byte`] of a body that also leaves for code the image does
+    /// not hold, such as the tail call of a relocatable object's extern. Used where the
+    /// caller already set the register to a value it passes in another one.
+    pub fn consumes_low_byte(&self, addr: &Address, size: int4) -> bool {
+        let Some(space) = addr.get_space().filter(|space| self.reg_idx >= 0 && space.get_index() == self.reg_idx) else {
+            return false;
+        };
+        let low = if addr.is_big_endian() { addr.get_offset().wrapping_add(size.max(1) as u64 - 1) } else { addr.get_offset() };
+        let key = (space.get_index(), low);
+        self.consumed_read_bytes.contains(&key) || self.prefix_read_bytes.contains(&key)
+    }
+
     /// Does some path store the LOW byte of `[addr, addr+size)`, unwritten,
     /// with an instruction that also stores a register above it
     /// ([`Self::stored_below_bytes`]), and no path store it alone or as the

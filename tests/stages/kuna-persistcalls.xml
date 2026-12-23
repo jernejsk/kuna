@@ -100,14 +100,14 @@
   <com>decompile</com>
   <com>print C</com>
 </script>
-<stringmatch name="persistcalls #1: all three passes print churn" min="3" max="3">^uint8 churn\(int8 a0\)$</stringmatch>
+<stringmatch name="persistcalls #1: all three passes print churn" min="3" max="3">^uint8 churn\(uint8 a0\)$</stringmatch>
 <stringmatch name="persistcalls #2: all three passes keep churn's 288 calls and small's 3" min="873" max="873">sink\(</stringmatch>
 <stringmatch name="persistcalls #3: all three passes keep churn's 256 global writes" min="768" max="768">^  g[0-9]+ = g[0-9]+ \* 5 \+ </stringmatch>
 <stringmatch name="persistcalls #4: all three passes read each global back after the calls before it" min="768" max="768">^  v[0-9]+ = g[0-9]+;$</stringmatch>
 <stringmatch name="persistcalls #5: all three passes print small the same" min="3" max="3">^  return sink\(v1\) \+ h0;$</stringmatch>
-<stringmatch name="persistcalls #6: upstream placement keeps every guard in churn's live IR" min="2" max="2">Count - pcode = 84250</stringmatch>
-<stringmatch name="persistcalls #7: every pass numbers churn's ops as upstream placement does" min="5" max="5">Count - created = 95006</stringmatch>
-<stringmatch name="persistcalls #8: past the threshold churn keeps the guards next to its accesses" min="3" max="3">Count - pcode = 3670</stringmatch>
+<stringmatch name="persistcalls #6: upstream placement keeps every guard in churn's live IR" min="2" max="2">Count - pcode = 83690</stringmatch>
+<stringmatch name="persistcalls #7: every pass numbers churn's ops as upstream placement does" min="5" max="5">Count - created = 94726</stringmatch>
+<stringmatch name="persistcalls #8: past the threshold churn keeps the guards next to its accesses" min="3" max="3">Count - pcode = 3110</stringmatch>
 <stringmatch name="persistcalls #9: small keeps every guard below the threshold" min="2" max="2">Count - pcode = 16</stringmatch>
 <stringmatch name="persistcalls #10: persistcalls on drops the guard of small's that only passes a value on" min="1" max="1">Count - pcode = 15</stringmatch>
 <stringmatch name="persistcalls #11: revisit reads u0 again after the call with the option off and on" min="2" max="2">^  v2 = \(int2\)u0;$</stringmatch>

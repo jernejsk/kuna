@@ -149,7 +149,7 @@ unknown_loop:
  beq unknown_loop_done
 unknown_loop_next:
  ldr r0,[r4],#4
- bl valid
+ bl candidate
  cmp r0,#0
  movne r8,r1
  subs r5,r5,#1

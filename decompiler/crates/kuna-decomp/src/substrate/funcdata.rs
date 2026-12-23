@@ -667,6 +667,12 @@ pub struct Funcdata {
     /// (kuna `argkeep`) Per direct CALL op, the argument registers some path
     /// carries from it, unwritten, to a later call whose callee reads them.
     kuna_argkeep_carried: std::collections::HashMap<crate::context::OpId, Vec<((int4, u64, int4), crate::context::OpId)>>,
+    /// (kuna) The instructions that save the return address with other registers
+    /// ([`crate::p4_calls::kuna_savedslot`]).
+    kuna_prologue_saves: std::collections::BTreeSet<u64>,
+    /// (kuna `argkeep`) Per direct CALL op, the registers this function's own code reads
+    /// after it without having written them.
+    kuna_argkeep_own: std::collections::HashMap<crate::context::OpId, Vec<(int4, u64, int4)>>,
     /// (kuna `argkeep`) The CALL ops some carried register reaches.
     kuna_argkeep_readers: std::collections::HashSet<crate::context::OpId>,
     /// (kuna `argkeep`) The callee and register pairs whose call tree never
@@ -1131,6 +1137,8 @@ impl Funcdata {
             kuna_callee_tree_writes: std::collections::HashMap::new(),
             kuna_argkeep_trees: std::collections::HashMap::new(),
             kuna_argkeep_carried: std::collections::HashMap::new(),
+            kuna_prologue_saves: std::collections::BTreeSet::new(),
+            kuna_argkeep_own: std::collections::HashMap::new(),
             kuna_argkeep_untaken: std::collections::HashSet::new(),
             kuna_callee_takes_none: std::collections::HashSet::new(),
             kuna_argkeep_readers: std::collections::HashSet::new(),
@@ -1622,6 +1630,26 @@ impl Funcdata {
     /// (kuna `argkeep`) Does some carried register reach the CALL `op`?
     pub fn kuna_argkeep_is_reader(&self, op: crate::context::OpId) -> bool {
         self.kuna_argkeep_readers.contains(&op)
+    }
+
+    /// (kuna) Record the prologue's saves ([`crate::p4_calls::kuna_savedslot`]).
+    pub fn kuna_set_prologue_saves(&mut self, saves: std::collections::BTreeSet<u64>) {
+        self.kuna_prologue_saves = saves;
+    }
+
+    /// (kuna) The addresses of the prologue's saves.
+    pub fn kuna_prologue_saves(&self) -> &std::collections::BTreeSet<u64> {
+        &self.kuna_prologue_saves
+    }
+
+    /// (kuna `argkeep`) Record what this function reads after `call`.
+    pub fn kuna_set_argkeep_own(&mut self, call: crate::context::OpId, regs: Vec<(int4, u64, int4)>) {
+        self.kuna_argkeep_own.insert(call, regs);
+    }
+
+    /// (kuna `argkeep`) The registers this function reads after `call`, unwritten since.
+    pub fn kuna_argkeep_own(&self, call: crate::context::OpId) -> &[(int4, u64, int4)] {
+        self.kuna_argkeep_own.get(&call).map_or(&[], |v| v.as_slice())
     }
 
     /// (kuna `argkeep`) The argument registers carried from `call`.

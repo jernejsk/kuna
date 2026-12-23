@@ -2045,6 +2045,7 @@ impl Heritage {
                     &trans_addr,
                     size,
                 ) || crate::p4_calls::kuna_argkeep::keeps_for_reader(fd, fc, &trans_addr, size)
+                    || crate::p4_calls::kuna_argkeep::keeps_for_own_read(fd, fc, &trans_addr, size)
                     || msvc_cookie_return);
             // A locked-void prototype has no concrete output, so its model may
             // identify an 8-byte logical return inside a 16-byte heritaged XMM

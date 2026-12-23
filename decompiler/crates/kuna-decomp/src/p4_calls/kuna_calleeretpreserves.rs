@@ -418,7 +418,7 @@ fn leaves_alone(fc: &FuncCallSpecs, w: &crate::kuna_rustabi::CalleeReturnWrites,
 
 /// The entry of the first register of its class that the convention returns values in,
 /// when that is `[addr, addr+size)`.
-fn first_output<'a>(fc: &'a FuncCallSpecs, addr: &Address, size: int4) -> Option<&'a crate::fspec::ParamEntry> {
+pub(crate) fn first_output<'a>(fc: &'a FuncCallSpecs, addr: &Address, size: int4) -> Option<&'a crate::fspec::ParamEntry> {
     let single = |entry: &&crate::fspec::ParamEntry| {
         entry.get_join_record().is_none() && entry.get_space().get_type() == spacetype::IPTR_PROCESSOR
     };
