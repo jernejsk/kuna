@@ -32,11 +32,11 @@ use super::classify::{Classified, absolute_branch_target};
 use super::kuna_armwalkmode::{ModeField, RETURN_SEARCH_LIMIT, ReturnSearch, return_evidence};
 use super::kuna_constjump::ConstJumps;
 use super::kuna_decodememo::DecodeMemo;
-use super::kuna_rawdiscover::{RawDiscovery, measure_declared_roots, sweep_call_targets};
+use super::kuna_rawdiscover::{RawDiscovery, endless_functions, measure_declared_roots, sweep_call_targets};
 use super::model::RawOp;
 use super::walk::in_exec;
 use super::{Listing, kuna_callerreads, kuna_rawextent};
-use crate::pass::ContextPaint;
+use crate::pass::{ContextPaint, NoReturnFact};
 
 /// The input mode at each address: the `TMode` the load painted (the
 /// region's mode or the load's), read before discovery writes anything.
@@ -254,7 +254,7 @@ pub(super) fn discover(
     entries.sort_unstable();
     entries.dedup();
     let thumb_input = ranges.iter().any(|&(lo, _)| hints.at(lo) == 1);
-    let (flow_ends, call_returns, listing) = listing_evidence(
+    let (flow_ends, call_returns, noreturn, listing) = listing_evidence(
         arch, translate, space, ranges, &entries, &mode_paints, &entry_modes, thumb_input,
         std::mem::take(assertion_roots), &decodes,
     );
@@ -264,6 +264,7 @@ pub(super) fn discover(
     Some(RawDiscovery {
         entries,
         dos_exits: Default::default(),
+        noreturn,
         flow_ends,
         call_returns,
         mode_paints,
@@ -450,7 +451,7 @@ fn sweep_in_modes(
     out
 }
 
-/// The flow ends, Thumb call-result reads and declared-root extents that the
+/// The flow ends, Thumb call-result reads, no-return functions and declared-root extents that the
 /// ordinary raw path reads from its partition, and the partition unless a
 /// declared root's measurement consumed it. Decode that partition with
 /// `mode_paints` applied and TMode held, inside a scope that is discarded
@@ -468,8 +469,8 @@ fn listing_evidence(
     thumb_input: bool,
     assertion_roots: BTreeSet<u64>,
     decodes: &DecodeMemo,
-) -> (Option<BTreeMap<u64, u64>>, RawThumbCallReturns, Option<Listing>) {
-    let Some(scope) = translate.context_scope() else { return (None, Default::default(), None) };
+) -> (Option<BTreeMap<u64, u64>>, RawThumbCallReturns, Vec<NoReturnFact>, Option<Listing>) {
+    let Some(scope) = translate.context_scope() else { return (None, Default::default(), Vec::new(), None) };
     for paint in mode_paints.iter().chain(entry_modes) {
         let begin = Address::new(Rc::clone(space), paint.addr);
         let _ = arch.with_context_db_mut(|db| match paint.end {
@@ -481,17 +482,18 @@ fn listing_evidence(
         });
     }
     if scope.protect_variable(b"TMode").is_err() {
-        return (None, Default::default(), None);
+        return (None, Default::default(), Vec::new(), None);
     }
     let listing = Listing::build_raw_reusing(arch, translate, space, ranges, entries, decodes);
     let ends = kuna_rawextent::measure_arm(arch, translate, space, &listing, entries, None);
     let mut flow_ends = (!ends.is_empty()).then_some(ends);
     let call_returns = if thumb_input { kuna_callerreads::raw_call_returns(&listing) } else { Default::default() };
+    let noreturn = endless_functions(arch, &listing);
     let mut partition = Some(listing);
     measure_declared_roots(
         arch, translate, space, ranges, &mut partition, entries, entries, assertion_roots, &mut flow_ends,
     );
-    (flow_ends, call_returns, partition)
+    (flow_ends, call_returns, noreturn, partition)
 }
 
 struct Walk<'a> {

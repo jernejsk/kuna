@@ -1222,3 +1222,6 @@ mod i386_extern_call_cli;
 
 #[path = "arm_aeabi_cli.rs"]
 mod arm_aeabi_cli;
+
+#[path = "raw_endless_loop_cli.rs"]
+mod raw_endless_loop_cli;

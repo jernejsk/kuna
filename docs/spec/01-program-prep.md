@@ -13812,6 +13812,12 @@ Two rules fold into the same fixpoint, both Ghidra-derived:
   exit interrupts (§1.6, *A DOS program exit ends the flow*) rather than the
   Known list; an exit site is a terminal call site to both rules, the way a
   qualifying `error(nonzero,…)` call is.
+- **(kuna) Endless loops** (`propagate_endless_loops`): any other headerless
+  image names nothing that is known not to return, and its `panic` ends in
+  `while (1);`. There the reachability rule also concludes a function whose every
+  path stays in a loop, with no terminal callee, and the fixpoint runs over the
+  raw discovery's Listing from those. Without it the caller's flow ran on into
+  the literal pool behind the call.
 
 Finally, (angr) **flow-time extern matching** closes the case no address-keyed fact
 can reach: in an ET_REL `.o`, a libc no-return is a UND symbol with no address and
