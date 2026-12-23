@@ -257,6 +257,40 @@ fn whole_shift(op: OpId, data: &mut Funcdata) -> Option<()> {
     data.op_set_input(op, last, 1).ok()
 }
 
+/// The borrow of a two-word comparison with a constant below 2^32, `0 - x - b`:
+/// `x != 0 || -x < ZEXT(b)` is `x != 0 || b`, and the opposite likewise.
+fn borrow_test(op: OpId, data: &mut Funcdata) -> Option<()> {
+    let test = data.obank().get(op)?;
+    let either = test.code() == CPUI_BOOL_OR;
+    let (a, b) = (test.get_in(0)?, test.get_in(1)?);
+    let (carry, slot) = [(a, b, 1), (b, a, 0)].into_iter().find_map(|(first, second, slot)| {
+        let zero_test = def(data, first)?;
+        let x = match (zero_test.code(), either) {
+            (CPUI_INT_NOTEQUAL, true) | (CPUI_INT_EQUAL, false) if constant(data, zero_test.get_in(1)?) == Some(0) => zero_test.get_in(0)?,
+            (CPUI_INT_LESS, true) if constant(data, zero_test.get_in(0)?) == Some(0) => zero_test.get_in(1)?,
+            _ => return None,
+        };
+        let second = def(data, second)?;
+        let (low, high) = match (second.code(), either) {
+            (CPUI_INT_LESS, true) => (second.get_in(0)?, second.get_in(1)?),
+            (CPUI_INT_LESSEQUAL, false) => (second.get_in(1)?, second.get_in(0)?),
+            _ => return None,
+        };
+        let negated = def(data, low)?;
+        let of = match negated.code() {
+            CPUI_INT_2COMP => negated.get_in(0)?,
+            CPUI_INT_SUB if constant(data, negated.get_in(0)?) == Some(0) => negated.get_in(1)?,
+            CPUI_INT_MULT if constant(data, negated.get_in(1)?) == Some(calc_mask(size(data, low))) => negated.get_in(0)?,
+            _ => return None,
+        };
+        let widened = def(data, high).filter(|op| op.code() == CPUI_INT_ZEXT)?.get_in(0)?;
+        let is_bool = def(data, widened).is_some_and(|op| op.is_calculated_bool());
+        (of == x && is_bool && !is_free(data, widened)).then_some((widened, slot))
+    })?;
+    let borrow = if either { carry } else { insert_before(data, op, CPUI_BOOL_NEGATE, 1, &[carry]) };
+    data.op_set_input(op, borrow, slot).ok()
+}
+
 /// The divisor `d` with `x * factor >> shift == x / d` for every `x` of `bits`
 /// bits: `factor` exceeds `2^shift / d` by too little to reach the next quotient.
 fn reciprocal(factor: u128, shift: u32, bits: u32) -> Option<u64> {
@@ -520,7 +554,7 @@ fn masked_test(data: &mut Funcdata, op: OpId, x: VarnodeId, mask: u64, code: OpC
 
 impl Rule for RuleArithIdiom {
     fn get_op_list(&self) -> Vec<OpCode> {
-        vec![CPUI_INT_RIGHT, CPUI_INT_SRIGHT, CPUI_SUBPIECE, CPUI_INT_MULT, CPUI_INT_ADD]
+        vec![CPUI_INT_RIGHT, CPUI_INT_SRIGHT, CPUI_SUBPIECE, CPUI_INT_MULT, CPUI_INT_ADD, CPUI_BOOL_OR, CPUI_BOOL_AND]
     }
 
     fn clone_rule(&self, groups: &ActionGroupList) -> Option<Box<dyn Rule>> {
@@ -533,6 +567,7 @@ impl Rule for RuleArithIdiom {
         let Some(code) = data.obank().get(op).map(|op| op.code()) else { return 0 };
         let done = match code {
             CPUI_INT_SRIGHT => whole_shift(op, data),
+            CPUI_BOOL_OR | CPUI_BOOL_AND => borrow_test(op, data),
             CPUI_INT_RIGHT | CPUI_SUBPIECE => division(op, data),
             CPUI_INT_MULT => rounded_quotient(op, data).or_else(|| one_term(op, data)),
             CPUI_INT_ADD => nested_remainder(op, data).or_else(|| rounded_term(op, data)),
