@@ -433,7 +433,13 @@ fn scan_own_reads(data: &Funcdata, call: OpId) -> Vec<(int4, u64, int4)> {
         let mut at = data.op_previous_op(call);
         for _ in 0..MAX_SCAN_OPS {
             let Some(op) = at.and_then(|id| data.obank().get(id)) else { return false };
-            if matches!(op.code(), OpCode::CPUI_CALL | OpCode::CPUI_CALLIND | OpCode::CPUI_CALLOTHER) {
+            // Set once for two calls in a row: `mov 4(%esp),%ecx; push %ecx; call f; push %ecx; call f`.
+            let kept = |id: OpId| {
+                data.get_call_specs_index(id).map(|i| data.get_call_specs(i)).and_then(local_callee).and_then(|entry| data.kuna_callee_ret_writes(entry)).is_some_and(|w| {
+                    data.get_arch().manage().get_space(read.0).is_some_and(|space| w.is_complete() && w.proves_untouched(&Address::new(std::rc::Rc::clone(space), read.1), read.2))
+                })
+            };
+            if matches!(op.code(), OpCode::CPUI_CALLIND | OpCode::CPUI_CALLOTHER) || op.code() == OpCode::CPUI_CALL && !at.is_some_and(kept) {
                 return false;
             }
             if op.get_out().and_then(|vn| data.vbank().get(vn)).is_some_and(|out| overlaps(&range(out), read)) {
@@ -467,7 +473,9 @@ fn scan_own_reads(data: &Funcdata, call: OpId) -> Vec<(int4, u64, int4)> {
                 OpCode::CPUI_CALLIND | OpCode::CPUI_CALLOTHER | OpCode::CPUI_RETURN => ended = true,
                 _ => {
                     let inputs: Vec<_> = (0..op.num_input()).filter_map(|i| data.vbank().get(op.get_in(i)?)).collect();
-                    let same = inputs.len() == 2 && range(inputs[0]) == range(inputs[1]) && !inputs[0].is_constant();
+                    let same = inputs.len() == 2 && range(inputs[0]) == range(inputs[1]) && !inputs[0].is_constant()
+                        // `muls r3,r3` wants it.
+                        && !matches!(op.code(), OpCode::CPUI_INT_MULT | OpCode::CPUI_INT_ADD);
                     let moves_stack = || {
                         let mut at = Some(id);
                         while let Some(next) = at.filter(|&n| data.obank().get(n).is_some_and(|o| o.get_addr() == op.get_addr())) {
