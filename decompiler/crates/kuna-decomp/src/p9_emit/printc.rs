@@ -12965,6 +12965,18 @@ impl PrintC {
             // read-facing type format (e.g. `force datatype octint4 oct` ->
             // `globaloct = 05555`).
             let mut lit = self.integer_literal(fd, arch, vn, &ct);
+            if lit.sign && lit.display_fmt == display_format::NONE && self.out_lang == crate::kuna_lang::OutLang::C
+                && super::kuna_leastint::reads_sign(fd, off, sz, op)
+            {
+                let ty = type_name_for_decl(&ct, self.rt_ctx.clone()).0;
+                self.push_atom(&Atom::with_op(
+                    format!("({ty}){off:#x}"),
+                    TagType::Syntax,
+                    crate::printlanguage::SyntaxHighlight::const_color,
+                    op_key(op),
+                ));
+                return;
+            }
             if let Some(unsigned) = self.widen_suffix(fd, arch, vn, op) {
                 lit.suffix_as_long(arch, unsigned);
             }

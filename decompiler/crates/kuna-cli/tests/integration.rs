@@ -1378,3 +1378,6 @@ mod returned_width_cli;
 
 #[path = "undefined_tail_call_cli.rs"]
 mod undefined_tail_call_cli;
+
+#[path = "least_int_cli.rs"]
+mod least_int_cli;
