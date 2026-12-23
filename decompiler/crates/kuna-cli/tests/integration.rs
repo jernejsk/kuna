@@ -1209,3 +1209,6 @@ mod jump_target_garbage_cli;
 
 #[path = "leftovers_on_a_path_cli.rs"]
 mod leftovers_on_a_path_cli;
+
+#[path = "entry_eax_cli.rs"]
+mod entry_eax_cli;
