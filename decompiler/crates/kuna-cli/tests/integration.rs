@@ -1241,3 +1241,6 @@ mod arm_long_division_cli;
 
 #[path = "asm_debug_info_cli.rs"]
 mod asm_debug_info_cli;
+
+#[path = "arith_idioms_cli.rs"]
+mod arith_idioms_cli;

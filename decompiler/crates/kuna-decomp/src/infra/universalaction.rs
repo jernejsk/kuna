@@ -436,6 +436,7 @@ pub fn universal_sched(
         rrow!("modopt", "analysis", crate::ruleaction_7::RuleModOpt),
         // (kuna) after modopt, so a constant remainder is recognized first.
         rrow!("divnarrow", "analysis", crate::kuna_divnarrow::RuleDivNarrow::new("analysis")),
+        rrow!("arithidiom", "analysis", crate::kuna_arithidiom::RuleArithIdiom::new("analysis")),
         rrow!("signmod2nopt", "analysis", crate::ruleaction_7::RuleSignMod2nOpt),
         rrow!("signmod2nopt2", "analysis", crate::ruleaction_7::RuleSignMod2nOpt2),
         rrow!("signmod2opt", "analysis", crate::ruleaction_7::RuleSignMod2Opt),
@@ -535,6 +536,8 @@ pub fn universal_sched(
         rrow!("bitfield_in", "bitfields", crate::bitfield::RuleBitFieldIn),
         rrow!("pull_absorb", "bitfields", crate::bitfield::RulePullAbsorb),
         rrow!("insert_absorb", "bitfields", crate::bitfield::RuleInsertAbsorb),
+        // (kuna) after the bitfield rules, which read the same tests as members.
+        rrow!("testidiom", "cleanup", crate::kuna_arithidiom::RuleTestIdiom::new("cleanup")),
     ];
 
     // (kuna) One shared lowered-switch hint store (the C++ file-static

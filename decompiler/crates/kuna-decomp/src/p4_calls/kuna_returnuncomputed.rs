@@ -110,6 +110,15 @@
 //! the move-only set, so the walk stops there and reports computed. Only a half
 //! that is pure leftover — never written, or a callee's clobber — is dropped.
 
+//!
+//! # The other half of a widening multiply
+//!
+//! `x / 10` is the high word of `umull lo,hi,x,0xcccccccd`, and a leaf that ends
+//! there leaves the low word in whatever register the compiler named, on ARM often
+//! the second return register. The function computed that word, but only because
+//! the instruction writes both: beside a value made of `x / d`, the product of `x`
+//! and the reciprocal of `d` is a leftover ([`reciprocal_low`]).
+
 use std::rc::Rc;
 
 use kuna_base::address::Address;
@@ -416,6 +425,54 @@ fn zero_low_pair(data: &Funcdata, def: OpId) -> Option<(VarnodeId, i32, VarnodeI
     (lo_size > 0 && sa.get_offset() == 8 * lo_size as u64).then_some((hi, lo_size, whole))
 }
 
+/// Is `hi` the low word of the product whose high word divided `x` for `lo`?
+fn reciprocal_low(data: &Funcdata, hi: VarnodeId, lo: VarnodeId) -> bool {
+    let op_of = |vn: VarnodeId| data.obank().get(data.vbank().get(vn)?.get_def()?);
+    let constant = |vn: VarnodeId| data.vbank().get(vn).filter(|v| v.is_constant()).map(|v| v.get_offset());
+    let product = || {
+        let op = op_of(hi).filter(|op| op.code() == OpCode::CPUI_INT_MULT)?;
+        Some((op.get_in(0)?, constant(op.get_in(1)?)?))
+    };
+    let Some((multiplied, factor)) = product() else { return false };
+    let bits = data.vbank().get(hi).map_or(0, |v| v.get_size() as u32 * 8);
+    if !(16..=64).contains(&bits) {
+        return false;
+    }
+    // The dividend, whose low bits an even divisor may have shifted out first.
+    let shifted = op_of(multiplied).filter(|op| op.code() == OpCode::CPUI_INT_RIGHT).and_then(|op| {
+        Some((op.get_in(0)?, constant(op.get_in(1)?).filter(|&by| by < 64)?))
+    });
+    let narrow = |vn: VarnodeId| op_of(vn).filter(|op| op.code() == OpCode::CPUI_INT_ZEXT).and_then(|op| op.get_in(0)).unwrap_or(vn);
+    let dividend = narrow(multiplied);
+    let mask = u64::MAX >> (64 - bits);
+    let is_reciprocal = |divisor: u64| {
+        divisor > 2 && (0..bits.min(63)).any(|more| {
+            let nearest = (1u128 << (bits + more)) / u128::from(divisor);
+            [nearest, nearest + 1].iter().any(|&m| m as u64 & mask == factor)
+        })
+    };
+    let mut values = vec![lo];
+    let mut next = 0;
+    while let Some(&vn) = values.get(next) {
+        next += 1;
+        let Some(op) = op_of(vn) else { continue };
+        if matches!(op.code(), OpCode::CPUI_INT_DIV | OpCode::CPUI_INT_SDIV | OpCode::CPUI_INT_REM | OpCode::CPUI_INT_SREM) {
+            let divisor = op.get_in(1).and_then(constant);
+            if op.get_in(0).map(narrow) == Some(dividend) && divisor.is_some_and(is_reciprocal)
+                || shifted.is_some_and(|(x, by)| op.get_in(0) == Some(x) && divisor.is_some_and(|d| is_reciprocal(d >> by)))
+            {
+                return true;
+            }
+        }
+        for input in (0..op.num_input()).filter_map(|slot| op.get_in(slot)) {
+            if values.len() < 32 && !values.contains(&input) {
+                values.push(input);
+            }
+        }
+    }
+    false
+}
+
 /// Repair a RETURN whose value is a return-recovery register **pair** with an
 /// uncomputed half: rewrite it to the half that carries a value, and destroy the
 /// now-dead concatenation.
@@ -494,6 +551,7 @@ pub fn strip_uncomputed_return_piece(data: &mut Funcdata) -> bool {
         let lo_slot = slot_storage(data, whole, 0, lo_size).unwrap_or(lo_addr);
         let hi_placed = !cleanup(data, &hi_slot, hi_size)
             && !argument_slot(data, hi)
+            && !(spans_two_locations(data, whole) && reciprocal_low(data, hi, lo))
             && computes_from(data, hi, 0, Some(&hi_slot));
         let lo_placed = computes_from(data, lo, 0, Some(&lo_slot));
         let hi_moved = !hi_placed && moved(data, hi, &hi_slot, hi_size);
