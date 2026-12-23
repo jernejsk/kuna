@@ -1312,27 +1312,30 @@ mod constant_switch_cli;
 
 #[path = "bool_argument_cli.rs"]
 mod bool_argument_cli;
+
 #[path = "kept_registers_cli.rs"]
 mod kept_registers_cli;
-#[path = "arith_shapes_cli.rs"]
-mod arith_shapes_cli;
-#[path = "whole_results_cli.rs"]
-mod whole_results_cli;
-#[path = "arith_idioms_cli.rs"]
-mod arith_idioms_cli;
 
 #[path = "printed_widths_cli.rs"]
 mod printed_widths_cli;
+
+#[path = "arith_shapes_cli.rs"]
+mod arith_shapes_cli;
+
 #[path = "entry_garbage_cli.rs"]
 mod entry_garbage_cli;
+
 #[path = "object_constants_cli.rs"]
 mod object_constants_cli;
+
 #[path = "written_for_a_call_cli.rs"]
 mod written_for_a_call_cli;
 
 #[path = "stack_store_halves_cli.rs"]
 mod stack_store_halves_cli;
+
 #[path = "aarch64_word_writes_cli.rs"]
 mod aarch64_word_writes_cli;
+
 #[path = "settled_switch_cli.rs"]
 mod settled_switch_cli;

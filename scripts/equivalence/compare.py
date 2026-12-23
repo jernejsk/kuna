@@ -1,0 +1,246 @@
+"""Compile C for a target, decompile it, compile the printed C for this machine, and run both."""
+import json
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Target:
+    compiler: tuple[str, ...]
+    host: str  # -m32 or -m64: the width the printed C is compiled for
+
+
+TARGETS = {
+    "x64": Target(("gcc", "-O2", "-fcf-protection=none"), "-m64"),
+    "x64-O0": Target(("gcc", "-O0"), "-m64"),
+    "x64-Os": Target(("gcc", "-Os"), "-m64"),
+    "x64-clang": Target(("clang", "-O2", "-fno-vectorize", "-fno-slp-vectorize"), "-m64"),
+    "x86": Target(("gcc", "-m32", "-O2", "-fno-pic", "-mno-sse"), "-m32"),
+    "arm": Target(("arm-linux-gnueabi-gcc", "-marm", "-march=armv7-a", "-O2"), "-m32"),
+    "thumb": Target(("arm-linux-gnueabi-gcc", "-mthumb", "-mcpu=cortex-a7", "-O2"), "-m32"),
+    "cortex-m3": Target(("arm-linux-gnueabi-gcc", "-mthumb", "-mcpu=cortex-m3", "-Os"), "-m32"),
+    "aarch64": Target(("aarch64-linux-gnu-gcc", "-O2"), "-m64"),
+    "aarch64-O1": Target(("aarch64-linux-gnu-gcc", "-O1"), "-m64"),
+}
+# Whole-program tricks would specialize a function for the callers it happens to have here.
+SEPARATE = ("-fno-ipa-cp", "-fno-ipa-sra", "-fno-ipa-icf", "-fno-ipa-vrp")
+EXTERNS = ("prototype ext1 unsigned int ext1(unsigned int x)", "prototype ext2 unsigned int ext2(unsigned int x,unsigned int y)")
+SIGNATURE = re.compile(r"^//SIG (\S+) (\S+) (\S+)$", re.M)
+SCALARS = {"unsigned char", "char", "signed char", "short", "unsigned short", "int", "unsigned int", "long", "unsigned long",
+           "long long", "unsigned long long", "bool"}
+
+
+def run(command, **options):
+    return subprocess.run([str(part) for part in command], capture_output=True, text=True, **options)
+
+
+def helpers(host: str) -> str:
+    """The operators the decompiler prints as functions."""
+    widest = 16 if host == "-m64" else 8
+    unsigned = {1: "uint8_t", 2: "uint16_t", 4: "uint32_t", 8: "uint64_t", 16: "unsigned __int128"}
+    signed = {1: "int8_t", 2: "int16_t", 4: "int32_t", 8: "int64_t", 16: "__int128"}
+    top = unsigned[widest]
+    holds = lambda size: next(width for width in sorted(unsigned) if width >= size)
+    mask = lambda size: f"(({top})-1>>{8 * (widest - size)})"
+    out = ["#include <stdint.h>\n"]
+    for a in range(1, widest):
+        for b in range(1, widest + 1 - a):
+            out.append(f"#define CONCAT{a}{b}(a,b) (({unsigned[holds(a + b)]})((({top})(a)&{mask(a)})<<{8 * b}|(({top})(b)&{mask(b)})))\n")
+    for a in range(2, widest + 1):
+        for b in range(1, a):
+            low, high = unsigned[holds(b)], unsigned[holds(a)]
+            out.append(f"#define SUB{a}{b}(a,o) (({low})((({top})(a)>>8*(o))&{mask(b)}))\n#define ZEXT{b}{a}(a) (({high})({low})(a))\n")
+            if b in signed:
+                out.append(f"#define SEXT{b}{a}(a) (({high})({signed[holds(a)]})({signed[b]})(a))\n")
+    for size in (1, 2, 4, 8):
+        u, s = unsigned[size], signed[size]
+        out.append(f"#define CARRY{size}(a,b) (({u})(({u})(a)+({u})(b))<({u})(a))\n")
+        out.append(f"#define SCARRY{size}(a,b) (__extension__({{{s} r_; __builtin_add_overflow(({s})(a),({s})(b),&r_);}}))\n")
+        out.append(f"#define SBORROW{size}(a,b) (__extension__({{{s} r_; __builtin_sub_overflow(({s})(a),({s})(b),&r_);}}))\n")
+    for name, count in (("POPCOUNT", "__builtin_popcountll(v_)"), ("LZCOUNT", "(v_?__builtin_clzll(v_)-(64-w_):w_)")):
+        out.append(f"#define {name}(a) (__extension__({{ __typeof__(a) a_=(a); int w_=8*(int)sizeof a_; "
+                   f"uint64_t v_=(uint64_t)a_&~0ull>>64-w_; (int){count}; }}))\n")
+    return "".join(out)
+
+
+def parameters(name: str, code: str) -> list[str]:
+    """The parameters `name` is printed with."""
+    header = re.search(rf"(?m)^[\w ]+?[ *]{name}\((.*?)\)(?: *//.*)?$", code)
+    text = header[1].strip() if header else ""
+    return [] if text in ("", "void") else [part.strip() for part in text.split(",")]
+
+
+def fit_calls(code: str, arity: dict[str, int]) -> str:
+    """`code` with each call of a function in `arity` given as many arguments as it has.
+
+    A surplus one is still evaluated. A missing one stays an error, `MISSING_ARGUMENT`.
+    """
+    out, at = [], 0
+    for call in re.finditer(r"\b(f\d+)\(", code):
+        name = call[1]
+        if call.start() < at or name not in arity or re.fullmatch(r"\w[\w ]*[ *]", code[: call.start()].rsplit("\n", 1)[-1]):
+            continue
+        depth, parts, start, end = 1, [], call.end(), call.end()
+        while depth and end < len(code):
+            char = code[end]
+            if char in "\"'":
+                end += len(re.match(r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'", code[end:])[0]) - 1
+            depth += (char in "([{") - (char in ")]}")
+            if depth == 0 or depth == 1 and char == ",":
+                parts.append(code[start:end])
+                start = end + 1
+            end += 1
+        parts = [fit_calls(part, arity) for part in parts if part.strip()]
+        kept, surplus = parts[: arity[name]], parts[arity[name]:]
+        kept += ["MISSING_ARGUMENT"] * (arity[name] - len(kept))
+        fitted = f"{name}({','.join(kept)})"
+        if surplus:
+            fitted = f"({','.join(f'(void)({part})' for part in surplus)},{fitted})"
+        out.append(code[at:call.start()] + fitted)
+        at = end
+    return "".join(out) + code[at:]
+
+
+DRIVER = r"""#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+#include <signal.h>
+#include <sys/wait.h>
+static u32 calls, count;
+static u32 mix(u32 h, u32 v) { h ^= v; h *= 0x9E3779B1u; return h ^ h >> 15; }
+/* C leaves the order of two calls in one expression open, so the record has none. */
+u32 ext1(u32 x) { count++; calls += mix(7, x); return mix(x, 0x1234u); }
+u32 ext2(u32 x, u32 y) { count++; calls += mix(mix(11, x), y); return mix(x, y) >> 3; }
+#ifndef __x86_64__
+u64 __aeabi_idivmod(i32 a, i32 b) { return b ? (u32)(a / b) | (u64)(u32)(a % b) << 32 : 0; }
+u64 __aeabi_uidivmod(u32 a, u32 b) { return b ? (a / b) | (u64)(a % b) << 32 : 0; }
+i32 __aeabi_idiv(i32 a, i32 b) { return b ? a / b : 0; }
+u32 __aeabi_uidiv(u32 a, u32 b) { return b ? a / b : 0; }
+#endif
+static u64 state;
+static u64 next(void) { state ^= state << 13; state ^= state >> 7; state ^= state << 17; return state; }
+static const u64 edges[] = {0,1,2,3,5,7,8,9,10,31,32,48,57,60,97,122,127,128,255,256,1000,0x7fff,0x8000,0xffff,0x10000,
+  0x7fffffff,0x80000000u,0xfffffffeu,0xffffffffu,0xffffffffffffffffull,0x8000000000000000ull,0x123456789abcdefull,600,3600,86400};
+static u64 pick(void) {
+  u64 r = next();
+  if (r & 3) return edges[(r >> 8) % (sizeof edges / sizeof *edges)];
+  return r & 4 ? next() : (u64)(i64)(i32)(next() >> 40) - 0x800000;
+}
+"""
+
+
+def driver(signatures, functions: dict[str, str], prelude: str) -> str:
+    """A program that calls each function and its printed form, `K_name`, on the same inputs."""
+    out = [prelude, DRIVER]
+    for name, result, arguments in signatures:
+        header = re.search(rf"(?m)^([\w ]+?) \*?{name}\(", functions[name])
+        printed = header[1] if header and header[1] in SCALARS else result
+        declared = parameters(name, functions[name])
+        kinds = ["bool" if at < len(declared) and re.match(r"bool\b", declared[at]) else kind for at, kind in enumerate(arguments)]
+        out.append(f"{result} {name}({', '.join(arguments)}); {printed} K_{name}({', '.join(kinds)});\n")
+        scalars = [at for at, kind in enumerate(arguments) if kind != "S*"]
+        make = "".join(f"{arguments[at]} x{at} = ({arguments[at]})pick(); " for at in scalars)
+        left = ", ".join("&m" if kind == "S*" else f"x{at}" for at, kind in enumerate(arguments))
+        # The caller of a `bool` parameter passes 0 or 1, for the byte the function tests.
+        right = ", ".join("&o" if kind == "S*" else f"(u8)x{at} != 0" if kind == "bool" else f"x{at}" for at, kind in enumerate(kinds))
+        shown, values = " ".join(f"x{at}=%llx" for at in scalars), "".join(f", (u64)x{at}" for at in scalars)
+        width = f"sizeof(K_{name}({right}))"
+        out.append(f"""static int test_{name}(void) {{
+  for (int k = 0; k < 220; k++) {{
+    state = 0x9E3779B97F4A7C15ull * (k + 1); S m, o;
+    for (unsigned i = 0; i < sizeof m; i++) ((u8 *)&m)[i] = pick();
+    o = m; {make}
+    calls = count = 0; {result} want = {name}({left}); u32 c = calls, n = count;
+    calls = count = 0; {result} got = K_{name}({right});
+    int value = {width} == 1 ? (u8)want != (u8)got : {width} == 2 ? (u16)want != (u16)got : {width} == 4 ? (u32)want != (u32)got : want != got;
+    int called = c != calls || n != count, memory = memcmp(&m, &o, sizeof m) != 0;
+    if (value || called || memory) {{
+      printf("{name} differs {shown} want=%llx got=%llx%s%s\\n"{values}, (u64)want, (u64)got, called ? " calls" : "", memory ? " memory" : "");
+      return 1;
+    }}
+  }}
+  return 0;
+}}
+""")
+    rows = ",".join(f'{{"{name}",test_{name}}}' for name, _, _ in signatures)
+    out.append(f"""int main(void) {{
+  struct {{ const char *name; int (*test)(void); }} tests[] = {{{rows}}};
+  for (unsigned i = 0; i < sizeof tests / sizeof *tests; i++) {{
+    int status; fflush(stdout); pid_t child = fork();
+    if (!child) {{ alarm(5); int bad = tests[i].test(); fflush(stdout); _exit(bad); }}
+    waitpid(child, &status, 0);
+    if (WIFSIGNALED(status)) printf("%s crashed signal %d\\n", tests[i].name, WTERMSIG(status));
+    else if (!WEXITSTATUS(status)) printf("%s same\\n", tests[i].name);
+  }}
+  return 0;
+}}
+""")
+    return "".join(out)
+
+
+def available(target: Target) -> bool:
+    return shutil.which(target.compiler[0]) is not None
+
+
+def check(kuna: str, source: str, target: Target, work: Path, options: list[str] = []) -> dict[str, str]:
+    """What became of each function of `source`: `same`, `differs ..`, `crashed ..`, `uncompilable ..`, `missing`,
+    or `unsettled`, a function printed as returning nothing whose unused result differs."""
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    (work / "source.c").write_text(source)
+    signatures = [(m[1], m[2], m[3].split(",")) for m in SIGNATURE.finditer(source)]
+    separate = SEPARATE if "gcc" in target.compiler[0] else ()
+    built = run([*target.compiler, *separate, "-w", "-fwrapv", "-fno-tree-vectorize", "-fno-asynchronous-unwind-tables",
+                 "-fno-stack-protector", "-c", work / "source.c", "-o", work / "target.o"])
+    if built.returncode:
+        raise RuntimeError(f"{target.compiler[0]}: {built.stderr.strip()[:400]}")
+    asserted = [part for text in EXTERNS for part in ("--assert", text)]
+    printed = run([kuna, "decompile-project", work / "target.o", "-o", work / "printed", *asserted, *options])
+    listing = work / "printed" / "target.o.c"
+    if not listing.exists():
+        raise RuntimeError(f"kuna: {printed.stderr.strip()[-400:]}")
+    head, *parts = re.split(r"(?m)^// Function: (\S+) @ .*\n", listing.read_text())
+    functions = dict(zip(parts[::2], parts[1::2]))
+    (work / "functions.json").write_text(json.dumps(functions))
+    arity = {name: len(parameters(name, code)) for name, code in functions.items() if re.fullmatch(r"f\d+", name)}
+    support, results, usable = helpers(target.host), {}, []
+    host = ["gcc", target.host, "-O1", "-w", "-fwrapv", "-fno-strict-aliasing"]
+    for name, _, _ in signatures:
+        if name not in functions:
+            results[name] = "missing"
+            continue
+        code = work / "printed" / f"{name}.c"
+        code.write_text(support + head + fit_calls(functions[name], arity))
+        made = run([*host, "-fno-builtin", "-std=gnu2x", "-c", code, "-o", work / f"{name}.o", "-I", work / "printed"])
+        if made.returncode:
+            errors = [line.split("error: ")[-1] for line in made.stderr.splitlines() if "error" in line]
+            results[name] = f"uncompilable {(errors or ['?'])[0][:140]}"
+        else:
+            usable.append(name)
+    if not usable:
+        return results
+    # The printed functions call each other as K_name, and what does not compile in its original form.
+    machine = "elf_i386" if target.host == "-m32" else "elf_x86_64"
+    renames = [f"--redefine-sym={name}=K_{name}" for name in usable]
+    for step in (["ld", "-m", machine, "-r", "-o", work / "all.o", *(work / f"{name}.o" for name in usable)],
+                 ["objcopy", *renames, work / "all.o", work / "printed.o"]):
+        done = run(step)
+        if done.returncode:
+            raise RuntimeError(done.stderr[:400])
+    prelude = SIGNATURE.split(source)[0].replace("u32 ext1(u32 x); u32 ext2(u32 x, u32 y);", "")
+    (work / "driver.c").write_text(driver([s for s in signatures if s[0] in usable], functions, prelude))
+    linked = run([*host, "-no-pie", "-Wl,--unresolved-symbols=ignore-all", work / "driver.c", work / "source.c", work / "printed.o",
+                  "-o", work / "driver"])
+    if linked.returncode:
+        raise RuntimeError(linked.stderr[:400])
+    for line in run([work / "driver"], timeout=900).stdout.splitlines():
+        name, _, result = line.partition(" ")
+        void = re.search(rf"(?m)^void {name}\(", functions.get(name, ""))
+        if void and result.startswith("differs") and not result.endswith((" calls", " memory")):
+            result = "unsettled" + result.removeprefix("differs")
+        results[name] = result
+    return results
