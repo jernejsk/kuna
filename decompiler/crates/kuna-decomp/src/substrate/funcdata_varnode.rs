@@ -2268,6 +2268,21 @@ impl Funcdata {
             && self.only_op_use_walk(invn, opmatch, trial, main_flags, None, true)
     }
 
+    /// (kuna) Is every RETURN trial of `ret` that holds `vn` a register the function
+    /// writes only to free the stack
+    /// ([`crate::p4_calls::kuna_retpushedhalf::PushedRegisters::is_cleanup_pop`])?
+    fn kuna_only_freed(&self, ret: &crate::op::PcodeOp, vn: VarnodeId) -> bool {
+        let Some(active) = self.get_active_output() else { return false };
+        let slots: Vec<_> = (1..ret.num_input()).filter(|&slot| ret.get_in(slot) == Some(vn)).collect();
+        !slots.is_empty()
+            && slots.iter().all(|&slot| {
+                (0..active.get_num_trials()).map(|i| active.get_trial(i)).any(|trial| {
+                    trial.get_slot() == slot
+                        && self.kuna_pushed_registers().is_cleanup_pop(trial.get_address(), trial.get_size())
+                })
+            })
+    }
+
     /// One `only_op_use` walk. `entered` collects the two-input MULTIEQUALs the
     /// walk passes through, with the Varnode it reached each by; `by_merge`
     /// skips the uses a merge block that re-tests its condition rules out, and
@@ -2443,6 +2458,9 @@ impl Funcdata {
                         {
                             // Middle of analyzing returns: unless we hold the
                             // actual return value (in0), validate the alt path.
+                            continue;
+                        } else if active_output && self.kuna_only_freed(o, vn) {
+                            // (kuna) `push eax; call g; pop edx` frees the argument.
                             continue;
                         }
                         res = false;

@@ -27,6 +27,8 @@ use kuna_base::space::AddrSpace;
 use kuna_base::types::uintb;
 use std::rc::Rc;
 
+use crate::funcdata::Funcdata;
+
 
 /// Marshaling element `<callsitestackargs>` (kuna 4000+ range; 4117 = warnstyle).
 pub const ELEM_CALLSITESTACKARGS: ElementId = ElementId::new("callsitestackargs", 4118);
@@ -41,6 +43,24 @@ pub fn outside_caller_local_range(
     vn_offset: uintb,
 ) -> bool {
     !localrange.in_range(&Address::new(Rc::clone(vn_space), vn_offset), 1)
+}
+
+/// Is the stack value `vn` an argument of the tail call `fc`?
+///
+/// A tail call leaves the frame first, so its stack arguments stand where the caller's own
+/// came in, outside the local range: `mov eax,[esp+4]; inc eax; mov [esp+4],eax; jmp b` is
+/// `return b(a0 + 1);`, and printed as `a0 += 1; return b();`. A slot the function wrote
+/// is one. The function's own argument, still there, is one where the callee's code reads
+/// that far (`read_by_callee`).
+pub fn tail_argument(
+    data: &Funcdata,
+    fc: &crate::fspec::FuncCallSpecs,
+    vn: crate::context::VarnodeId,
+    read_by_callee: bool,
+) -> bool {
+    fc.get_spacebase_offset() == 0
+        && data.vbank().get(vn).is_some_and(|value| value.is_written() || value.is_input() && read_by_callee)
+        && crate::p4_calls::kuna_callkeep::is_tail_call(data, fc)
 }
 
 #[cfg(test)]

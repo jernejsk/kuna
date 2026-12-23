@@ -1290,3 +1290,6 @@ mod kept_argument_cli;
 
 #[path = "known_callee_cli.rs"]
 mod known_callee_cli;
+
+#[path = "i386_stack_arguments_cli.rs"]
+mod i386_stack_arguments_cli;

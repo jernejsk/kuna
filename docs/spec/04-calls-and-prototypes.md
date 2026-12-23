@@ -2876,6 +2876,29 @@ classified:
   register stays with the return-storage proof of chapter 03. With a reader shown,
   the proof answers on ARM too, where every walk reads through a mode switch.
 
+  (kuna) A tail call's stack arguments stand where the caller's own came in,
+  outside the caller's local range, and `checkInputTrialUse` refuses what lies
+  there: `return b(a0 + 1);` on i386 printed as `a0 += 1; return b();`. At a tail
+  call whose stack pointer is back at the entry's, a slot the function wrote is an
+  argument, and one that still holds the function's own argument is where the
+  callee's code reads that far (`kuna_callsitestackargs.rs (tail_argument)`). A
+  register that nothing set does not end the list in front of a stack argument
+  there, since it still holds the caller's own. And `push eax; call g; pop edx`
+  frees the argument of `g` into a return register: such a register is retired
+  before the return is joined (`kuna_retpushedhalf.rs (drop_freed)`), where the pair
+  counted as a second use of the argument and the call lost it.
+  `kuna-cli/tests/i386_stack_arguments_cli.rs` pins both.
+
+  (kuna) `forceInactiveChain` drops an active trial behind more than two empty
+  slots. `p->d = k(a, b, p, a + 7)` sets `r3` alone, because the function was
+  called with the first three as they are, and printed as `k(a0)`. A register is
+  certain (`kuna_surearg.rs (sure_registers)`) when the callee's body reads it, or,
+  where there is no body to ask, when every register before it still holds what the
+  function was called with and an instruction other than a call or a device read
+  set it. A certain register keeps its place, and the empty slots before it are
+  filled; a stack argument behind it still needs the caller's own store.
+  `kuna-cli/tests/passed_through_arguments_cli.rs` pins it.
+
   (kuna) A register that a prologue saves is no stack argument.
   `push {r3,lr}` saves `r3` to keep the ARM stack aligned, where the fifth
   argument of the call after it would stand: `f(a,b)` printed as
