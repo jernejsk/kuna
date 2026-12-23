@@ -129,7 +129,7 @@ fn kuna(args: &[&str]) -> String {
 
 fn decompile_with(path: &PathBuf, addr: u64, extra: &[&str]) -> String {
     let addr = format!("{addr:#x}");
-    let mut args = vec!["decompile", path.to_str().unwrap(), &addr, "--json"];
+    let mut args = vec!["decompile", "--option", "naturalops", "off", path.to_str().unwrap(), &addr, "--json"];
     args.extend_from_slice(extra);
     kuna(&args)
 }
@@ -318,7 +318,7 @@ fn whole_binary_decompile_keeps_each_callee_in_its_own_mode() {
         ("blx-bl-all", blx_then_bl(), &AFTERCALL[..]),
     ] {
         let path = stripped(stem, &code);
-        let mut args = vec!["decompile-all", path.to_str().unwrap()];
+        let mut args = vec!["decompile-all", "--option", "naturalops", "off", path.to_str().unwrap()];
         args.extend_from_slice(extra);
         let all = kuna(&args);
         assert!(
@@ -420,7 +420,7 @@ fn a_fall_through_does_not_redecode_the_next_function_symbol() {
     bytes[24..28].copy_from_slice(&0x10040u32.to_le_bytes());
     let path = common::scratch_file("fall-through", "elf");
     std::fs::write(&path, bytes).unwrap();
-    let all = kuna(&["decompile-all", path.to_str().unwrap()]);
+    let all = kuna(&["decompile-all", "--option", "naturalops", "off", path.to_str().unwrap()]);
     assert!(body(&all, "thumb_tail").contains("sub_10020("), "{all}");
     assert!(body(&all, "sub_10020").contains("return 9;"), "{all}");
     std::fs::remove_file(path).unwrap();
@@ -439,7 +439,7 @@ fn fixture(name: &str) -> PathBuf {
 fn an_unsymbolized_a32_helper_after_an_a32_export_keeps_its_mode() {
     let path = fixture("arm_funcmode_helper_o2_le32.so");
     let lib = path.to_str().unwrap();
-    let helper = kuna(&["decompile", lib, "0x1020c", "--addr"]);
+    let helper = kuna(&["decompile", "--option", "naturalops", "off", lib, "0x1020c", "--addr"]);
     assert!(helper.contains("return a0 * 5 + a1 * 7 + 3;"), "{helper}");
 }
 
@@ -455,12 +455,12 @@ fn arm_exports_are_proven_and_pointer_only_thumb_keeps_its_mode() {
     let path = fixture("arm_interwork_stubs_o0_le32");
     let lib = path.to_str().unwrap();
     for extra in [&[][..], &AFTERCALL[..]] {
-        let arm = run(&["decompile", lib, "arm_export"], extra);
+        let arm = run(&["decompile", "--option", "naturalops", "off", lib, "arm_export"], extra);
         assert!(arm.contains("return v1 + v2 + sub_294(a0);"), "{extra:?}: {arm}");
     }
-    let off = run(&["decompile", lib, "arm_export", "--option", "flowmode", "off"], &WALK_OFF);
+    let off = run(&["decompile", "--option", "naturalops", "off", lib, "arm_export", "--option", "flowmode", "off"], &WALK_OFF);
     assert!(off.contains("halt_missing"), "armwalkmode and flowmode off: {off}");
-    assert_eq!(run(&["decompile", lib, "arm_export"], &ON), off);
+    assert_eq!(run(&["decompile", "--option", "naturalops", "off", lib, "arm_export"], &ON), off);
     for (name, pointer_only, ternary) in [
         (
             "arm_interwork_stubs_o0_le32",
@@ -470,7 +470,7 @@ fn arm_exports_are_proven_and_pointer_only_thumb_keeps_its_mode() {
         ("arm_interwork_stubs_o2_le32", "0x304", "v1 = a0 + -10;"),
     ] {
         let path = fixture(name);
-        let pointer = kuna(&["decompile", path.to_str().unwrap(), pointer_only, "--addr"]);
+        let pointer = kuna(&["decompile", "--option", "naturalops", "off", path.to_str().unwrap(), pointer_only, "--addr"]);
         assert!(pointer.contains(ternary), "{name}: {pointer}");
     }
 }
@@ -488,9 +488,9 @@ fn whole_binary_decompile_of_gcc_interworking_objects_has_no_bad_decode() {
     ] {
         let path = fixture(name);
         let lib = path.to_str().unwrap();
-        let all = kuna(&["decompile-all", lib]);
+        let all = kuna(&["decompile-all", "--option", "naturalops", "off", lib]);
         assert!(!all.contains("halt_"), "{name}: {all}");
-        assert!(run(&["decompile-all", lib], &WALK_OFF).contains("halt_"), "{name}");
+        assert!(run(&["decompile-all", "--option", "naturalops", "off", lib], &WALK_OFF).contains("halt_"), "{name}");
     }
 }
 
@@ -515,14 +515,14 @@ fn static_thumb_functions_after_an_arm_export_keep_their_mode() {
         let path = fixture(name);
         let lib = path.to_str().unwrap();
         for extra in VALUES {
-            let first = run(&["decompile", lib, ternary, "--addr"], extra);
+            let first = run(&["decompile", "--option", "naturalops", "off", lib, ternary, "--addr"], extra);
             assert!(
                 first.contains("a0 = (0xb <= a0) ? a0 + -10 : a0 << 1;"),
                 "{name} {extra:?}: {first}"
             );
-            let second = run(&["decompile", lib, popcount.0, "--addr"], extra);
+            let second = run(&["decompile", "--option", "naturalops", "off", lib, popcount.0, "--addr"], extra);
             assert!(second.contains(popcount.1), "{name} {extra:?}: {second}");
-            let all = run(&["decompile-all", lib], extra);
+            let all = run(&["decompile-all", "--option", "naturalops", "off", lib], extra);
             for entry in [ternary, popcount.0] {
                 let header = format!("@ {entry}");
                 assert!(all.contains(&header), "{name} {extra:?}: no {entry} in\n{all}");
@@ -541,9 +541,9 @@ fn a_pointer_only_thumb_function_keeps_the_mode_a_blx_before_it_gives() {
     let path = fixture("arm_pointer_thumb_exe_le32");
     let exe = path.to_str().unwrap();
     for extra in VALUES {
-        let t_ptr = run(&["decompile", exe, "0x10172", "--addr"], extra);
+        let t_ptr = run(&["decompile", "--option", "naturalops", "off", exe, "0x10172", "--addr"], extra);
         assert!(t_ptr.contains("v2 += sub_10158(v1);"), "{extra:?}: {t_ptr}");
-        let t0 = run(&["decompile", exe, "0x1013c", "--addr"], extra);
+        let t0 = run(&["decompile", "--option", "naturalops", "off", exe, "0x1013c", "--addr"], extra);
         assert!(t0.contains("return a0 * 7 + 1;"), "{extra:?}: {t0}");
     }
 }
@@ -563,9 +563,9 @@ fn a_call_that_never_returns_leaves_the_next_function_in_its_own_mode() {
         let path = fixture(name);
         let lib = path.to_str().unwrap();
         for extra in VALUES {
-            let alone = run(&["decompile", lib, addr, "--addr"], extra);
+            let alone = run(&["decompile", "--option", "naturalops", "off", lib, addr, "--addr"], extra);
             assert!(alone.contains("v1 += v2 ^ 5;"), "{name} {extra:?}: {alone}");
-            let all = run(&["decompile-all", lib], extra);
+            let all = run(&["decompile-all", "--option", "naturalops", "off", lib], extra);
             let named = format!("sub_{}", &addr[2..]);
             assert!(
                 body(&all, &named).contains("v1 += v2 ^ 5;"),
@@ -583,7 +583,7 @@ fn a_call_that_never_returns_leaves_the_next_function_in_its_own_mode() {
 fn static_thumb_functions_after_an_unsized_arm_export_keep_their_mode() {
     let path = fixture("arm_unsized_export_le32");
     for extra in VALUES {
-        let all = run(&["decompile-all", path.to_str().unwrap()], extra);
+        let all = run(&["decompile-all", "--option", "naturalops", "off", path.to_str().unwrap()], extra);
         assert!(body(&all, "sub_410").contains("v1 += v2 ^ 5;"), "{extra:?}: {all}");
         // gcc shifts ahead of the add, so forstep prints the shift as the `for` update.
         let tpop = body(&all, "sub_430");
@@ -603,9 +603,9 @@ fn a_call_that_returns_elsewhere_but_not_at_its_site_leaves_the_next_function_al
     let lib = path.to_str().unwrap();
     let expected = "return (a0 * 8 - ((int)a1 >> 1)) + (a0 & a1);";
     for extra in [&[][..], &ON[..]] {
-        let alone = run(&["decompile", lib, "0x524", "--addr"], extra);
+        let alone = run(&["decompile", "--option", "naturalops", "off", lib, "0x524", "--addr"], extra);
         assert!(alone.contains(expected), "{extra:?}: {alone}");
-        let all = run(&["decompile-all", lib], extra);
+        let all = run(&["decompile-all", "--option", "naturalops", "off", lib], extra);
         assert!(body(&all, "sub_524").contains(expected), "{extra:?}: {all}");
     }
 }
@@ -624,10 +624,10 @@ fn an_exception_that_does_not_come_back_leaves_the_next_function_alone() {
     let v = "a0 = (a0 <= a1) ? a1 * 3 + 1 : a0 - a1;";
     for extra in VALUES {
         for (addr, expected) in [("0x510", u), ("0x56c", v)] {
-            let alone = run(&["decompile", lib, addr, "--addr"], extra);
+            let alone = run(&["decompile", "--option", "naturalops", "off", lib, addr, "--addr"], extra);
             assert!(alone.contains(expected), "{addr} {extra:?}: {alone}");
         }
-        let all = run(&["decompile-all", lib], extra);
+        let all = run(&["decompile-all", "--option", "naturalops", "off", lib], extra);
         assert!(body(&all, "sub_510").contains(u), "{extra:?}: {all}");
         assert!(body(&all, "sub_56c").contains(v), "{extra:?}: {all}");
     }

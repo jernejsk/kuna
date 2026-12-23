@@ -7783,6 +7783,9 @@ impl PrintC {
                 return;
             }
         }
+        if arch.natural_ops && self.out_lang == crate::kuna_lang::OutLang::C && self.op_natural_ir(fd, arch, tok, op) {
+            return;
+        }
         if self.out_lang == crate::kuna_lang::OutLang::Go && self.op_go_binary(fd, arch, tok, op) {
             return;
         }
@@ -7843,6 +7846,51 @@ impl PrintC {
                 }
             }
         }
+    }
+
+    /// (kuna `naturalops`) `op` as [`crate::kuna_naturalops`] plans it.
+    fn op_natural_ir(&mut self, fd: &Funcdata, arch: &Architecture, tok: &'static OpToken, op: OpId) -> bool {
+        use crate::kuna_naturalops::Natural;
+        let Some(plan) = crate::kuna_naturalops::plan(fd, tok, op) else { return false };
+        match plan {
+            Natural::Compare { tok, left, right } => {
+                self.push_op(tok, Some(op_key(op)));
+                self.push_vn_ir(fd, arch, left, op);
+                match right {
+                    Some(right) => self.push_vn_ir(fd, arch, right, op),
+                    None => self.push_constant_ir(0, 4, op),
+                }
+            }
+            Natural::MinusConstant { left, value, size } => {
+                self.push_op(&tokens::BINARY_MINUS, Some(op_key(op)));
+                self.push_vn_ir(fd, arch, left, op);
+                self.push_constant_ir(value, size, op);
+            }
+            Natural::MinusProduct { left, product, factor, value, size } => {
+                if self.narrow_multiply_plan(fd, arch, product).is_some() {
+                    return false;
+                }
+                self.push_op(&tokens::BINARY_MINUS, Some(op_key(op)));
+                self.push_vn_ir(fd, arch, left, op);
+                self.push_op(&tokens::MULTIPLY, Some(op_key(product)));
+                self.push_vn_ir(fd, arch, factor, product);
+                self.push_constant_ir(value, size, product);
+            }
+            Natural::Decimal => {
+                self.push_op(tok, Some(op_key(op)));
+                for slot in 0..2 {
+                    let Some(vn) = fd.obank().get(op).and_then(|o| o.get_in(slot)) else { continue };
+                    self.context.push_mod();
+                    if slot == 1 {
+                        self.context.unset_mod(modifiers::FORCE_HEX);
+                        self.context.set_mod(modifiers::FORCE_DEC);
+                    }
+                    self.push_vn_ir(fd, arch, vn, op);
+                    self.context.pop_mod();
+                }
+            }
+        }
+        true
     }
 
     fn emit_rust_signed_text(
@@ -8429,6 +8477,19 @@ impl PrintC {
             // annotation (in1) is pushed FIRST and the value (in2) second to keep
             // the same `annotation = value` shape (the same inversion op_store_ir
             // applies to its ptr/value pair).
+            // (kuna naturalops) `reg |= 6` for `reg = reg | 6`.
+            if arch.natural_ops && self.options.inplace_ops && self.out_lang == crate::kuna_lang::OutLang::C {
+                if let Some((tok, update, value)) = crate::kuna_naturalops::volatile_update(fd, op) {
+                    self.push_op(tok, Some(op_key(op)));
+                    if let Some(vn) = fd.obank().get(op).and_then(|o| o.get_in(1)) {
+                        self.push_vn_ir(fd, arch, vn, op);
+                    }
+                    if !self.push_mmio_mask(update, value) {
+                        self.push_vn_ir(fd, arch, value, update);
+                    }
+                    return;
+                }
+            }
             self.push_op(&tokens::ASSIGNMENT, Some(op_key(op)));
             if let Some(vn) = fd.obank().get(op).and_then(|o| o.get_in(1)) {
                 self.push_vn_ir(fd, arch, vn, op);

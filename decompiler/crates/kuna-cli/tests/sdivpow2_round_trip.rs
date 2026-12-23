@@ -83,7 +83,7 @@ fn a_conditionally_corrected_power_of_two_division_round_trips_through_the_print
     let funcs = FUNCS.join(",");
     for image in IMAGES {
         let path = common::fixture(image);
-        let (text, err, rc) = common::run_kuna(&["decompile-all", path.as_str(), "--functions", funcs.as_str()]);
+        let (text, err, rc) = common::run_kuna(&["decompile-all", "--option", "naturalops", "off", path.as_str(), "--functions", funcs.as_str()]);
         assert_eq!(rc, 0, "{image}: {err}");
         for line in LINES {
             assert!(text.contains(line), "{image} does not print `{line}`:\n{text}");

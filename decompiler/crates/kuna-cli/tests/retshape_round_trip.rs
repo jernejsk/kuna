@@ -93,7 +93,7 @@ fn a_re_spelled_return_shape_round_trips_through_the_printed_c() {
     let funcs = FUNCS.join(",");
     let path = common::fixture("retshape_gcc_O2_x86_64");
     for opt in ["record", "auto"] {
-        let args = ["decompile-all", path.as_str(), "--functions", funcs.as_str(), "--option", "returndup", opt];
+        let args = ["decompile-all", "--option", "naturalops", "off", path.as_str(), "--functions", funcs.as_str(), "--option", "returndup", opt];
         let (text, err, rc) = common::run_kuna(&args);
         assert_eq!(rc, 0, "returndup {opt}: {err}");
         for &(name, record, auto) in CHANGED {

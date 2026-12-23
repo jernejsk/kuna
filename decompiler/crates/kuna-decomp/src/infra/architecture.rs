@@ -1598,6 +1598,9 @@ pub struct Architecture {
     /// (kuna `tailjoin`) A function tail the compiler copied into a returning
     /// `if` arm prints once, after the `if` ([`crate::p8_structure::kuna_tailjoin`]).
     pub tail_join: bool,
+    /// (kuna `naturalops`) Print integer operators the way C is written
+    /// ([`crate::p9_emit::kuna_naturalops`]).
+    pub natural_ops: bool,
     /// (kuna `selectarith`) How arithmetic over one comparison's 0/1 result
     /// prints ([`crate::p9_emit::kuna_selectarith`]).
     pub select_arith: crate::p9_emit::kuna_selectarith::SelectArith,
@@ -3072,6 +3075,7 @@ impl Architecture {
             flag_hoist: false, // (kuna) option flaghoist; reset_defaults sets the shipped default
             bool_ret_tree: false, // (kuna) option boolbranch tree; reset_defaults sets the shipped default
             tail_join: false, // (kuna) option tailjoin; reset_defaults sets the shipped default
+            natural_ops: false, // (kuna) option naturalops
             select_arith: crate::p9_emit::kuna_selectarith::SelectArith::Keep, // (kuna) option selectarith; reset_defaults sets the shipped default
             acle_intrinsics: false, // (kuna) option acleintrinsics; reset_defaults sets the shipped default
             cortexmpriv_inject: None, // (kuna) set by init_userops_and_fixups when the language declares the user-op
@@ -3477,6 +3481,7 @@ impl Architecture {
         self.bool_ret_tree = true; // (kuna) option boolbranch default tree: the 0/1 return tails of optimized functions too
         self.tail_join = true; // (kuna) option tailjoin default on
         self.type_merge = crate::kuna_typemerge::TypeMerge::Evident; // (kuna) option typemerge default evident: same-typed values join only in one -O0 frame slot or one reloaded address
+        self.natural_ops = false; // (kuna) option naturalops
         self.select_arith = crate::p9_emit::kuna_selectarith::SelectArith::Auto; // (kuna) option selectarith default auto: arithmetic over one comparison prints as the select it computes in optimized functions
         self.acle_intrinsics = true; // (kuna) option acleintrinsics default-on; reads the AArch64 `ShowMemTag` context and AArch64 user-op names only, so inert on every other target
         self.float_globals = true; // (kuna) option floatglobals default-on
@@ -4384,6 +4389,7 @@ impl Architecture {
         ctx.x64_syscall = self.x64_syscall; // (kuna) x64syscall
         ctx.x64_syscall_memory_target = self.archid == "x86:LE:64:default:gcc";
         ctx.x64_float_lane = self.archid.starts_with("x86:LE:64:");
+        ctx.natural_ops = self.natural_ops;
         ctx.x86_32_slots = self.archid.starts_with("x86:LE:32:");
         ctx.zext_word_writes = self.archid.starts_with("x86:LE:64:") || self.archid.starts_with("AARCH64:");
         ctx.stack_args_from_registers = crate::p4_calls::kuna_passthrough::stores_registers_as_arguments(&self.archid);
@@ -5523,6 +5529,7 @@ impl Architecture {
     /// front-loaded here).
     fn register_string_builtins(&mut self) -> KunaResult<()> {
         use crate::userop::{
+            BUILTIN_BSWAP16, BUILTIN_BSWAP32, BUILTIN_BSWAP64,
             BUILTIN_KERNEL_BUG, BUILTIN_KERNEL_WARN, BUILTIN_MEMCMP, BUILTIN_MEMCPY, BUILTIN_MEMSET,
             BUILTIN_MEMSET16, BUILTIN_MEMSET32, BUILTIN_MEMSET64,
             BUILTIN_GETCHAR_UNLOCKED, BUILTIN_GETC_UNLOCKED, BUILTIN_PUTCHAR_UNLOCKED, BUILTIN_PUTC_UNLOCKED,
@@ -5573,6 +5580,10 @@ impl Architecture {
             }
             // (kuna stringcalls) the calls an inlined string loop stands for.
             for id in [BUILTIN_STRCMP, BUILTIN_STRCPY, BUILTIN_STRCAT, BUILTIN_WCSLEN, BUILTIN_WCSCPY] {
+                userops.register_builtin(id, &adapter)?;
+            }
+            // (kuna naturalops) byte swaps.
+            for id in [BUILTIN_BSWAP16, BUILTIN_BSWAP32, BUILTIN_BSWAP64] {
                 userops.register_builtin(id, &adapter)?;
             }
             // (kuna stdiomacro) glibc's inline stdio fast paths.
@@ -8188,6 +8199,9 @@ impl crate::userop::UseropTypeArchitecture for BuiltinTypeArch {
     }
     fn get_base_int(&self, size: int4) -> Rc<crate::dtype::Datatype> {
         self.types.get_base(size, type_metatype::TYPE_INT).expect("builtin: getBase(INT)")
+    }
+    fn get_base_uint(&self, size: int4) -> Rc<crate::dtype::Datatype> {
+        self.types.get_base(size, type_metatype::TYPE_UINT).expect("builtin: getBase(INT)")
     }
     fn get_type_char(&self) -> Rc<crate::dtype::Datatype> {
         self.types

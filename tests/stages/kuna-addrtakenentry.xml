@@ -71,6 +71,6 @@ c3
 <stringmatch name="KUNA-ADDRTAKENENTRY #1: _start, register and interp are functions in all four passes" min="12" max="12">0x1400010(52|30|b0) sub_1400010(52|30|b0)</stringmatch>
 <stringmatch name="KUNA-ADDRTAKENENTRY #2: pre_a, pre_b and the handler are functions only with the option on" min="6" max="6">0x1400010[014]0 sub_1400010[014]0</stringmatch>
 <stringmatch name="KUNA-ADDRTAKENENTRY #3: no look-alike is a function" min="0" max="0">sub_1400010(20|43|50|a0|c0|d0|e0)</stringmatch>
-<stringmatch name="KUNA-ADDRTAKENENTRY #4: the handler decompiles to its own body" min="1" max="1">return a0 \* 0xb \+ -4;</stringmatch>
+<stringmatch name="KUNA-ADDRTAKENENTRY #4: the handler decompiles to its own body" min="1" max="1">return a0 \* 0xb - 4;</stringmatch>
 <stringmatch name="KUNA-ADDRTAKENENTRY #5: the catalog documents it as a default-on P1 code/data-partition option" min="1" max="1">"option": "addrtakenentry", "values": \["on", "off"\], "default": "on", "current": "on", "destructive_as_default": false, "phase": "P1"</stringmatch>
 </decompilertest>

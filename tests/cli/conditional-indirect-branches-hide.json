@@ -32,7 +32,7 @@
       "case 0x100020:",
       "case 0x100030:",
       "return a1 \\+ 1;",
-      "return a1 \\+ -1;"
+      "return a1 - 1;"
     ],
     "stdout_absent": [
       "jump-as-call",

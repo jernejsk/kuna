@@ -616,6 +616,12 @@ Three tiers:
 | if (!a) return 0; if (b) return 1; return 0; where the source returns a && b | [`boolbranch`](#boolbranch----fold--keep--return--tree-default-tree) |
 | return (a && b); where the source has two guards that return 0 | [`boolbranch`](#boolbranch----fold--keep--return--tree-default-tree) |
 | an optimized function's tail of guards returning 0 or 1 prints as one return | [`boolbranch`](#boolbranch----fold--keep--return--tree-default-tree) |
+| a comparison has its constant on the left (0x30 <= c) | [`naturalops`](#naturalops----on--off-default-off) |
+| x <= -1 or 1 <= x where the source compares with 0 | [`naturalops`](#naturalops----on--off-default-off) |
+| a + b * -8 where the source subtracts | [`naturalops`](#naturalops----on--off-default-off) |
+| a divisor or modulus prints in hexadecimal (t / 0xe10) | [`naturalops`](#naturalops----on--off-default-off) |
+| a byte swap prints as shifts and masks | [`naturalops`](#naturalops----on--off-default-off) |
+| (x & 0xff) >> 7 instead of x >> 7 & 1 | [`naturalops`](#naturalops----on--off-default-off) |
 | return -(unsigned int)(a0 == 0) & 0xfffffff6; where the source returns an error code or 0 | [`selectarith`](#selectarith----keep--ternary--auto-default-auto) |
 | v = 5 - (unsigned int)(x == 0); where the source wrote x == 0 ? 4 : 5 | [`selectarith`](#selectarith----keep--ternary--auto-default-auto) |
 | a comparison is negated, masked, multiplied or added to as a number | [`selectarith`](#selectarith----keep--ternary--auto-default-auto) |
@@ -2391,6 +2397,14 @@ The control surface: each of these can make output worse on the wrong source sha
 - **When to flip:** tree (default) folds the 0/1 return tails of optimized functions into one returned `&&`/`||` expression and is otherwise return. Against return on the decbench corpus it makes 234 more functions structurally exact and 28 fewer (361 closer, 126 further): an optimizing compiler duplicates the 0 and 1 returns of `return a && b;` into separate guards, and the losses are sources that wrote those guards (`if (p == q) return 0; return *q == '=';`), which compile to the same bytes. Set return for the guards in optimized code. return prints the branches the binary has except in a function that only returns a short-circuit test; keep prints them everywhere: unoptimized code materializes `if (c) return 1; return 0;` and `if (c) v = 1; else v = 0;` with a jump, while a source `return a < b;` compiles to `setcc`, `cmov` or an ARM IT block, which still fold. On the decbench corpus it turns 171 functions at -O0 and 45 at -O2 (ARM firmware built with branches rather than IT blocks) into exact matches of the source's control flow and loses 3. Flip to fold for upstream Ghidra's output, or where a source wrote `return c ? 1 : 0;` and the compiler used a jump for it, which the binary cannot tell apart from the `if`. Against keep on the decbench corpus (main d85062bb5) `return` makes 94 more functions at -O0 and 10 more at -O2 without inlining (ARM firmware; x86 gcc materializes those with setcc) structurally exact and 4 fewer at -O0 (+90: +59 on one half of the projects, +31 on the other; -O2 +10: +2 and +8); the source of every site has one return of the condition (`return path != NULL && path[0] == '/';`) where the binary has two constant returns, and the losses are sources that wrote the `if`. Set keep for the two returns: `if (c >= '0' && c <= '9') return 1; else return 0;` compiles to the same bytes. A simple condition stays an `if` under return: an unoptimizing compiler sets a flag for `return a == b;`, so its branch is the author's `if`; rewriting it, a guard after other statements or a chain of guards loses more functions than it gains on the same corpus.
 - **Where / provenance:** P3/simplification-quiescence · kuna · structure-recovery · decbench-boolbranch
 - **Example:** `option boolbranch keep`
+
+### `naturalops` -- on | off, default `off`
+
+- **Symptoms:** a comparison has its constant on the left (0x30 <= c); x <= -1 or 1 <= x where the source compares with 0; a + b * -8 where the source subtracts; a divisor or modulus prints in hexadecimal (t / 0xe10); a byte swap prints as shifts and masks; (x & 0xff) >> 7 instead of x >> 7 & 1.
+- **What it does:** Print integer operators the way C is written. The analysis has only `less than` and addition, so a constant lands on the left of a comparison (`if (0x30 <= c)`), a sign test reads `n <= -1` and a subtracted product reads `v3 + v15 * -8`; a divisor prints in the base its digits suggest (`t / 0xe10`). `on` prints `c >= 0x30`, `n < 0`, `n > 0` for `1 <= n`, `v3 - v15 * 8`, `v3 - 0x80` and `t / 3600` (a power of two above 1024 stays hexadecimal). P3 `RuleNaturalBits` also names an expression whose bytes are another value's in reverse `__builtin_bswap16`, `32` or `64`, however it is spelled, and turns `(x & 0x7ff) >> 10` into `x >> 10 & 1`. Every form has the same value for every input. C output only, except the two rules; the two comparisons of a `rangetest` split keep their order.
+- **When to flip:** The `auto` mode of the command line, and the `aggressive` and `fast` presets, turn it on. Set off to diff against upstream Ghidra output or older kuna output, or to see the order in which the analysis holds the operands.
+- **Where / provenance:** P9/condition-form · kuna · presentation · kuna-naturalops
+- **Example:** `option naturalops on`
 
 ### `selectarith` -- keep | ternary | auto, default `auto`
 

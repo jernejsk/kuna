@@ -650,6 +650,23 @@ and forcing `auto` into unoptimized functions changes four functions of the
 corpus and no verdict. Exercised by `tests/stages/kuna-selectarith.xml` and
 by the compiled round trip `kuna-cli/tests/selectarith_round_trip.rs`.
 
+**Operators the way C is written (P9/`condition-form`, `option naturalops`).** Default
+off, on in the `auto`, `aggressive` and `fast` modes. `kuna_naturalops.rs (plan)` turns
+a comparison around when its constant is on the left and compares with 0 where the
+constant is 1 or -1 (`0x30 <= c` is `c >= 0x30`, `n <= -1` is `n < 0`), subtracts a
+product with a negative constant and a negative constant itself (`a - b * 8`), prints a
+divisor in decimal unless it is a power of two above 1024, and prints an update of a
+volatile location as one, `reg |= 6`. The two comparisons of a `rangetest` split keep
+their order. Two rules take part under the same option.
+`p3_dataflow/kuna_naturalbits.rs` follows each byte of a value back through shifts,
+masks, extensions and pieces in the cleanup pool: the bytes of another value in reverse
+are `__builtin_bswap16`, `32` or `64`, whatever spelled them; it also shifts a field
+before it masks it, `x >> 10 & 1`. `p3_dataflow/kuna_splitaccess.rs` joins the byte or
+halfword accesses a compiler makes of one 32-bit volatile access to an unaligned
+constant address, when they are neighbours, ascending and complete; the device still
+sees the pieces, so the function's header says that accesses were joined. Pinned by
+`kuna-cli/tests/natural_ops_cli.rs`.
+
 **Chain grouping (P9/`condition-form`, `option chainassoc`).** The
 structurer recovers a short-circuit condition as a tree of two-clause
 conditions, and an expression `&&`/`||` is a tree of `BOOL_AND`/`BOOL_OR`

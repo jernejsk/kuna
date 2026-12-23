@@ -93,7 +93,7 @@ fn threaded_latch_tests_round_trip_through_the_printed_c() {
     let funcs = FUNCS.join(",");
     let path = common::fixture("latchthread_gcc_O2_x86_64");
     for value in ["latch", "thread"] {
-        let args = ["decompile-all", path.as_str(), "--functions", funcs.as_str(), "--option", "dedupitetail", value];
+        let args = ["decompile-all", "--option", "naturalops", "off", path.as_str(), "--functions", funcs.as_str(), "--option", "dedupitetail", value];
         let (text, err, rc) = common::run_kuna(&args);
         assert_eq!(rc, 0, "dedupitetail {value}: {err}");
         for &(values, name, line) in SPELLED {

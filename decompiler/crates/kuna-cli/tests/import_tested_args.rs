@@ -10,7 +10,7 @@ use crate::common;
 
 fn decompile_all(extra: &[&str]) -> String {
     let fixture = common::fixture("importtestedarg_x64.so");
-    let mut args = vec!["decompile-all", fixture.as_str()];
+    let mut args = vec!["decompile-all", "--option", "naturalops", "off", fixture.as_str()];
     args.extend_from_slice(extra);
     let (code, err, rc) = common::run_kuna(&args);
     assert_eq!(rc, 0, "{extra:?}: {err}");

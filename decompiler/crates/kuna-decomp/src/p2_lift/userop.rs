@@ -168,6 +168,10 @@ pub const BUILTIN_STRCPY: uint4 = 0x10000016;
 pub const BUILTIN_WCSLEN: uint4 = 0x10000017;
 pub const BUILTIN_WCSCPY: uint4 = 0x10000018;
 pub const BUILTIN_STRCAT: uint4 = 0x10000019;
+/// (kuna) Built-in ids for `__builtin_bswap16/32/64` (`naturalops`).
+pub const BUILTIN_BSWAP16: uint4 = 0x1000001a;
+pub const BUILTIN_BSWAP32: uint4 = 0x1000001b;
+pub const BUILTIN_BSWAP64: uint4 = 0x1000001c;
 
 // ---------------------------------------------------------------------------
 // UserOpBase + UserPcodeOp hierarchy (userop.hh:47-318)
@@ -852,6 +856,10 @@ pub trait UseropTypeArchitecture {
     ) -> Rc<crate::dtype::Datatype>;
     /// C++ `glb->types->getBase(size,TYPE_INT)`.
     fn get_base_int(&self, size: int4) -> Rc<crate::dtype::Datatype>;
+    /// (kuna) An unsigned integer of `size` bytes.
+    fn get_base_uint(&self, size: int4) -> Rc<crate::dtype::Datatype> {
+        self.get_base_int(size)
+    }
     /// C++ `glb->types->getTypeChar(glb->types->getSizeOfChar())`.
     fn get_type_char(&self) -> Rc<crate::dtype::Datatype>;
     /// C++ `glb->types->getTypeChar(glb->types->getSizeOfWChar())`.
@@ -1081,6 +1089,15 @@ impl UserOpManage {
                     BUILTIN_STRCAT => UserPcodeOp::new_datatype(b"strcat", i as int4, None, &pair),
                     _ => UserPcodeOp::new_datatype(b"wcscpy", i as int4, None, &pair),
                 }
+            }
+            BUILTIN_BSWAP16 | BUILTIN_BSWAP32 | BUILTIN_BSWAP64 => {
+                let (name, width): (&[u8], int4) = match i {
+                    BUILTIN_BSWAP16 => (b"__builtin_bswap16", 2),
+                    BUILTIN_BSWAP32 => (b"__builtin_bswap32", 4),
+                    _ => (b"__builtin_bswap64", 8),
+                };
+                let value = types.get_base_uint(width);
+                UserPcodeOp::new_datatype(name, i as int4, Some(Rc::clone(&value)), &[Some(value)])
             }
             BUILTIN_MEMSET16 | BUILTIN_MEMSET32 | BUILTIN_MEMSET64 => {
                 let (name, width): (&[u8], int4) = match i {

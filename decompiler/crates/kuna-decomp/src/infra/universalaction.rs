@@ -436,6 +436,7 @@ pub fn universal_sched(
         rrow!("modopt", "analysis", crate::ruleaction_7::RuleModOpt),
         // (kuna) after modopt, so a constant remainder is recognized first.
         rrow!("divnarrow", "analysis", crate::kuna_divnarrow::RuleDivNarrow::new("analysis")),
+        rrow!("splitaccess", "analysis", crate::kuna_splitaccess::RuleSplitAccess::new("analysis")),
         rrow!("arithidiom", "analysis", crate::kuna_arithidiom::RuleArithIdiom::new("analysis")),
         rrow!("signmod2nopt", "analysis", crate::ruleaction_7::RuleSignMod2nOpt),
         rrow!("signmod2nopt2", "analysis", crate::ruleaction_7::RuleSignMod2nOpt2),
@@ -511,6 +512,7 @@ pub fn universal_sched(
 
     // --- cleanup pool -----------------------------------------------------
     let cleanup_rules: Vec<RuleRow> = vec![
+        rrow!("naturalbits", "cleanup", crate::kuna_naturalbits::RuleNaturalBits::new("cleanup")),
         rrow!("multnegone", "cleanup", crate::ruleaction_6::RuleMultNegOne::new("cleanup")),
         rrow!("addunsigned", "cleanup", crate::ruleaction_6::RuleAddUnsigned::new("cleanup")),
         rrow!("2comp2sub", "cleanup", crate::ruleaction_6::Rule2Comp2Sub::new("cleanup")),

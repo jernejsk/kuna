@@ -1200,3 +1200,6 @@ mod varhomes_cli;
 
 #[path = "arith_idioms_cli.rs"]
 mod arith_idioms_cli;
+
+#[path = "natural_ops_cli.rs"]
+mod natural_ops_cli;

@@ -184,7 +184,7 @@ fn decompile(image: &[u8], asserts: &[&str], options: &[&str]) -> String {
     let binary = scratch.path().join("fixture.elf");
     std::fs::write(&binary, image).unwrap();
     let mut command = kuna();
-    command.args(["decompile-all"]).arg(&binary);
+    command.args(["decompile-all", "--option", "naturalops", "off"]).arg(&binary);
     for option in options {
         command.args(["--option", option, "off"]);
     }
@@ -447,7 +447,7 @@ fn a_switch_whose_cases_all_loop_back_keeps_its_loop() {
     let binary = common::fixture("switchtable_gcc_x86_64");
     let mut command = kuna();
     command
-        .args(["decompile", binary.as_ref(), "hoist_dispatch", "--sleighpath"])
+        .args(["decompile", "--option", "naturalops", "off", binary.as_ref(), "hoist_dispatch", "--sleighpath"])
         .arg(specs());
     let c = printed(command);
     let lines: Vec<_> = c.lines().map(str::trim).collect();
@@ -779,7 +779,7 @@ fn fixtures() -> PathBuf {
 fn source_decompile(fixture: &SourceFixture) -> String {
     let mut command = kuna();
     command
-        .arg("decompile-all")
+        .args(["decompile-all", "--option", "naturalops", "off"])
         .arg(fixtures().join(fixture.name))
         .args(["--addr", fixture.pick, "--sleighpath"])
         .arg(specs());

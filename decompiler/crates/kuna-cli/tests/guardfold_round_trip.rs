@@ -88,7 +88,7 @@ fn a_folded_limit_guard_round_trips_through_the_printed_c() {
     let funcs = FUNCS.join(",");
     let path = common::fixture("guardfold_gcc_O2_x86_64");
     for opt in ["off", "on"] {
-        let args = ["decompile-all", path.as_str(), "--functions", funcs.as_str(), "--option", "guardfold", opt];
+        let args = ["decompile-all", "--option", "naturalops", "off", path.as_str(), "--functions", funcs.as_str(), "--option", "guardfold", opt];
         let (text, err, rc) = common::run_kuna(&args);
         assert_eq!(rc, 0, "guardfold {opt}: {err}");
         let body = function(&text, "prime");
@@ -128,7 +128,7 @@ fn a_folded_limit_guard_round_trips_through_the_printed_c() {
 fn output_without_a_comma_operand_keeps_the_two_guards() {
     let path = common::fixture("guardfold_gcc_O2_x86_64");
     for lang in ["rust", "go"] {
-        let on = ["decompile-all", path.as_str(), "--functions", "prime,pick", "--language", lang];
+        let on = ["decompile-all", "--option", "naturalops", "off", path.as_str(), "--functions", "prime,pick", "--language", lang];
         let off = [&on[..], &["--option", "guardfold", "off"]].concat();
         let (text, err, rc) = common::run_kuna(&on);
         assert_eq!(rc, 0, "--language {lang}: {err}");
