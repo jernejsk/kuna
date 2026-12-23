@@ -2722,6 +2722,11 @@ the case targets.
    the stack address an x86 `xor eax,eax` clears, which is 4-aligned on i386
    and 8-aligned on x86-64 (chapter 03, §3.2), and kept only every fourth or
    eighth case of a state loop guarded by `cmp eax,0xb`.
+   Where a PIECE on the way to the branch joins such an `x ^ x`, the model reads
+   the constant zero instead (`JumpBasic::zero_self_xors`): older MSVC clears the
+   index register before loading a byte map's entry into its low byte
+   (`xor ecx,ecx; mov cl,[map+eax]`), and the search for the switch variable
+   stopped at the two inputs.
    `find_smallest_normal` picks the candidate with the smallest reaching range
    as the normalized variable — refusing a 1-byte, 256-value candidate unless a
    table LOAD lies between it and the branch (a bare byte is not evidence of a
@@ -2746,6 +2751,13 @@ the case targets.
    addresses they named. A candidate stops as soon as its values cover the
    selector's whole range, since it can no longer narrow it: a 65,536-entry
    map that names all 256 rows in its first 256 bytes costs 256 emulations.
+   In A32 code an index whose every fourth value alone leads to a 4-aligned
+   address steps by four (`jumptable.rs (JumpBasicModel::step_over_a32_rows)`):
+   ARM's memcpy enters a row of loads with `add pc, r4, ip`, `ip = r0 & 31`, and
+   the other values were cases inside instructions.
+   An index merged, through any number of MULTIEQUALs, from masked values and
+   constants less a masked value is bounded by the largest of them
+   (`kuna_phibound.rs (merged_bound)`); upstream takes masked values alone.
    When no candidate proves a domain (the index takes more values than the
    budget, or the map is not read-only), the selector keeps its whole range,
    but the table still cannot run through the map: the map's bytes are

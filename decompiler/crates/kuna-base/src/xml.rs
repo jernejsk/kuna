@@ -2551,7 +2551,10 @@ mod tests {
         // and kuna-sdkrecord / a Windows record keeps its slot through the merge's copies and a call taking it twice
         // and kuna-fileptr / a PE's msvcrt.dll stream slots are FILE * with that runtime's members (option libctypes)
         // and kuna-guimain / WinMain and DllMain named from the arguments an old MSVC startup passes them
-        assert_eq!(count, 1184, "corpus file count drifted");
+        // and kuna-switch-xor-index / a byte-map index loaded into a cleared register is a switch
+        // and kuna-a32-row-step / an A32 jump into a row of instructions steps by four
+        // and kuna-switch-merged-bound / an index merged from a masked value and a constant less one is bounded
+        assert_eq!(count, 1187, "corpus file count drifted");
     }
 
     /// ~20 representative SLEIGH spec files across varied processors

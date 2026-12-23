@@ -793,6 +793,8 @@ pub struct Funcdata {
     /// (kuna `voidret`) Whether `ancestor_op_use` is scoring that storage, where a
     /// call's result used only on the way to the RETURN counts as the return value.
     kuna_forced_scoring: bool,
+    /// (kuna) The indirect branches in A32 code (ARM with `TMode` 0).
+    pub kuna_a32_jumps: std::collections::BTreeSet<Address>,
     /// (kuna `varargsharedfloat`) The call whose other active argument slots a
     /// scored value may also reach.
     kuna_shared_float_call: Option<OpId>,
@@ -1160,6 +1162,7 @@ impl Funcdata {
             kuna_float_pair_halves: std::collections::BTreeSet::new(),
             kuna_vfp_core_moves: std::collections::BTreeSet::new(),
             kuna_forced_scoring: false,
+            kuna_a32_jumps: Default::default(),
             kuna_shared_float_call: None,
             kuna_callret_returned: Vec::new(),
             kuna_passthrough_claims: Vec::new(),
