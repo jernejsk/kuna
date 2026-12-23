@@ -132,6 +132,22 @@ impl PushedRegisters {
     }
 }
 
+/// Retire a return trial after the first whose register the function writes only to free
+/// the stack: `push eax; call g; pop edx` leaves the argument of `g` in `edx`. Joined to
+/// `eax`, it was a use of that argument apart from the call, and the call lost it.
+pub fn drop_freed(data: &Funcdata, active: &mut crate::fspec::ParamActive) {
+    if data.get_func_proto().is_output_locked() {
+        return;
+    }
+    let trials: Vec<i32> = (0..active.get_num_trials()).filter(|&i| active.get_trial(i).is_active()).collect();
+    for &i in trials.iter().skip(1) {
+        let trial = active.get_trial(i);
+        if data.kuna_pushed_registers().is_cleanup_pop(trial.get_address(), trial.get_size()) {
+            active.get_trial_mut(i).mark_inactive();
+        }
+    }
+}
+
 /// Is `addr` in the processor's `register` space?
 fn is_register(addr: &Address) -> bool {
     addr.get_space().map(|s| s.get_name() == "register").unwrap_or(false)

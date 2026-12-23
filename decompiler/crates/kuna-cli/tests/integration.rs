@@ -1208,3 +1208,5 @@ mod table_row_labels_cli;
 
 #[path = "jumped_with_register_cli.rs"]
 mod jumped_with_register_cli;
+#[path = "i386_stack_arguments_cli.rs"]
+mod i386_stack_arguments_cli;

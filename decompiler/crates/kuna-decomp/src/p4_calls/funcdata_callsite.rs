@@ -173,6 +173,11 @@ pub fn check_input_trial_use(
                 data.get_func_proto().get_local_range(),
                 &vn_space,
                 vn_offset,
+            ) && !crate::p4_calls::kuna_callsitestackargs::tail_argument(
+                data,
+                data.get_call_specs(idx),
+                vn,
+                read_end.is_some_and(|end| trial_end <= end),
             ) {
                 data.get_call_specs_mut(idx).get_active_input().get_trial_mut(i).mark_no_use();
             } else if callee_pop {
