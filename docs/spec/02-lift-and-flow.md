@@ -2713,6 +2713,10 @@ the case targets.
    that comes back with another state adds the rest: a firmware's `printf` was one
    call. An entry added to an address needs no read-only memory, as raw images state
    none. `kuna-cli/tests/constant_switch_cli.rs` pins it.
+   The index can also turn out to be a constant after the table was read; then
+   `ActionDeterminedBranch` cuts the edges to the other cases (`fixed_edge`), and a call
+   in front of the jump does not change a read-only table.
+   `kuna-cli/tests/settled_switch_cli.rs` pins both.
 3. **Range.** For each meld candidate, `jumptable.rs
    (JumpBasicModel::calc_range)` seeds a range from what the Varnode itself
    proves (a constant; a boolean output = {0,1}; an AND-mask bound + power-of-2

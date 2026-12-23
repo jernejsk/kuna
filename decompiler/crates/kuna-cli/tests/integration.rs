@@ -1200,3 +1200,6 @@ mod varhomes_cli;
 
 #[path = "constant_switch_cli.rs"]
 mod constant_switch_cli;
+
+#[path = "settled_switch_cli.rs"]
+mod settled_switch_cli;
