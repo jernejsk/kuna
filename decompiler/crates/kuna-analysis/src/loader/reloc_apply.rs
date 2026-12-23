@@ -6,7 +6,7 @@
 //! module classifies those entries and applies the ABI formula without touching
 //! opcode bits outside the relocation field.
 //!
-//! Supported instruction families are ARM `CALL`/`JUMP24`, Thumb branches,
+//! Supported instruction families are ARM `CALL`/`JUMP24` and MOVW/MOVT, Thumb branches,
 //! literals, ADR and MOVW/MOVT, `REL32`, and `PREL31`; AArch64 branch, ADRP page,
 //! ADD low-12 and scaled load/store low-12 forms; PowerPC (32- and 64-bit)
 //! `REL24`/`PLTREL24`/`LOCAL24PC`
@@ -64,6 +64,8 @@ enum Specific {
     ArmThumbBranch24,
     Thumb(ThumbRelocation),
     ArmPrel31,
+    /// `movw`/`movt`: a half of an address in the two fields of an A32 instruction.
+    ArmMov { high: bool, pc: bool },
     PcRelativeData,
     Aarch64Branch26,
     Aarch64AdrPage { checked: bool },
@@ -220,6 +222,10 @@ fn classify_info(
         }
         (Architecture::Arm, Some(elf::R_ARM_REL32)) => Some((Specific::PcRelativeData, false)),
         (Architecture::Arm, Some(elf::R_ARM_PREL31)) => Some((Specific::ArmPrel31, false)),
+        (Architecture::Arm, Some(elf::R_ARM_MOVW_ABS_NC)) => Some((Specific::ArmMov { high: false, pc: false }, false)),
+        (Architecture::Arm, Some(elf::R_ARM_MOVT_ABS)) => Some((Specific::ArmMov { high: true, pc: false }, false)),
+        (Architecture::Arm, Some(elf::R_ARM_MOVW_PREL_NC)) => Some((Specific::ArmMov { high: false, pc: true }, false)),
+        (Architecture::Arm, Some(elf::R_ARM_MOVT_PREL)) => Some((Specific::ArmMov { high: true, pc: true }, false)),
         (Architecture::Arm, Some(kind)) => ThumbRelocation::from_type(kind)
             .map(|kind| (Specific::Thumb(kind), false)),
 
@@ -448,6 +454,7 @@ fn apply_info(
         ),
         Specific::Thumb(kind) => kind.apply(field, little_endian, reloc, symbol, place, target_thumb),
         Specific::ArmPrel31 => arm_prel31(field, little_endian, reloc, symbol, place),
+        Specific::ArmMov { high, pc } => arm_mov(field, little_endian, reloc, symbol, pc.then_some(place), high, target_thumb),
         Specific::PcRelativeData => pc_relative_data(field, little_endian, reloc, symbol, place),
         Specific::Aarch64Branch26 => aarch64_branch26(field, little_endian, reloc, symbol, place),
         Specific::Aarch64AdrPage { checked } => {
@@ -539,6 +546,32 @@ fn arm_branch24(
         insn = (insn & !0x00ff_ffff) | (((value >> 2) as u32) & 0x00ff_ffff);
     }
     write_u32(field, le, insn);
+    Ok(())
+}
+
+/// `((S + A) | T) - P`, one half of it, into the 4- and 12-bit fields of `movw`/`movt`.
+/// A REL addend is the sign-extended value of the field.
+fn arm_mov(
+    field: &mut [u8],
+    le: bool,
+    reloc: RelocationInfo,
+    symbol: u64,
+    place: Option<u64>,
+    high: bool,
+    target_thumb: Option<bool>,
+) -> Result<(), RelocationFailure> {
+    let insn = read_u32(field, le);
+    if insn & 0x0ff0_0000 != if high { 0x0340_0000 } else { 0x0300_0000 } {
+        return Err(RelocationFailure::InvalidEncoding);
+    }
+    let implicit = sign_extend((((insn >> 4) & 0xf000) | (insn & 0xfff)) as i128, 16);
+    let mut value = symbol as i128 + explicit_plus_implicit(reloc, implicit);
+    if !high && target_thumb == Some(true) {
+        value |= 1;
+    }
+    let value = (value - place.unwrap_or(0) as i128) as u32;
+    let half = if high { value >> 16 } else { value & 0xffff };
+    write_u32(field, le, (insn & 0xfff0_f000) | (half & 0xf000) << 4 | half & 0xfff);
     Ok(())
 }
 

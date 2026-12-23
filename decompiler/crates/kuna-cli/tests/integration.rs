@@ -1325,3 +1325,5 @@ mod arith_idioms_cli;
 mod printed_widths_cli;
 #[path = "entry_garbage_cli.rs"]
 mod entry_garbage_cli;
+#[path = "object_constants_cli.rs"]
+mod object_constants_cli;

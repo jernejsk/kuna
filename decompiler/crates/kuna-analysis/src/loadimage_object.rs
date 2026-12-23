@@ -658,6 +658,7 @@ pub struct ObjectLoadImage {
     /// Empty for every non-PE image and for a relocatable object.
     import_slots: Vec<(u64, u64)>,
     nullable_relocations: Vec<kuna_decomp::kuna_nullable_reloc::NullableRelocation>,
+    address_ranges: Vec<(u64, u64)>,
     function_address_aliases: Vec<(u64, u64)>,
     /// (kuna `pltlocal`) `(stub, definition)` for each PLT stub the image's own
     /// dynamic relocations bind to a function it defines, ascending by stub. See
@@ -1400,6 +1401,7 @@ impl ObjectLoadImage {
             dynreloc_const,
             import_slots,
             nullable_relocations: Vec::new(),
+            address_ranges: Vec::new(),
             function_address_aliases: Vec::new(),
             plt_local,
             mips_linkage,
@@ -1434,6 +1436,7 @@ impl ObjectLoadImage {
         let got_range = layout.got_range;
         let import_slots = layout.import_slots.clone();
         let nullable_relocations = layout.nullable_relocations.clone();
+        let address_ranges = layout.address_ranges.clone();
         let function_address_aliases = layout.function_address_aliases.clone();
         let elfv1 = crate::loader::elfv1::Descriptors(
             layout
@@ -1620,6 +1623,7 @@ impl ObjectLoadImage {
             // undefined weak symbols keep GOT entries the run-time loader fills.
             import_slots,
             nullable_relocations,
+            address_ranges,
             function_address_aliases,
             plt_local: Vec::new(),
             mips_linkage: crate::loader::kuna_mipsstubs::class_linkage(&file),
@@ -1750,6 +1754,12 @@ impl ObjectLoadImage {
     /// without inventing a body for every import.
     pub fn nullable_relocations(&self) -> &[kuna_decomp::kuna_nullable_reloc::NullableRelocation] {
         &self.nullable_relocations
+    }
+
+    /// What a relocatable object's relocations refer to, branches apart
+    /// ([`crate::loader::reloc_object::RelocLayout::address_ranges`]).
+    pub fn address_ranges(&self) -> &[(u64, u64)] {
+        &self.address_ranges
     }
 
     pub fn import_slot_ranges(&self) -> &[(u64, u64)] {
@@ -2158,7 +2168,7 @@ impl LoadImage for ObjectLoadImage {
             r.symbol = r.symbol.wadd(badjust);
             if r.slot != 0 { r.slot = r.slot.wadd(badjust); }
         }
-        for r in self.function_address_aliases.iter_mut().chain(&mut self.import_slots) {
+        for r in self.function_address_aliases.iter_mut().chain(&mut self.import_slots).chain(&mut self.address_ranges) {
             r.0 = r.0.wadd(badjust);
             r.1 = r.1.wadd(badjust);
         }

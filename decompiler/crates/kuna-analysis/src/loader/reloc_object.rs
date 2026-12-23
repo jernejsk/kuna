@@ -315,6 +315,10 @@ pub struct RelocLayout {
     /// MIPS weak import words whose symbol has no evidence of being a callee.
     pub data_slots: Vec<(SymbolIndex, u64)>,
     pub nullable_relocations: Vec<kuna_decomp::kuna_nullable_reloc::NullableRelocation>,
+    /// What the relocations other than branches refer to, as half-open ranges: a symbol's
+    /// address, with the addend where the relocation states one, or all of a section that
+    /// is named itself. In an object no other constant is an address.
+    pub address_ranges: Vec<(u64, u64)>,
     /// Additional addresses of the same logical import, `(alias, canonical)`:
     /// its import slot, beside the synthetic extern address it is entered at.
     pub function_address_aliases: Vec<(u64, u64)>,
@@ -476,6 +480,7 @@ pub fn layout_relocatable(file: &object::File, fmt: &dyn ObjectFormat) -> RelocL
     // synthetic slot either way, and an unnamed slot leaves the *calling*
     // function undecompilable.
     let mut code_externs: std::collections::HashSet<SymbolIndex> = std::collections::HashSet::new();
+    let mut address_ranges: Vec<(u64, u64)> = Vec::new();
 
     // ELFv2 defines `.TOC.` as `.toc + 0x8000`. Split TOC relocations use that
     // base rather than the target section's own VMA. An object with no `.toc`
@@ -545,6 +550,8 @@ pub fn layout_relocatable(file: &object::File, fmt: &dyn ObjectFormat) -> RelocL
                     }
                 }
             }
+            // These are applied in pairs of halves elsewhere: nothing is ruled out.
+            address_ranges.push((0, u64::MAX));
             let applied = g.apply_section(
                 architecture,
                 &mut laid[li].data,
@@ -575,6 +582,8 @@ pub fn layout_relocatable(file: &object::File, fmt: &dyn ObjectFormat) -> RelocL
                 little_endian,
             ));
         }
+        // Unwind tables refer to all of the code and state no address of it.
+        let unwinds = sec.name().is_ok_and(|name| [".eh_frame", ".ARM.exidx", ".pdata", ".xdata"].iter().any(|at| name.starts_with(at)));
         for (offset, reloc) in relocs {
             let r_type = kuna_mipsreloc::r_type_of(&reloc);
             let spec = match reloc_apply::classify(architecture, &reloc) {
@@ -688,6 +697,33 @@ pub fn layout_relocatable(file: &object::File, fmt: &dyn ObjectFormat) -> RelocL
                 );
                 continue;
             };
+            if !unwinds && !spec.targets_code() && !is_x86_branch(architecture, r_type, &laid[li].data[..off]) {
+                let section = match reloc.target() {
+                    RelocationTarget::Section(index) => Some(index),
+                    RelocationTarget::Symbol(index) => file
+                        .symbol_by_index(index)
+                        .ok()
+                        .filter(|sym| sym.kind() == SymbolKind::Section)
+                        .and_then(|sym| sym.section_index()),
+                    _ => None,
+                };
+                // A word in data or an ARM literal pool, and any in i386 code, holds the
+                // offset into the section.
+                let pool = architecture == Architecture::Arm && r_type == Some(object::elf::R_ARM_ABS32);
+                let word = <[u8; 4]>::try_from(&laid[li].data[off..end]).ok().filter(|_| {
+                    reloc.has_implicit_addend() && (pool || sec.kind() != SectionKind::Text || architecture == Architecture::I386)
+                });
+                if let Some(word) = word {
+                    let offset = if little_endian { i32::from_le_bytes(word) } else { i32::from_be_bytes(word) };
+                    let at = target.address.wrapping_add(offset as u64);
+                    address_ranges.push((at, at.saturating_add(1)));
+                } else {
+                    let size = section.and_then(|index| file.section_by_index(index).ok()).map_or(1, |sec| sec.size().max(1));
+                    address_ranges.push((target.address, target.address.saturating_add(size)));
+                    let stated = target.address.wrapping_add(reloc.addend() as u64);
+                    address_ranges.push((stated, stated.saturating_add(1)));
+                }
+            }
             let place = sec_vma.wrapping_add(offset);
             if let Err(reason) = reloc_apply::apply(
                 spec,
@@ -880,6 +916,7 @@ pub fn layout_relocatable(file: &object::File, fmt: &dyn ObjectFormat) -> RelocL
         import_slots,
         data_slots,
         nullable_relocations,
+        address_ranges,
         function_address_aliases,
         opd: {
             opd_descriptors.sort_unstable();
