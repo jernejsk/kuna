@@ -1205,3 +1205,6 @@ mod arith_idioms_cli;
 
 #[path = "printed_widths_cli.rs"]
 mod printed_widths_cli;
+
+#[path = "returned_width_cli.rs"]
+mod returned_width_cli;

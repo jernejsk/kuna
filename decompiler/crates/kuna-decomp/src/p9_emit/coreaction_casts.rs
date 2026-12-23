@@ -1706,6 +1706,9 @@ impl Funcdata {
         if let Some((wide, unsigned)) = crate::p4_calls::kuna_voidret::narrowed_call_result(self, op) {
             return self.cast_narrowed_call(op, wide, unsigned);
         }
+        if let Some(narrow) = crate::p4_calls::kuna_voidret::widened_call_result(self, op) {
+            return self.cast_narrowed_call(op, narrow, false);
+        }
         if let Some(float) = crate::p4_calls::kuna_callrettype::float_held_as_bits(self, op) {
             return self.cast_narrowed_call(op, float, false);
         }

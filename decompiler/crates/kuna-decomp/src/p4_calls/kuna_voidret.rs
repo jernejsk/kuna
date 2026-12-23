@@ -251,6 +251,8 @@ pub fn record(arch: &mut Architecture, entry: &Address, data: &Funcdata) {
         }
     }
     arch.kuna_voidret.unsettled.insert(own);
+    // `movzwl %ax,%eax` before the return picks two bytes of a result handed on.
+    let picked = word.as_ref().filter(|w| w.1 == 2).map(|w| (w.0.clone(), w.1));
     file_word(arch, own, word);
     if declared || !proto.has_store() || proto.is_input_locked() {
         arch.kuna_voidret.params.remove(&own);
@@ -346,6 +348,11 @@ pub fn record(arch: &mut Architecture, entry: &Address, data: &Funcdata) {
     }
     for (callee, storage) in data.kuna_forced_claims().to_vec() {
         file_claim(arch, own, callee, storage);
+    }
+    if let Some(picked) = picked {
+        for &callee in &handed {
+            file_use(arch, callee, picked.clone());
+        }
     }
     file_handed(arch, own, handed);
 }
@@ -1304,6 +1311,42 @@ pub fn narrowed_call_result(
         None => data.get_arch().types()?.get_base(size, crate::dtype::type_metatype::TYPE_UINT).ok()?,
     };
     Some((wide, unsigned))
+}
+
+/// The type the callee of the call `op` was last recovered to return, when it returns
+/// less of the register than the call's output holds and the output is shifted left where
+/// it is printed. C shifts at the callee's declared width: beside `int g(..)`,
+/// `(long)(g(a0) << 0x27) >> 0x29` shifts an `int` by more than it has.
+pub fn widened_call_result(data: &Funcdata, op: crate::context::OpId) -> Option<std::rc::Rc<crate::dtype::Datatype>> {
+    use crate::dtype::type_metatype::*;
+    let o = data.obank().get(op)?;
+    if !matches!(o.code(), kuna_num::opcodes::OpCode::CPUI_CALL | kuna_num::opcodes::OpCode::CPUI_CALLIND) {
+        return None;
+    }
+    let outvn = o.get_out()?;
+    let out = data.vbank().get(outvn)?;
+    if !out.is_implied() || out.is_type_lock() || !matches!(out.get_type().get_metatype(), TYPE_INT | TYPE_UINT | TYPE_UNKNOWN) {
+        return None;
+    }
+    let fc = data.get_call_specs(data.get_call_specs_index(op)?);
+    let k = key(fc.get_entry_address())?;
+    if fc.proto().is_output_locked() || data.kuna_callee_returns(k) != Some(Returns::Other) {
+        return None;
+    }
+    let (addr, size) = data.kuna_callee_return_storage(k)?.clone();
+    if !crate::kuna_zextreturn::wider_over(out.get_addr(), out.get_size(), &addr, size) {
+        return None;
+    }
+    let shifted = out.descend_iter().filter_map(|r| data.obank().get(r)).any(|r| {
+        !r.is_dead() && r.code() == kuna_num::opcodes::OpCode::CPUI_INT_LEFT && r.get_in(0) == Some(outvn)
+    });
+    if !shifted {
+        return None;
+    }
+    match data.kuna_callret_stated(k).filter(|s| s.size == size && s.ct.get_size() == size) {
+        Some(s) => Some(std::rc::Rc::clone(&s.ct)),
+        None => data.get_arch().types()?.get_base(size, TYPE_INT).ok(),
+    }
 }
 
 /// What the function keyed `k` was last recovered to return, for [`restore`].
