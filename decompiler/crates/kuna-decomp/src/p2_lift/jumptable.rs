@@ -1781,6 +1781,18 @@ pub(crate) fn circlerange_pull_back(
 /// instance struct [`JumpBasicModel`] below.
 pub struct JumpBasic;
 
+/// (kuna) The operands of a condition whose value `rng` settles for each of them: an OR
+/// that is false, or an AND that is true.
+fn both_operands(fd: &Funcdata, op: OpId, rng: &CircleRange) -> Option<[VarnodeId; 2]> {
+    let op = fd.obank().get(op)?;
+    let settled = match op.code() {
+        OpCode::CPUI_BOOL_OR => rng.contains_val(0) && !rng.contains_val(1),
+        OpCode::CPUI_BOOL_AND => rng.contains_val(1) && !rng.contains_val(0),
+        _ => false,
+    };
+    settled.then(|| Some([op.get_in(0)?, op.get_in(1)?])).flatten()
+}
+
 impl JumpBasic {
     /// Do we prune in our depth-first search for the normalized switch variable
     /// (C++ `JumpBasic::isprune`, `jumptable.cc:425`).
@@ -2513,21 +2525,29 @@ impl JumpBasicModel {
             self.selectguards.push(GuardRecord::new(
                 fd, cbranch, cbranch, indpathstore, rng.clone(), vn, false,
             ));
-            for _j in 0..maxpullback {
-                if !fd.vbank().get(vn).unwrap().is_written() {
-                    break;
+            // (kuna) `x_hi != 0 || 6 < x_lo` not taken says neither holds, so both are looked
+            // through for a 64-bit switch value.
+            let mut todo = vec![(vn, rng, maxpullback)];
+            while let Some((at, mut rng, mut steps)) = todo.pop() {
+                vn = at;
+                while steps > 0 && fd.vbank().get(vn).unwrap().is_written() {
+                    let read_op = fd.vbank().get(vn).unwrap().get_def().unwrap();
+                    if let Some(both) = both_operands(fd, read_op, &rng) {
+                        todo.extend(both.map(|vn| (vn, rng.clone(), steps)));
+                        break;
+                    }
+                    steps -= 1;
+                    match circlerange_pull_back(fd, &mut rng, read_op, usenzmask) {
+                        None => break,
+                        Some(newvn) => vn = newvn,
+                    }
+                    if rng.is_empty() {
+                        break;
+                    }
+                    self.selectguards.push(GuardRecord::new(
+                        fd, cbranch, read_op, indpathstore, rng.clone(), vn, false,
+                    ));
                 }
-                let read_op = fd.vbank().get(vn).unwrap().get_def().unwrap();
-                match circlerange_pull_back(fd, &mut rng, read_op, usenzmask) {
-                    None => break,
-                    Some(newvn) => vn = newvn,
-                }
-                if rng.is_empty() {
-                    break;
-                }
-                self.selectguards.push(GuardRecord::new(
-                    fd, cbranch, read_op, indpathstore, rng.clone(), vn, false,
-                ));
             }
         }
     }

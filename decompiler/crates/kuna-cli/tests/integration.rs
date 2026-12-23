@@ -1293,3 +1293,5 @@ mod known_callee_cli;
 
 #[path = "i386_stack_arguments_cli.rs"]
 mod i386_stack_arguments_cli;
+#[path = "two_word_switch_cli.rs"]
+mod two_word_switch_cli;
