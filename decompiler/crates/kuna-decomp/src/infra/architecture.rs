@@ -370,6 +370,9 @@ pub struct Architecture {
     /// Listing and on every other target, so it is inert for the XML datatest
     /// oracle.
     pub arm_pool_extents: Rc<Vec<(u64, u64)>>,
+    /// (kuna `formatstring`) Unnamed functions that take a `printf` format, with the
+    /// index of that parameter.
+    pub format_functions: std::collections::BTreeMap<u64, usize>,
     /// (kuna `bejoin callers`) The image's exception-table sections
     /// (`.eh_frame`, `.gcc_except_table*`, `.ARM.exidx*`, `.ARM.extab*`) as
     /// `(name, address, size)`, which the object bootstrap installs beside
@@ -2814,6 +2817,7 @@ impl Architecture {
             kuna_call_entries: Rc::default(),
             kuna_stated_stack: None,
             arm_pool_extents: Rc::new(Vec::new()),
+            format_functions: std::collections::BTreeMap::new(),
             eh_sections: None,
             func_sizes: Rc::new(Vec::new()),
             globalref_ranges: Rc::new(Vec::new()),

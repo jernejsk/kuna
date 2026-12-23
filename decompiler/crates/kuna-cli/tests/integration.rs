@@ -1277,3 +1277,6 @@ mod seen_truncation_cli;
 mod narrow_count_cli;
 #[path = "loop_index_cli.rs"]
 mod loop_index_cli;
+
+#[path = "unnamed_format_cli.rs"]
+mod unnamed_format_cli;

@@ -3458,6 +3458,35 @@ impl ConsoleProgram {
             .collect()
     }
 
+    /// (kuna `formatstring`) The format functions of a raw ARM32 image or a memory map.
+    fn raw_format_functions(&self, code_space: &Rc<AddrSpace>, found: &RawDiscovery) -> Vec<(u64, usize)> {
+        let arch = self.arch();
+        if arch.analysis_formatstring == kuna_decomp::kuna_formatstring::FormatStringMode::Off
+            || !is_arm32_language(&arch.archid)
+        {
+            return Vec::new();
+        }
+        let raw = self.headerless_image();
+        let Some(view) = self.image_view().or_else(|| raw.as_ref().map(|bytes| self.view_of(bytes))) else {
+            return Vec::new();
+        };
+        let spans = |keep: &dyn Fn(u32) -> bool| -> Vec<(u64, u64)> {
+            self.sections()
+                .into_iter()
+                .filter(|(_, _, flags)| flags & section_flags::NOLOAD == 0 && keep(*flags))
+                .map(|(at, size, _)| (at, at.saturating_add(size)))
+                .collect()
+        };
+        let exec = spans(&|flags| flags & section_flags::CODE != 0);
+        // A raw image states no permission; a map does.
+        let constant = spans(&|flags| self.memory_map.is_none() || flags & section_flags::READONLY != 0);
+        let _modes = self.raw_mode_scope(&found.mode_paints);
+        kuna_analysis::formatstring::kuna_formatlike::find_raw(
+            arch, &view, code_space, &exec, &found.entries, &Default::default(),
+            &|vma, len| constant.iter().any(|&(lo, hi)| lo <= vma && vma.saturating_add(len) <= hi),
+        )
+    }
+
     /// The partition the Thumb gap scans of a memory map read, unless both are off.
     fn map_gaps<'a>(
         &'a self,
@@ -3757,6 +3786,8 @@ impl ConsoleProgram {
                 self.pending_analysis.push(("fid", out));
             }
         }
+        let formats = self.raw_format_functions(&code_space, &found);
+        self.arch_mut().format_functions.extend(formats);
         let known: BTreeSet<u64> = self.pending_synthetic_entries.iter()
             .map(|addr| addr.get_offset())
             .collect();
@@ -7461,6 +7492,7 @@ fn commit_analysis_output(
     // (kuna `poolextents`) Park the ARM32 literal-pool extents the Listing's
     // trusted instructions prove. Empty without the Listing; `funcboundflow`
     // gates their use at flow time.
+    prog.arch_mut().format_functions.extend(out.format_functions.iter().copied());
     if !out.arm_pool_extents.is_empty() {
         let mut runs = out.arm_pool_extents.clone();
         runs.sort_unstable();

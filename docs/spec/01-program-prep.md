@@ -13819,6 +13819,18 @@ gates still control this inference.
 
 Two rules fold into the same fixpoint, both Ghidra-derived:
 
+- **Format functions without a name** (ARM32; `formatstring` other than `off`;
+  `decompiler/crates/kuna-analysis/src/analyzers/formatstring/kuna_formatlike.rs`):
+  firmware has its own `printf`. A variadic AAPCS function first saves the argument
+  registers up to `r3` beside the stack arguments, and the calls of one that takes a
+  format pass a literal in the parameter before, or at, the first saved register. A
+  function with that prologue whose constant arguments there are all printable, constant
+  strings, two of them with conversions, is recorded in `Architecture::format_functions`.
+  Its calls are then corrected as those of a named `printf` are, when a first decompile
+  passes another number of arguments than the format takes; with one call the function's
+  other calls of it are declared as well, since nothing else states their arguments. A
+  raw image and a memory map run the same search over a partition of their own
+  (`find_raw`). `kuna-cli/tests/unnamed_format_cli.rs` pins it.
 - **The `error(nonzero,…)` value rule** (DIV-16, under `noreturn_known`): glibc `error()`
   and `error_at_line()` exit when `status != 0` but return for `status == 0`, so
   the recognizer matches the exact ELF names on x86-64 SysV. A direct call to

@@ -143,6 +143,8 @@ impl AnalysisPass for FormatStringStaticPass {
         imports.extend(listing.library_names().iter().map(|(addr, name)| (name.clone(), *addr)));
         let dbg = trace_enabled();
 
+        let constant = |vma, len| in_readonly_section(ctx.file, vma, len);
+        let src = Source { arch: ctx.arch, constant: &constant };
         // One lift per instruction address, shared by every call site whose
         // window covers it.
         let mut lifts: LiftCache = HashMap::new();
@@ -212,7 +214,7 @@ impl AnalysisPass for FormatStringStaticPass {
                 let Some(func) = listing.function_containing(edge.from) else { continue };
                 let entry = func.entry;
                 let Some(vma) =
-                    resolve_at(ctx, listing, &model, edge.from, &store, &gettext, &mut lifts, &mut bodies, dbg)
+                    resolve_at(&src, listing, &model, edge.from, &store, &gettext, &mut lifts, &mut bodies, dbg)
                 else {
                     if dbg {
                         eprintln!("fmtstatic:   unresolved");
@@ -226,7 +228,7 @@ impl AnalysisPass for FormatStringStaticPass {
                 if !fmt.contains('%') {
                     continue;
                 }
-                if !in_readonly_section(ctx, vma, fmt.len() as u64 + 1) {
+                if !in_readonly_section(ctx.file, vma, fmt.len() as u64 + 1) {
                     if dbg {
                         eprintln!("fmtstatic:   {vma:#x} is writable");
                     }
@@ -272,6 +274,34 @@ impl AnalysisPass for FormatStringStaticPass {
     }
 }
 
+/// The format functions of the image that no symbol names ([`super::kuna_formatlike`]).
+pub(super) fn unnamed_callees(
+    src: &Source,
+    listing: &Listing,
+    known: &std::collections::HashSet<u64>,
+) -> Option<Vec<(u64, usize)>> {
+    let model = src.arch.default_fp().cloned()?;
+    let types = src.arch.types();
+    let (_, word_size) = src.arch.data_org();
+    let registers = [super::Spec::UInt; 3];
+    let word = super::spec_to_datatype(super::Spec::UInt, types, word_size).ok();
+    let pieces = apply::build_override_pieces("", word, &[], &registers, types, word_size, VarargAbi::Named, None).ok()??;
+    let stores: Vec<Option<Key>> = assign(&model, &pieces, src.arch)?.iter().skip(1).map(storage_key).collect();
+    let (gettext, mut lifts, mut bodies) = (HashMap::new(), HashMap::new(), HashMap::new());
+    Some(super::kuna_formatlike::find(src.arch, listing, &|entry| known.contains(&entry), &mut |site, slot| {
+        let store = stores.get(slot)?.as_ref()?;
+        let vma = resolve_at(src, listing, &model, site, store, &gettext, &mut lifts, &mut bodies, trace_enabled())?;
+        Some(read_cstring(src.arch, vma).filter(|text| (src.constant)(vma, text.len() as u64 + 1)))
+    }))
+}
+
+/// Where a call site's constants come from: the program, and which bytes of its image
+/// nothing writes.
+pub(super) struct Source<'a> {
+    pub arch: &'a Architecture,
+    pub constant: &'a dyn Fn(u64, u64) -> bool,
+}
+
 /// The storage the prototype model assigns to `pieces` — index 0 is the return,
 /// the parameters follow. `None` when the model refuses, or when a hidden
 /// return-buffer parameter shifts the map (no format function has one, so the
@@ -314,7 +344,7 @@ fn read_cstring(arch: &Architecture, vma: uintb) -> Option<String> {
 /// same constant ([`via_register`]).
 #[allow(clippy::too_many_arguments)]
 fn resolve_at(
-    ctx: &AnalysisCtx,
+    src: &Source,
     listing: &Listing,
     model: &ProtoModel,
     call_site: u64,
@@ -331,17 +361,17 @@ fn resolve_at(
     if chain.is_empty() {
         return None;
     }
-    let value = match fold(ctx, listing, &chain, store, gettext, lifts, HashMap::new()) {
+    let value = match fold(src, listing, &chain, store, gettext, lifts, HashMap::new()) {
         Some(v) => v,
         None => {
-            let v = via_register(ctx, listing, model, call_site, &chain, store, gettext, lifts, bodies)?;
+            let v = via_register(src, listing, model, call_site, &chain, store, gettext, lifts, bodies)?;
             if dbg {
                 eprintln!("fmtstatic:   through a register set outside the block");
             }
             v
         }
     };
-    if lift(ctx, call_site, lifts).is_none_or(|l| !l.ok || writes_before_transfer(&l.ops, store)) {
+    if lift(src, call_site, lifts).is_none_or(|l| !l.ok || writes_before_transfer(&l.ops, store)) {
         return None;
     }
     Some(value)
@@ -435,7 +465,7 @@ impl PcodeEmit for Lifted {
 
 /// Constant-fold `chain` forward and read `store` at the end of it.
 fn fold(
-    ctx: &AnalysisCtx,
+    src: &Source,
     listing: &Listing,
     chain: &[u64],
     store: &Key,
@@ -444,7 +474,7 @@ fn fold(
     mut known: HashMap<Key, u64>,
 ) -> Option<u64> {
     for &vma in chain {
-        let lifted = lift(ctx, vma, lifts)?;
+        let lifted = lift(src, vma, lifts)?;
         if !lifted.ok {
             known.clear();
             continue;
@@ -462,7 +492,7 @@ fn fold(
             }
             continue;
         }
-        apply_ops(&lifted.ops, &mut known, &|at, size| read_const(ctx, at, size));
+        apply_ops(&lifted.ops, &mut known, &|at, size| read_const(src, at, size));
     }
     known.get(store).copied()
 }
@@ -539,7 +569,7 @@ fn writes(ops: &[(OpCode, Option<VarnodeData>, Vec<VarnodeData>)], k: &Key) -> b
 /// call's block only copies it.
 #[allow(clippy::too_many_arguments)]
 fn via_register(
-    ctx: &AnalysisCtx,
+    src: &Source,
     listing: &Listing,
     model: &ProtoModel,
     call_site: u64,
@@ -552,7 +582,7 @@ fn via_register(
     // The last instruction of the window that writes `store`, and what from.
     let mut from = None;
     for (i, &vma) in chain.iter().enumerate().rev() {
-        let l = lift(ctx, vma, lifts)?;
+        let l = lift(src, vma, lifts)?;
         if !l.ok {
             return None;
         }
@@ -571,7 +601,7 @@ fn via_register(
         Some((i, src)) => (i, src),
         None => (0, *store),
     };
-    let space = ctx.arch.manage().get_space(reg.0 as i32)?;
+    let space = src.arch.manage().get_space(reg.0 as i32)?;
     if space.get_type() != kuna_base::space::spacetype::IPTR_PROCESSOR {
         return None;
     }
@@ -580,17 +610,17 @@ fn via_register(
     let entry = listing.function_containing(call_site)?.entry;
     let graph = bodies.entry(entry).or_insert_with(|| body(listing, entry).map(Rc::new)).clone()?;
     let at = chain[start];
-    let value = reaching_value(ctx, listing, &graph, at, &reg, saved, gettext, lifts)?;
+    let value = reaching_value(src, listing, &graph, at, &reg, saved, gettext, lifts)?;
     let mut seed = HashMap::new();
     seed.insert(reg, value);
-    fold(ctx, listing, &chain[start..], store, gettext, lifts, seed)
+    fold(src, listing, &chain[start..], store, gettext, lifts, seed)
 }
 
 /// The one constant every write of `reg` reaching `at` (from before it) leaves
 /// there, or `None`.
 #[allow(clippy::too_many_arguments)]
 fn reaching_value(
-    ctx: &AnalysisCtx,
+    src: &Source,
     listing: &Listing,
     graph: &Body,
     at: u64,
@@ -624,7 +654,7 @@ fn reaching_value(
         if seen.len() > REACH_INSNS {
             return None;
         }
-        let l = lift(ctx, vma, lifts)?;
+        let l = lift(src, vma, lifts)?;
         if !l.ok {
             return None;
         }
@@ -634,7 +664,7 @@ fn reaching_value(
         if writes(&l.ops, reg) {
             let mut chain = backward_block(listing, vma);
             chain.push(vma);
-            let v = fold(ctx, listing, &chain, reg, gettext, lifts, HashMap::new())?;
+            let v = fold(src, listing, &chain, reg, gettext, lifts, HashMap::new())?;
             if value.is_some_and(|w| w != v) {
                 return None;
             }
@@ -651,13 +681,13 @@ fn reaching_value(
 
 /// The p-code of the instruction at `vma`, lifted once per binary: neighbouring
 /// call sites share most of their window.
-fn lift(ctx: &AnalysisCtx, vma: u64, lifts: &mut LiftCache) -> Option<Rc<Lifted>> {
+fn lift(src: &Source, vma: u64, lifts: &mut LiftCache) -> Option<Rc<Lifted>> {
     if let Some(l) = lifts.get(&vma) {
         return Some(Rc::clone(l));
     }
-    let space = Rc::clone(ctx.arch.manage().get_default_code_space()?);
+    let space = Rc::clone(src.arch.manage().get_default_code_space()?);
     let mut l = Lifted { ops: Vec::new(), ok: true };
-    l.ok = ctx.arch.translate().one_instruction(&mut l, &Address::new(space, vma)).is_ok();
+    l.ok = src.arch.translate().one_instruction(&mut l, &Address::new(space, vma)).is_ok();
     Some(Rc::clone(lifts.entry(vma).or_insert(Rc::new(l))))
 }
 
@@ -736,7 +766,13 @@ fn step(
     load: &dyn Fn(u64, u32) -> Option<u64>,
 ) {
     let value = match opc {
-        OpCode::CPUI_COPY => input(known, vars.first()),
+        // Thumb spells a literal pool load as a copy from memory.
+        OpCode::CPUI_COPY => input(known, vars.first()).or_else(|| {
+            let from = vars.first()?;
+            let space = from.space.as_ref()?;
+            let memory = space.get_type() == kuna_base::space::spacetype::IPTR_PROCESSOR && space.get_name() != "register";
+            memory.then(|| load(from.offset, from.size)).flatten()
+        }),
         OpCode::CPUI_INT_ZEXT => input(known, vars.first()),
         OpCode::CPUI_INT_SEXT => input(known, vars.first()).map(|v| {
             let bits = vars[0].size.saturating_mul(8).min(64);
@@ -854,9 +890,9 @@ fn kill_overlapping(known: &mut HashMap<Key, u64>, k: &Key) {
 
 /// Is `[vma, vma + len)` inside one section the image initializes and does not
 /// write? A string in `.data` is whatever the program last stored there.
-fn in_readonly_section(ctx: &AnalysisCtx, vma: u64, len: u64) -> bool {
+pub(super) fn in_readonly_section(file: &object::File, vma: u64, len: u64) -> bool {
     use object::{Object, ObjectSection, SectionKind};
-    ctx.file.sections().any(|s| {
+    file.sections().any(|s| {
         let start = s.address();
         let end = start.wrapping_add(s.size());
         vma >= start
@@ -870,12 +906,12 @@ fn in_readonly_section(ctx: &AnalysisCtx, vma: u64, len: u64) -> bool {
 
 /// Read a `size`-byte constant at `vma`, but only out of a section the image
 /// initializes and does not write.
-fn read_const(ctx: &AnalysisCtx, vma: u64, size: u32) -> Option<u64> {
-    if size == 0 || size > 8 || !in_readonly_section(ctx, vma, u64::from(size)) {
+fn read_const(src: &Source, vma: u64, size: u32) -> Option<u64> {
+    if size == 0 || size > 8 || !(src.constant)(vma, u64::from(size)) {
         return None;
     }
-    let space = Rc::clone(ctx.arch.manage().get_default_code_space()?);
-    ctx.arch.read_loadimage_value(&Address::new(space, vma), size as int4).ok()
+    let space = Rc::clone(src.arch.manage().get_default_code_space()?);
+    src.arch.read_loadimage_value(&Address::new(space, vma), size as int4).ok()
 }
 
 /// The object-file family of the image in `bytes`: whether an AArch64 target is
