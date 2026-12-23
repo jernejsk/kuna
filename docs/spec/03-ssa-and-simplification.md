@@ -4552,6 +4552,16 @@ shifted into the high half is followed through its 4-byte register as well, so
 the first step keeps that form when its dividend is a constant.
 `tests/stages/kuna-divnarrow.xml` pins each shape.
 
+(kuna) **Two steps of the division rules that changed the value.** `sub(sext(V),c)` is
+the sign of `V`, a shift at the width of `V` (`RuleSignForm`); upstream kept the width of
+the SUBPIECE, and `RuleDoubleArithShift` then read the amount against that, so one byte of
+the sign of a `short` became `V s>> 7`. And `V + (V * m >> 32)`, the 33-bit reciprocal
+`RuleDivTermAdd` and `RuleDivTermAdd2` form, needs one bit more than the 64-bit product
+has. It is right as a step to the division `RuleDivOpt` makes of it, so it is formed only
+where that rule can match every reader, or where no value of `V` reaches the carry
+(`loses_carry`). `kuna-cli/tests/reciprocal_carry_cli.rs` pins an ARM division whose last
+shift is predicated.
+
 **De-vectorized reductions** (`option devectorize`, default **off**) —
 `decompiler/crates/kuna-decomp/src/p3_dataflow/kuna_devectorize.rs
 (ActionDevectorize)`, in the fullloop tail beside the stack-guard and
