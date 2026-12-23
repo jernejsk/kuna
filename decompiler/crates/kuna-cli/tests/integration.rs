@@ -1329,3 +1329,6 @@ mod entry_garbage_cli;
 mod object_constants_cli;
 #[path = "written_for_a_call_cli.rs"]
 mod written_for_a_call_cli;
+
+#[path = "stack_store_halves_cli.rs"]
+mod stack_store_halves_cli;
