@@ -1217,3 +1217,6 @@ mod raw_pool_constants_cli;
 
 #[path = "one_record_cli.rs"]
 mod one_record_cli;
+
+#[path = "number_field_cli.rs"]
+mod number_field_cli;

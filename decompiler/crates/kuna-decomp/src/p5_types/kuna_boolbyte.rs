@@ -157,8 +157,8 @@ pub fn truth_value_type(
 /// and a caller would pass `x != 0`.
 pub fn number_not_bool(data: &Funcdata, vn: VarnodeId, voted: Rc<Datatype>) -> Rc<Datatype> {
     let byte = voted.get_metatype() == type_metatype::TYPE_BOOL
-        && data.vbank().get(vn).is_some_and(|v| !v.is_type_lock() && v.get_size() == 1)
-        && if data.vbank().get(vn).is_some_and(|v| v.is_input()) { computed_with(data, vn) } else { worked_out(data, vn) };
+        && data.vbank().get(vn).is_some_and(|v| !v.is_type_lock() && v.get_size() == 1 && v.get_nz_mask() > 1)
+        && (computed_with(data, vn) || data.vbank().get(vn).is_some_and(|v| !v.is_input()) && worked_out(data, vn));
     if !byte {
         return voted;
     }
@@ -184,7 +184,7 @@ fn worked_out(data: &Funcdata, vn: VarnodeId) -> bool {
             OpCode::CPUI_SUBPIECE => seen.extend(op.get_in(0)),
             OpCode::CPUI_INT_ADD | OpCode::CPUI_INT_SUB | OpCode::CPUI_INT_MULT | OpCode::CPUI_INT_2COMP | OpCode::CPUI_INT_NEGATE
             | OpCode::CPUI_INT_LEFT | OpCode::CPUI_INT_RIGHT | OpCode::CPUI_INT_SRIGHT | OpCode::CPUI_INT_DIV | OpCode::CPUI_INT_SDIV
-            | OpCode::CPUI_INT_REM | OpCode::CPUI_INT_SREM => return true,
+            | OpCode::CPUI_INT_REM | OpCode::CPUI_INT_SREM | OpCode::CPUI_INT_XOR | OpCode::CPUI_INT_AND | OpCode::CPUI_INT_OR => return true,
             _ => {}
         }
     }
@@ -216,7 +216,7 @@ fn computed_with(data: &Funcdata, start: VarnodeId) -> bool {
                 | OpCode::CPUI_INT_SEXT | OpCode::CPUI_INT_DIV | OpCode::CPUI_INT_SDIV | OpCode::CPUI_INT_REM | OpCode::CPUI_INT_SREM
                 | OpCode::CPUI_INT_RIGHT | OpCode::CPUI_INT_SRIGHT | OpCode::CPUI_INT_NEGATE => return true,
                 OpCode::CPUI_INT_LESS | OpCode::CPUI_INT_LESSEQUAL | OpCode::CPUI_INT_SLESS | OpCode::CPUI_INT_SLESSEQUAL => {
-                    if constant.is_some_and(|value| value > 1) {
+                    if constant.is_none_or(|value| value > 1) {
                         return true;
                     }
                 }
