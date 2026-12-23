@@ -1456,3 +1456,6 @@ mod wider_use_cli;
 
 #[path = "zero_shift_cli.rs"]
 mod zero_shift_cli;
+
+#[path = "nested_switch_break_cli.rs"]
+mod nested_switch_break_cli;

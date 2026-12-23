@@ -2248,6 +2248,11 @@ here — loop construction already tags back-edge gotos). *Failure:* an edge
 whose target is not exactly the innermost loop successor is left a real
 goto. Flipped on by DIV-10.
 
+(kuna) A `goto` to the exit of an outer switch becomes a `break` in a switch or loop that
+ends the case. The case then runs on to its own `break`, which it had none of while every
+way out was a `goto` (`ends_in_break`): without it the inner `break` led into the next
+case. `kuna-cli/tests/nested_switch_break_cli.rs` pins it.
+
 ### gotonext — jumps to where control goes anyway (Ghidra `gotoPrints`)
 
 `decompiler/crates/kuna-decomp/src/p8_structure/kuna_gotonext.rs
