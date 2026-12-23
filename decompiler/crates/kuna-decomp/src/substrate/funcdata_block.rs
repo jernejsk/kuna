@@ -1889,7 +1889,7 @@ impl Funcdata {
     }
 
     /// Immutable view of the jump-table vector (companion to `jumpvec_mut`).
-    fn jumpvec_ref(&self) -> &[crate::jumptable::JumpTable] {
+    pub(crate) fn jumpvec_ref(&self) -> &[crate::jumptable::JumpTable] {
         self.jumpvec_slice()
     }
 

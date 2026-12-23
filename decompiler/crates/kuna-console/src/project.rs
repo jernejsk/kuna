@@ -1007,6 +1007,7 @@ pub fn decompile_pulled(
                     // (kuna `gottailcall`) And whether a tail call to it loses nothing.
                     kuna_decomp::kuna_gottailcall::record(prog.arch_mut(), &park_entry, &fd);
                 }
+                kuna_decomp::kuna_rustabi::note_switches(prog.arch_mut(), &park_entry, &fd);
                 // (kuna `calleevote`) Record what this function passes at each call.
                 if prog.arch().kuna_calleevote.recording {
                     kuna_decomp::kuna_calleevote::record(prog.arch_mut(), &park_entry, &mut fd);

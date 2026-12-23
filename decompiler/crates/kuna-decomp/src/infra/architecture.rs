@@ -1649,6 +1649,8 @@ pub struct Architecture {
     /// ([`ActionContext::deadline`](crate::action::ActionContext)).  Always
     /// `None` when no budget is set.
     pub kuna_fn_deadline: Option<std::time::Instant>,
+    /// (kuna `calleeretpreserves`) Where the switches of decompiled functions go.
+    pub kuna_switches: Rc<crate::kuna_rustabi::Switches>,
     /// (kuna `rustabi`) Per-image cache of the callee-body probe
     /// ([`crate::kuna_rustabi::probe_callee_return_writes`]), keyed by the
     /// callee's `(space index, entry offset)`.  Each distinct function body is
@@ -3116,6 +3118,7 @@ impl Architecture {
             present_lessequal: false,
             kuna_fn_budget: None,   // (kuna) decompile-all watchdog: no budget by default
             kuna_fn_deadline: None, // (kuna) set per drive from kuna_fn_budget
+            kuna_switches: Rc::default(),
             kuna_callee_write_cache: std::collections::HashMap::new(),
             kuna_callkeep: Default::default(),
             kuna_wide: crate::kuna_bejoin::WideCache::default(),

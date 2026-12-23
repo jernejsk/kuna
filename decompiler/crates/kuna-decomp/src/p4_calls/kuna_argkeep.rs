@@ -213,7 +213,7 @@ pub fn seed(arch: &mut Architecture, data: &mut Funcdata) {
     }
     for (entry, r) in wanted {
         let Some(sp) = entry.get_space() else { continue };
-        let tree = crate::p4_calls::kuna_callkeep::read_register_tree(arch, &entry, userops, r);
+        let tree = crate::p4_calls::kuna_callkeep::read_register_tree(arch, &entry, &userops, r);
         data.kuna_set_argkeep_tree((sp.get_index(), entry.get_offset(), r), tree);
     }
 }

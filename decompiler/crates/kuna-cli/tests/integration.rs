@@ -1284,3 +1284,6 @@ mod device_read_return_cli;
 mod unnamed_format_cli;
 #[path = "one_record_cli.rs"]
 mod one_record_cli;
+
+#[path = "kept_argument_cli.rs"]
+mod kept_argument_cli;
