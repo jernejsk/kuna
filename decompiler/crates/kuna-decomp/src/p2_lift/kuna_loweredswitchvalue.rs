@@ -348,7 +348,19 @@ fn classify_value(
             }
             verdict.or(Some(InputVerdict::Unknown))
         }
-        _ => Some(InputVerdict::Unknown),
+        Observed::Named(_) => Some(InputVerdict::Unknown),
+        // A narrower value extended to the switch's width is a wrong dispatch when it is
+        // not even the low bytes of the recorded one.
+        Observed::Opaque => {
+            let inner = data.vbank().get(vn).and_then(|v| v.get_def()).and_then(|d| data.obank().get(d))
+                .filter(|op| matches!(op.code(), OpCode::CPUI_INT_ZEXT | OpCode::CPUI_INT_SEXT))
+                .and_then(|op| op.get_in(0));
+            let width = inner.and_then(|inner| data.vbank().get(inner)).map(|v| v.get_size()).filter(|&width| width < size);
+            match inner.zip(width).and_then(|(inner, width)| classify_value(data, inner, recorded, width, seen)) {
+                Some(InputVerdict::Differs) => Some(InputVerdict::Differs),
+                _ => Some(InputVerdict::Unknown),
+            }
+        }
     }
 }
 

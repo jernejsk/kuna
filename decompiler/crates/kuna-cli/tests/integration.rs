@@ -1368,3 +1368,6 @@ mod guard_above_a_loop_cli;
 mod joined_constant_switch_cli;
 #[path = "jump_target_garbage_cli.rs"]
 mod jump_target_garbage_cli;
+
+#[path = "lowered_switch_value_cli.rs"]
+mod lowered_switch_value_cli;
