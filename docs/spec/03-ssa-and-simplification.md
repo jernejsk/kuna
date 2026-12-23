@@ -4559,6 +4559,15 @@ register, computes with all of it, and returns a byte. The upper part of `eax`, 
 ones. Where only an upper part is read and the joined value is not returned as it is, it
 reads as zero (`kuna_entrygarbage.rs (RuleEntryGarbage)`).
 `kuna-cli/tests/entry_garbage_cli.rs` pins it.
+(kuna) **A constant kept in a register across a call.** gcc loads a table's address once
+and keeps it in `r8` over calls to functions it knows to leave `r8` alone. The effect of
+the call hid the constant, and the jump behind it had no table. Where an addition or a
+load reads the register and nothing has written it since, the call kept it, as the
+operation would compute with garbage otherwise. That operand becomes the constant
+(`decompiler/crates/kuna-decomp/src/p3_dataflow/kuna_keptconst.rs (RuleKeptConst)`). An
+argument is left as it is, since a stale register behind a call is often no argument.
+`kuna-cli/tests/kept_constant_cli.rs` pins it.
+
 (kuna) **More reciprocals, and bits tested in place** (always on;
 `decompiler/crates/kuna-decomp/src/p3_dataflow/kuna_arithidiom.rs`). `RuleArithIdiom`
 runs beside `divopt` and `modopt` in the repeated analysis pool and reads the shapes
