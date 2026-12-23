@@ -1203,3 +1203,6 @@ mod bool_argument_cli;
 
 #[path = "handed_on_register_cli.rs"]
 mod handed_on_register_cli;
+
+#[path = "split_register_argument_cli.rs"]
+mod split_register_argument_cli;

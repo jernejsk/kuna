@@ -93,18 +93,46 @@ pub fn widen_to_callee(data: &mut Funcdata) -> int4 {
                             && entry.justified_contain(part.get_addr(), part.get_size()) == 0
                     })
             });
-            found.extend(wider.map(|(whole, width, _)| (fc.get_op(), slot, whole.clone(), *width)));
+            let register = |whole: &Address, width: int4| {
+                let entries = fc.proto().model().input().get_entry();
+                entries.iter().filter(|entry| entry.justified_contain(whole, width) == 0).map(|entry| entry.get_size()).max().unwrap_or(width)
+            };
+            found.extend(wider.map(|(whole, width, _)| (fc.get_op(), slot, whole.clone(), *width, register(whole, *width))));
         }
     }
     let mut changed = 0;
-    for (call, slot, whole, width) in found {
-        if data.find_varnode_input(width, &whole).is_none() && data.adjust_input_varnodes(&whole, width).is_err() {
-            continue;
+    for (call, slot, whole, width, register) in found {
+        // A copy of the register that nothing reads any more is in the way.
+        for wider in [4, 8].into_iter().filter(|&wider| wider > width) {
+            if let Some(unread) = data.find_varnode_input(wider, &whole).filter(|&vn| data.vbank().get(vn).is_some_and(|v| v.has_no_descend())) {
+                let _ = data.delete_varnode(unread);
+            }
         }
-        let Some(input) = data.find_varnode_input(width, &whole) else { continue };
+        let mut input = data.find_varnode_input(width, &whole);
+        if input.is_none() && data.adjust_input_varnodes(&whole, width).is_ok() {
+            input = data.find_varnode_input(width, &whole);
+        }
+        // Another part of the register is read as well, so take all of it.
+        if input.is_none() && !whole.is_big_endian() && (data.find_varnode_input(register, &whole).is_some() || data.adjust_input_varnodes(&whole, register).is_ok()) {
+            input = data.find_varnode_input(register, &whole).and_then(|all| low_part(data, all, width, call));
+        }
+        let Some(input) = input else { continue };
         changed += int4::from(data.op_set_input(call, input, slot).is_ok());
     }
     changed
+}
+
+/// The low `width` bytes of `all`, taken in front of `call`.
+fn low_part(data: &mut Funcdata, all: VarnodeId, width: int4, call: crate::context::OpId) -> Option<VarnodeId> {
+    let at = data.obank().get(call)?.get_addr().clone();
+    let cut = data.new_op(2, at);
+    data.op_set_opcode_code(cut, OpCode::CPUI_SUBPIECE);
+    let zero = data.new_constant(4, 0);
+    data.op_set_input(cut, all, 0).ok()?;
+    data.op_set_input(cut, zero, 1).ok()?;
+    let part = data.new_unique_out(width, cut).ok()?;
+    data.op_insert_before(cut, call);
+    Some(part)
 }
 
 /// The piece trial `i` of `fc` reads and the incoming register it is the low
