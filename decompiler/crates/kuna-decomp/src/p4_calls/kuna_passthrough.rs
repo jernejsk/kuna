@@ -335,13 +335,21 @@ fn stated_width_any(data: &Funcdata, fc: &FuncCallSpecs, addr: &Address, size: i
     let read = if stated.arity_sound {
         takes(addr, size, false)
     } else {
+        // A parameter the body never reads is only there for the place of `addr` behind it.
+        let place = stated.inputs.iter().position(|(a, _, _)| a == addr);
+        let unread = data.kuna_callee_entry_dead(entry).filter(|callee| callee.is_complete());
+        let fills = |a: &Address, s: int4| {
+            stated.inputs.iter().position(|(b, _, _)| b == a) < place
+                && general_purpose(fc.proto(), a, s)
+                && unread.is_some_and(|callee| callee.never_takes(a, s))
+        };
         let named = |same_file: bool| {
             let file = if same_file { register_file(fc.proto(), addr, size) } else { None };
             stated
                 .inputs
                 .iter()
                 .filter(|(a, s, _)| is_register(a) && (!same_file || register_file(fc.proto(), a, *s) == file))
-                .all(|(a, s, _)| takes(a, *s, true))
+                .all(|(a, s, _)| takes(a, *s, true) || fills(a, *s))
         };
         takes(addr, size, true) && (named(false) || named(true))
     };
@@ -589,6 +597,11 @@ fn return_only(proto: &crate::fspec::FuncProto, addr: &Address, size: int4) -> b
 pub(crate) fn set_up_as_variadic(data: &Funcdata, idx: int4) -> bool {
     let fc = data.get_call_specs(idx);
     let proto = fc.proto();
+    // A stated list without `...` settles it. Its parameters are narrower than their
+    // registers, so a wider write of one would pass for the return value's.
+    if fc.is_input_locked() && !fc.is_dotdotdot() {
+        return false;
+    }
     let mut cur = data.op_previous_op(fc.get_op());
     // The instruction whose ops have read the register so far. Walking back, an
     // instruction's flag computation is reached BEFORE the write it derives
@@ -2301,6 +2314,9 @@ pub struct PendingPassThrough {
     /// The callee stated nothing and the caller loaded the register its body
     /// run stops at ([`body_boundary_loaded`]).
     pub body_blocked: bool,
+    /// The candidates that are the caller's own computation, in a register the callee
+    /// states and never reads. One only holds the place of a parameter behind it.
+    pub fillers: Vec<Address>,
 }
 
 impl PendingPassThrough {
@@ -2327,12 +2343,22 @@ pub fn capture(fc: &mut FuncCallSpecs, data: &Funcdata) -> Option<PendingPassThr
     let op = fc.get_op();
     let mut candidates: Vec<(Address, int4, VarnodeId)> = Vec::new();
     let mut retire: Vec<int4> = Vec::new();
+    let mut fillers: Vec<Address> = Vec::new();
     for i in 0..fc.active_input().get_num_trials() {
         let t = fc.active_input().get_trial(i);
-        if t.is_used() || t.is_definitely_not_used() || t.is_unref() || t.get_slot() < 1 {
+        if t.is_used() || t.is_unref() || t.get_slot() < 1 {
             continue;
         }
         let (addr, size) = (t.get_address().clone(), t.get_size());
+        let held = data.obank().get(op).and_then(|o| o.get_in(t.get_slot()));
+        if let Some((vn, width)) = held.and_then(|vn| Some((vn, unread_width(data, fc, vn, &addr, size)?))) {
+            fillers.push(addr.clone());
+            candidates.push((addr, width, vn));
+            continue;
+        }
+        if t.is_definitely_not_used() {
+            continue;
+        }
         if claimed_range(data, &addr, size) {
             retire.push(i);
         }
@@ -2347,8 +2373,25 @@ pub fn capture(fc: &mut FuncCallSpecs, data: &Funcdata) -> Option<PendingPassThr
     for i in retire {
         fc.get_active_input().get_trial_mut(i).mark_no_use();
     }
-    let body_blocked = !candidates.is_empty() && body_boundary_loaded(fc, data);
-    (!candidates.is_empty()).then_some(PendingPassThrough { op, candidates, body_blocked })
+    if candidates.len() == fillers.len() {
+        return None;
+    }
+    let body_blocked = body_boundary_loaded(fc, data);
+    Some(PendingPassThrough { op, candidates, body_blocked, fillers })
+}
+
+/// The stated width of the parameter at `[addr, addr+size)` when the callee's body never
+/// reads it and the caller computed `vn` there.
+fn unread_width(data: &Funcdata, fc: &FuncCallSpecs, vn: VarnodeId, addr: &Address, size: int4) -> Option<int4> {
+    let entry = fc.get_entry_address();
+    let stated = data.kuna_protoorder_types(entry).filter(|stated| stated.arity_sound)?;
+    let callee = data.kuna_callee_entry_dead(entry).filter(|callee| callee.is_complete())?;
+    let computed = data.vbank().get(vn)?.get_def().and_then(|def| data.obank().get(def)).is_some_and(|def| {
+        !matches!(def.code(), OpCode::CPUI_INDIRECT | OpCode::CPUI_MULTIEQUAL | OpCode::CPUI_CALL | OpCode::CPUI_CALLIND)
+    });
+    let (_, width, _) = stated.inputs.iter().find(|(a, _, _)| a == addr)?;
+    let unread = computed && *width == size && general_purpose(fc.proto(), addr, size) && callee.never_takes(addr, size);
+    unread.then_some(size)
 }
 
 /// Is `vn`, read by the call `fc` at `[addr, addr+size)`, the function's own
@@ -2474,6 +2517,9 @@ fn extend_one(data: &mut Funcdata, p: &PendingPassThrough) -> bool {
             }
         }
     }
+    while picked.last().is_some_and(|&k| p.fillers.contains(&offered[k])) {
+        picked.pop();
+    }
     let added: Vec<(Address, int4, VarnodeId)> = picked.into_iter().map(|k| p.candidates[k].clone()).collect();
     if added.is_empty() || (from_body && (p.body_blocked || have.len() + added.len() != stated.len())) {
         return false;
@@ -2488,7 +2534,8 @@ fn extend_one(data: &mut Funcdata, p: &PendingPassThrough) -> bool {
             .vbank()
             .get(vn)
             .filter(|v| {
-                (v.is_input() && *v.get_addr() == addr)
+                p.fillers.contains(&addr)
+                    || (v.is_input() && *v.get_addr() == addr)
                     || forwarded_own_input(data, vn, &addr, v.get_size())
                     || forwarded_call_result(data, p.op, vn, &addr, v.get_size())
                     || crate::kuna_armfloatargs::is_forwarded_input(data, vn, &addr, width)
