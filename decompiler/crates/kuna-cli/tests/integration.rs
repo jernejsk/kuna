@@ -1197,3 +1197,6 @@ mod memstated_round_trip;
 mod guardwin_round_trip;
 #[path = "varhomes_cli.rs"]
 mod varhomes_cli;
+
+#[path = "stack_only_parameter_cli.rs"]
+mod stack_only_parameter_cli;

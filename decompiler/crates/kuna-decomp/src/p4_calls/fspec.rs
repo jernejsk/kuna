@@ -1373,6 +1373,9 @@ pub struct ParamActive {
     /// recovery, with the register-gap tolerance enabled?  Set by
     /// `ActionInputPrototype`; see [`crate::p4_calls::kuna_inputparamgap`].
     own_input_gap: bool,
+    /// (kuna) `inputparamgap`: with [`Self::own_input_gap`], does the tolerance reach
+    /// the incoming stack arguments, on an ABI without a home area?
+    own_stack_gap: bool,
     /// (kuna) `stackarggap`: may an UNREFERENCED argument register end this CALL
     /// SITE's argument list when the next slot is on the stack?  Set by
     /// `ActionActiveParam`; see [`crate::p4_calls::kuna_stackarggap`].
@@ -1422,6 +1425,7 @@ impl ParamActive {
             join_reverse: false,
             vararg_stack_split: false, // (kuna) varargstackargs
             own_input_gap: false,      // (kuna) inputparamgap
+            own_stack_gap: false,      // (kuna) inputparamgap
             stack_arg_gap: false,      // (kuna) stackarggap
             callee_reads_registers: false, // (kuna) calleereginputs
             forwarded_stack: false,    // (kuna) passthrough
@@ -1557,6 +1561,16 @@ impl ParamActive {
     /// site's trials keep the upstream chain rule.
     pub fn set_own_input_gap(&mut self, val: bool) {
         self.own_input_gap = val;
+    }
+
+    /// (kuna) `inputparamgap`: does the tolerance reach the incoming stack arguments?
+    pub fn is_own_stack_gap(&self) -> bool {
+        self.own_stack_gap
+    }
+
+    /// (kuna) `inputparamgap`: see [`Self::is_own_stack_gap`].
+    pub fn set_own_stack_gap(&mut self, val: bool) {
+        self.own_stack_gap = val;
     }
 
     /// (kuna) `stackarggap`: may an unreferenced argument register end this call

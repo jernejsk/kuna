@@ -118,6 +118,15 @@
 //!    trials also keeps the existing hole-filling tail loop inside the register
 //!    file, so the reach of this option is bounded by the ABI — six parameters on
 //!    x86-64 SysV, four on Win64.
+//!
+//!    That measurement is about the home area. Where the ABI has none, the bytes
+//!    above the return address are the caller's outgoing arguments and nothing
+//!    else, so a word read there before it is written was passed: i386
+//!    `f(u64 a, S *p, char b, int c)` that uses only `b` and `c` printed as
+//!    `f(void)` reading two locals nothing assigns, and an ARM function that uses
+//!    only its fifth parameter the same. There
+//!    ([`ParamActive::is_own_stack_gap`]) a stack trial behind at most
+//!    [`MAX_STACK_GAP`] unused slots is protected too.
 //! 3. **No new way to score a trial active.** This never marks a trial active
 //!    that was not already active; it only stops an unused run from cancelling
 //!    one. A register the body does not read before writing is still not a
@@ -125,6 +134,7 @@
 
 use kuna_base::marshal::ElementId;
 
+use crate::dtype::type_class;
 use crate::fspec::{ParamActive, ParamEntry, ParamTrial};
 
 /// Marshaling element `<inputparamgap>` (kuna 4000+ range; 4140 was the previous
@@ -148,9 +158,46 @@ pub fn trial_is_protected(
         return false;
     }
     match trial.get_entry() {
-        Some(e) => entries[e].is_exclusion(),
+        Some(e) if entries[e].is_exclusion() => true,
+        Some(_) => active.is_own_stack_gap() && gap_allows(active, trial, entries) && !floats_full(active, entries),
         None => false,
     }
+}
+
+/// The unused slots an incoming stack argument may lie behind. A function that
+/// ignores more parameters than this in a row is less likely than a structure passed
+/// by value, whose untouched words are no parameters.
+const MAX_STACK_GAP: usize = 8;
+
+/// Is every floating-point argument register taken? The next such argument is on the
+/// stack then, however many integer registers are unused before it.
+fn floats_full(active: &ParamActive, entries: &[ParamEntry]) -> bool {
+    let float = |entry: &ParamEntry| entry.is_exclusion() && entry.get_type() == type_class::TYPECLASS_FLOAT;
+    let taken = (0..active.get_num_trials())
+        .map(|i| active.get_trial(i))
+        .filter(|trial| trial.is_active() && trial.get_entry().is_some_and(|entry| float(&entries[entry])))
+        .count();
+    taken > 0 && taken >= entries.iter().filter(|entry| float(entry)).count()
+}
+
+/// The slots a function that reads no argument register may ignore: a fifth parameter
+/// behind the four registers of ARM or MIPS. With six or eight registers unread, the
+/// convention passes everything on the stack.
+const MAX_REGISTER_GAP: usize = 4;
+
+/// Do few enough unused slots stand right before `trial`? The floating-point registers
+/// are no slots of an integer argument.
+fn gap_allows(active: &ParamActive, trial: &ParamTrial, entries: &[ParamEntry]) -> bool {
+    let trials: Vec<_> = (0..active.get_num_trials()).map(|i| active.get_trial(i)).collect();
+    let at = trials.iter().position(|&other| std::ptr::eq(other, trial)).unwrap_or(0);
+    let entry = |trial: &ParamTrial| trial.get_entry().map(|entry| &entries[entry]);
+    let register = |trial: &ParamTrial| entry(trial).is_some_and(ParamEntry::is_exclusion);
+    let float = |trial: &ParamTrial| {
+        register(trial) && entry(trial).is_some_and(|entry| entry.get_type() == type_class::TYPECLASS_FLOAT)
+    };
+    let unused = trials[..at].iter().rev().take_while(|trial| !trial.is_active()).filter(|trial| !float(trial)).count();
+    let reads_register = trials.iter().any(|trial| trial.is_active() && register(trial));
+    unused <= if reads_register { MAX_STACK_GAP } else { MAX_REGISTER_GAP }
 }
 
 #[cfg(test)]
