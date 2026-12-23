@@ -4552,6 +4552,13 @@ shifted into the high half is followed through its 4-byte register as well, so
 the first step keeps that form when its dividend is a constant.
 `tests/stages/kuna-divnarrow.xml` pins each shape.
 
+
+(kuna) **What an i386 scratch register holds at entry.** gcc writes the low part of a
+register, computes with all of it, and returns a byte. The upper part of `eax`, `ecx` or
+`edx` that the caller, or a call, left there became a parameter in front of the real
+ones. Where only an upper part is read and the joined value is not returned as it is, it
+reads as zero (`kuna_entrygarbage.rs (RuleEntryGarbage)`).
+`kuna-cli/tests/entry_garbage_cli.rs` pins it.
 (kuna) **More reciprocals, and bits tested in place** (always on;
 `decompiler/crates/kuna-decomp/src/p3_dataflow/kuna_arithidiom.rs`). `RuleArithIdiom`
 runs beside `divopt` and `modopt` in the repeated analysis pool and reads the shapes

@@ -1200,3 +1200,6 @@ mod varhomes_cli;
 
 #[path = "arith_idioms_cli.rs"]
 mod arith_idioms_cli;
+
+#[path = "entry_garbage_cli.rs"]
+mod entry_garbage_cli;

@@ -437,6 +437,7 @@ pub fn universal_sched(
         // (kuna) after modopt, so a constant remainder is recognized first.
         rrow!("divnarrow", "analysis", crate::kuna_divnarrow::RuleDivNarrow::new("analysis")),
         rrow!("arithidiom", "analysis", crate::kuna_arithidiom::RuleArithIdiom::new("analysis")),
+        rrow!("entrygarbage", "analysis", crate::kuna_entrygarbage::RuleEntryGarbage::new("analysis")),
         rrow!("signmod2nopt", "analysis", crate::ruleaction_7::RuleSignMod2nOpt),
         rrow!("signmod2nopt2", "analysis", crate::ruleaction_7::RuleSignMod2nOpt2),
         rrow!("signmod2opt", "analysis", crate::ruleaction_7::RuleSignMod2Opt),
