@@ -1243,6 +1243,11 @@ fn is_pointer(
     // rampoint, 1, Address())` — routed through `glb`'s frozen global-scope snapshot.
     let invalid = Address::new_invalid();
     let entry = glb.query_container_global(&rampoint, 1, &invalid)?;
+    // (kuna) `x - 0xfff8` is no `&H_SupervisorCall[x]`: a vector that the processor
+    // specification names is no place in an image that holds nothing there.
+    if entry.entry_addr == rampoint && glb.pspec_vectors.contains(&rampoint.get_offset()) && glb.get_load_image_value(&rampoint, 1).is_err() {
+        return None;
+    }
     if let Some(ptr_type) = entry.symbol_type.as_ref() {
         if ptr_type.get_metatype() == type_metatype::TYPE_ARRAY {
             if let Some(base) = ptr_type.get_array_base() {

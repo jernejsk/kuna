@@ -767,6 +767,10 @@ read --json` lists every other segment that declares a listed address in its
 (`decompiler/crates/kuna-cli/src/disassemble/provenance.rs`), so the choice is
 visible rather than silent.
 
+(kuna) `ActionConstantPtr` binds no constant to a vector that the processor specification
+names where the image holds nothing: `x - 0xfff8` printed as `&(&H_SupervisorCall)[x]`.
+`kuna-cli/tests/vector_constant_cli.rs` pins it.
+
 **Character sanitizing** (`symbolnamechars`, `off|safe|ident`, default `safe`;
 `decompiler/crates/kuna-decomp/src/p0_knowledge/kuna_symbolnamechars.rs`) is the
 last step of that name reduction, and it is the only one that treats the name as

@@ -2541,6 +2541,8 @@ pub struct Architecture {
     /// code-space label such as ARM's `Reset` at 0 is not kept, so a call to an
     /// unresolved weak function at 0 does not print as the reset vector.
     pspec_symbols: std::collections::HashMap<(int4, uintb), String>,
+    /// The offsets of those in the default code space.
+    pspec_vectors: Rc<std::collections::BTreeSet<uintb>>,
     /// (kuna, Phase 3) Raw `<coretypes>` XML (the fourth ghidra-mode
     /// registerProgram spec document), set by [`Self::set_coretypes_xml`]
     /// before [`init_post_engine`](Architecture::init_post_engine) so
@@ -3259,6 +3261,7 @@ impl Architecture {
             pspec_xml: None,
             aarch64_userop_lib: false,
             pspec_symbols: std::collections::HashMap::new(),
+            pspec_vectors: Rc::default(),
             coretypes_xml: None,
             split_records: Vec::new(),
             kuna_drive_depth: std::rc::Rc::new(std::cell::Cell::new(0)),
@@ -4292,6 +4295,7 @@ impl Architecture {
             ctx.float_globals_pending = self.kuna_float_globals.is_none() && self.kuna_float_scan.is_some();
         }
         ctx.bool_byte = self.bool_byte; // (kuna) boolbyte
+        ctx.pspec_vectors = Rc::clone(&self.pspec_vectors);
         ctx.unknown_byte_is_char =
             self.realtypes && self.print.out_lang() == crate::kuna_lang::OutLang::C;
         ctx.unknown_is_integer =
@@ -6680,6 +6684,8 @@ impl Architecture {
                 let code = self.manage().get_default_code_space().map(|c| c.get_index());
                 if code != Some(spc.get_index()) {
                     self.pspec_symbols.insert((spc.get_index(), addr.get_offset()), name.clone());
+                } else {
+                    Rc::make_mut(&mut self.pspec_vectors).insert(addr.get_offset());
                 }
             }
             last_addr = addr;

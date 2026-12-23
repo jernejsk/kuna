@@ -1203,3 +1203,6 @@ mod arith_idioms_cli;
 
 #[path = "natural_ops_cli.rs"]
 mod natural_ops_cli;
+
+#[path = "vector_constant_cli.rs"]
+mod vector_constant_cli;
