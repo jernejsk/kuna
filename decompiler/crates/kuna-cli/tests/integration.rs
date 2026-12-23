@@ -1269,3 +1269,6 @@ mod sized_prologue_cli;
 
 #[path = "reciprocal_carry_cli.rs"]
 mod reciprocal_carry_cli;
+
+#[path = "seen_truncation_cli.rs"]
+mod seen_truncation_cli;
