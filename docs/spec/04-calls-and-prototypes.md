@@ -3060,6 +3060,15 @@ classified:
   extend an `int` argument themselves, so there the call writes the register
   and keeps `ext_i2((long)(int)n,7)`.
 
+  Where another part of the register is read as well, the whole register becomes the
+  parameter and the call takes its low part: `kuna-cli/tests/split_register_argument_cli.rs`.
+- (kuna) **An unread parameter keeps its place**
+  (`decompiler/crates/kuna-decomp/src/p4_calls/kuna_unreadplace.rs (hold)`, always on).
+  clang sets no register for a parameter that the callee never reads, and
+  `h(anything, b)` printed as `h(b)`. A register that the callee states and its whole body
+  never takes, in front of one that the caller does pass, gets a zero.
+  `kuna-cli/tests/unread_place_cli.rs` pins it.
+
 - **Callee-body evidence** (kuna, `decompiler/crates/kuna-decomp/src/p4_calls/kuna_calleedeadarg.rs`):
   every test above reasons on the *caller's* side of the call, and on that side
   a live argument register at an unprototyped callee is exactly what a real
