@@ -1453,3 +1453,6 @@ mod number_not_bool_cli;
 mod unsigned_operand_cli;
 #[path = "signed_join_cli.rs"]
 mod signed_join_cli;
+
+#[path = "narrow_result_cli.rs"]
+mod narrow_result_cli;
