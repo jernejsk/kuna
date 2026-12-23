@@ -1393,3 +1393,5 @@ mod restarted_table_cli;
 mod settled_table_cli;
 #[path = "leftovers_on_a_path_cli.rs"]
 mod leftovers_on_a_path_cli;
+#[path = "jumped_with_register_cli.rs"]
+mod jumped_with_register_cli;

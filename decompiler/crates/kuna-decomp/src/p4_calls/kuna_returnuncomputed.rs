@@ -473,6 +473,45 @@ fn reciprocal_low(data: &Funcdata, hi: VarnodeId, lo: VarnodeId) -> bool {
     false
 }
 
+/// Does the upper half `vn` of a pair hold on some path the table entry, or the address, that
+/// a switch jumped with? `ldrb r1,[r0,r1]; add pc,pc,r1,lsl #2` leaves the entry in `r1`.
+fn jumped_through(data: &Funcdata, vn: VarnodeId) -> bool {
+    let op_of = |id: OpId| data.obank().get(id).filter(|op| !op.is_dead());
+    let jumps = |vn: VarnodeId| {
+        let mut work = vec![(vn, 0)];
+        while let Some((vn, depth)) = work.pop() {
+            for op in data.vbank().get(vn).into_iter().flat_map(|v| v.descend_iter()).filter_map(op_of) {
+                match op.code() {
+                    OpCode::CPUI_BRANCHIND => return true,
+                    OpCode::CPUI_COPY | OpCode::CPUI_CAST | OpCode::CPUI_INT_ZEXT | OpCode::CPUI_INT_SEXT | OpCode::CPUI_INT_ADD
+                    | OpCode::CPUI_INT_MULT | OpCode::CPUI_INT_LEFT | OpCode::CPUI_PTRADD | OpCode::CPUI_PTRSUB if depth < 6 => {
+                        work.extend(op.get_out().map(|out| (out, depth + 1)))
+                    }
+                    _ => {}
+                }
+            }
+        }
+        false
+    };
+    let (mut work, mut seen) = (vec![vn], Vec::new());
+    while let Some(vn) = work.pop() {
+        if seen.contains(&vn) || seen.len() > 32 {
+            continue;
+        }
+        seen.push(vn);
+        let Some(op) = data.vbank().get(vn).and_then(|v| v.get_def()).and_then(op_of) else { continue };
+        if crate::p2_lift::kuna_tablerowlabels::is_table_entry(data, vn) {
+            return true;
+        }
+        match op.code() {
+            OpCode::CPUI_COPY | OpCode::CPUI_MULTIEQUAL => work.extend((0..op.num_input()).filter_map(|slot| op.get_in(slot))),
+            OpCode::CPUI_LOAD | OpCode::CPUI_INT_ZEXT | OpCode::CPUI_INT_SEXT | OpCode::CPUI_INT_ADD if jumps(vn) => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
 /// Does the upper half `vn` of an i386 pair still hold on some path what `edx` held at
 /// entry, which nothing else reads? A function that takes an argument in `edx` takes one
 /// in `eax` first, so without that one the rest is the caller's leftover, and what the
@@ -581,7 +620,7 @@ pub fn strip_uncomputed_return_piece(data: &mut Funcdata) -> bool {
         };
         let hi_slot = slot_storage(data, whole, lo_size, hi_size).unwrap_or(hi_addr);
         let lo_slot = slot_storage(data, whole, 0, lo_size).unwrap_or(lo_addr);
-        let found = data.get_arch().x86_32_slots && left_as_found(data, hi) && crate::kuna_retcallhalf::in_pair_second(data, &hi_slot, hi_size);
+        let found = spans_two_locations(data, whole) && jumped_through(data, hi) || data.get_arch().x86_32_slots && left_as_found(data, hi) && crate::kuna_retcallhalf::in_pair_second(data, &hi_slot, hi_size);
         let hi_placed = !found
             && !cleanup(data, &hi_slot, hi_size)
             && !argument_slot(data, hi)
