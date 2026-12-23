@@ -2334,8 +2334,13 @@ impl JumpBasicModel {
         {
             (CircleRange::new(0, 2, 1, 1), 1) // Only 0 or 1 possible
         } else {
-            let max_value = JumpBasic::get_max_value(fd, vn);
+            let mut max_value = JumpBasic::get_max_value(fd, vn);
             let stride = JumpBasic::get_stride(fd, vn);
+            // (kuna) `x & 5` is at most 5: its table ends there, not at 8.
+            let mask = JumpBasic::switch_nz_mask(fd, vn);
+            if max_value != 0 && stride < 32 && mask + (stride as uintb) < max_value {
+                max_value = mask + stride as uintb;
+            }
             (CircleRange::new(0, max_value, v.get_size(), stride), stride)
         }
     }
@@ -2384,6 +2389,38 @@ impl JumpBasicModel {
             }
             i += 1;
         }
+    }
+
+    /// (kuna) Leave out the values that a mask rules out: `x & 5` is 0, 1, 4 or 5. clang
+    /// points the rows of the others past the end of the function.
+    fn skip_masked_out(&mut self, fd: &Funcdata) {
+        let vn = self.path_meld.get_varnode(self.varnode_index);
+        let masked = fd.vbank().get(vn).and_then(|v| v.get_def()).and_then(|def| fd.obank().get(def)).filter(|op| op.code() == OpCode::CPUI_INT_AND)
+            .and_then(|op| op.get_in(1)).and_then(|mask| fd.vbank().get(mask)).is_some_and(|mask| mask.is_constant());
+        let mask = JumpBasic::switch_nz_mask(fd, vn);
+        let size = self.jrange().get_size();
+        if !masked || mask & mask.wadd(1) == 0 || !(2..=256).contains(&size) {
+            return;
+        }
+        let (mut range, mut values) = (self.jrange().clone_box(), Vec::new());
+        let mut more = range.initialize_for_reading();
+        while more && values.len() as uintb <= size {
+            values.push(range.get_value());
+            more = range.next().unwrap_or(false);
+        }
+        let start = self.jrange().get_start_op();
+        let count = values.len();
+        values.retain(|value| value & !mask == 0);
+        if values.len() == count || values.len() < 2 {
+            return;
+        }
+        let mut exact = JumpValuesRange::new();
+        exact.set_values(values);
+        exact.set_start_vn(vn);
+        if let Some(op) = start {
+            exact.set_start_op(op);
+        }
+        self.jrange = Some(Box::new(exact));
     }
 
     /// (kuna) Does a guard of the switch, rather than the selector's width,
@@ -2521,6 +2558,7 @@ impl JumpBasicModel {
     ) -> KunaResult<()> {
         self.analyze_guards(fd, rootbl, pathout, indirect);
         self.find_smallest_normal(fd, matchsize, self.path_meld.num_common_varnode());
+        self.skip_masked_out(fd);
         let sz = self.jrange().get_size();
         if sz > maxtablesize as uintb && self.path_meld.num_common_varnode() == 1 {
             // Check for jump through readonly variable.

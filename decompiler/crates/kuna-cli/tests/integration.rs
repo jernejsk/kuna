@@ -1203,3 +1203,6 @@ mod loop_switch_cli;
 
 #[path = "table_row_labels_cli.rs"]
 mod table_row_labels_cli;
+
+#[path = "masked_table_cli.rs"]
+mod masked_table_cli;
