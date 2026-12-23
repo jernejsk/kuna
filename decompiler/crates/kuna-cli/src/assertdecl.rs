@@ -176,6 +176,7 @@ pub(crate) fn console_form(
         Body::MmioMask { addr, size, mask, name } => {
             (Slot::Program, format!("map mmio-mask {addr:#x} {size} {mask:#x} {name}"))
         }
+        Body::Block { addr, size, name } => (Slot::Program, format!("map block {addr:#x}+{size:#x} {name}")),
         Body::Param { func, index, storage, decl } => match names_another(func, target) {
             Some(f) => (Slot::Program, format!("map param {f}::{index} {storage} {decl}")),
             None => (Slot::Function, format!("map param {index} {storage} {decl}")),

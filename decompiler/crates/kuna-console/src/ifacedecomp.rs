@@ -4151,6 +4151,19 @@ decomp_command!(
     }
 );
 
+decomp_command!(
+    /// Name the registers of one peripheral after it.
+    IfcRegisterBlock,
+    fn execute(&self, status: &mut IfaceStatus, s: &mut CommandStream) -> IfaceResult<()> {
+        let directive = crate::assertsyntax::parse_directive(&format!("block {}", s.rest()))
+            .map_err(IfaceError::parse)?;
+        let prog = dcp_mut(status)?.conf.as_mut()
+            .ok_or_else(|| IfaceError::execution("No load image present"))?;
+        crate::assertions::apply_one_program_scoped(prog, 0, &directive.body)
+            .map_err(IfaceError::execution)
+    }
+);
+
 // --- volatile / readonly (ifacedecomp.cc) ----------------------------------
 
 decomp_command!(

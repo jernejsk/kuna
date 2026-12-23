@@ -122,6 +122,10 @@ pub trait DatabaseArch {
     fn space_prefix(&self, _space: &AddrSpace) -> Option<&'static str> {
         None
     }
+    /// (kuna) The name of a device register by its block.
+    fn register_name(&self, _addr: u64) -> Option<String> {
+        None
+    }
 }
 
 // ===========================================================================
@@ -181,7 +185,7 @@ pub fn kuna_global_data_name(addr: &Address) -> String {
 fn kuna_global_data_name_in(arch: &dyn DatabaseArch, addr: &Address) -> String {
     match addr.get_space().and_then(|s| arch.space_prefix(s)) {
         Some(p) => format!("{p}_{}", kuna_bare_addr(addr)),
-        None => kuna_global_data_name(addr),
+        None => arch.register_name(addr.get_offset()).unwrap_or_else(|| kuna_global_data_name(addr)),
     }
 }
 

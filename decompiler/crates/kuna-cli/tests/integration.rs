@@ -1300,3 +1300,6 @@ mod two_word_switch_cli;
 mod whole_results_cli;
 #[path = "passed_through_arguments_cli.rs"]
 mod passed_through_arguments_cli;
+
+#[path = "register_list_cli.rs"]
+mod register_list_cli;

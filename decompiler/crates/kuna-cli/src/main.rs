@@ -28,6 +28,7 @@ mod interior;
 mod jobs;
 mod jsonfmt;
 mod kuna_allocrelease;
+mod kuna_registertext;
 mod kuna_svd;
 mod limits;
 mod listfile;

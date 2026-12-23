@@ -3573,6 +3573,12 @@ described by different field names in one register is not supplied. If
 several register views share an address, their widths and field masks must
 agree before a mask is supplied; the primary register name is still used.
 
+A `--svd` file that is no XML is a list of register blocks
+(`kuna_registertext.rs (directives)`): each block becomes a `volatile` and a `block`
+assertion, each register a `data` one. `Architecture::register_blocks` holds the blocks,
+and where a global has no symbol its name comes from there before `dat_`
+(`p9_emit/kuna_registerblock.rs (name)`). `kuna-cli/tests/register_list_cli.rs` pins it.
+
 A `flow` directive is the sharpest of the function-scoped ones, and the only
 one that changes which bytes are in the function at all. P2 classifies the flow
 out of each instruction — branch, call, call-that-does-not-return, return — and
