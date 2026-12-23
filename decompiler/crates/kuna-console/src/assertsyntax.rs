@@ -415,6 +415,18 @@ pub fn parse_directive(spec: &str) -> Result<Directive, String> {
             }
             Body::MmioMask { addr, size, mask, name: name.to_owned() }
         }
+        "block" => {
+            let (range, name) = take_token(rest);
+            let (addr, size) = parse_range(range)
+                .filter(|(_, size)| *size > 0)
+                .ok_or_else(|| bad("block needs <addr>+<size> <C identifier>"))?;
+            if !name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            {
+                return Err(bad("block needs <addr>+<size> <C identifier>"));
+            }
+            Body::Block { addr, size, name: name.to_owned() }
+        }
         "param" => {
             let (index, rest) = take_token(rest);
             let (func, index) = split_qualifier(index);
@@ -574,7 +586,7 @@ pub fn parse_directive(spec: &str) -> Result<Directive, String> {
             return Err(format!(
                 "--assert {raw:?}: unknown directive {other:?} (want one of \
                  function, typedef, prototype, callproto, data, import, param, return, comment, flow, \
-                 jumptable, callee, name, type, format, isolate, readonly, volatile, mmio-mask, bytes)"
+                 jumptable, callee, name, type, format, isolate, readonly, volatile, mmio-mask, block, bytes)"
             ))
         }
     };

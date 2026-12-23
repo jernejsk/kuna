@@ -13326,7 +13326,7 @@ impl PrintC {
             self.push_op(tok, Some(op_key(op)));
         }
         self.push_atom(&Atom::with_op_vn(
-            kuna_global_data_name(arch.kuna_name_style(), addr),
+            kuna_global_data_name(arch, addr),
             TagType::VarToken,
             crate::printlanguage::SyntaxHighlight::special_color,
             op_key(op),
@@ -15098,7 +15098,7 @@ pub(crate) fn space_global_name(arch: &Architecture, space: &AddrSpace, off: u64
 
 /// (kuna `globalref`) The name the printer gives the unnamed global at `addr`.
 pub fn global_data_name(arch: &Architecture, addr: u64) -> String {
-    kuna_global_data_name(arch.kuna_name_style(), addr)
+    kuna_global_data_name(arch, addr)
 }
 
 /// (kuna) One member declaration `<front><name><back>` via the C-declarator
@@ -15570,15 +15570,15 @@ fn uncast_ptr(fd: &Funcdata, ptr: VarnodeId) -> VarnodeId {
 fn kuna_space_global_name(arch: &Architecture, spc: &AddrSpace, off: u64) -> String {
     match super::kuna_ptrspace::global_prefix(arch, spc) {
         Some(p) if arch.kuna_name_style() != crate::database::KunaNameStyle::Ghidra => format!("{p}_{off:x}"),
-        _ => kuna_global_data_name(arch.kuna_name_style(), off),
+        _ => kuna_global_data_name(arch, off),
     }
 }
 
-fn kuna_global_data_name(style: crate::database::KunaNameStyle, off: u64) -> String {
-    if style == crate::database::KunaNameStyle::Ghidra {
+fn kuna_global_data_name(arch: &Architecture, off: u64) -> String {
+    if arch.kuna_name_style() == crate::database::KunaNameStyle::Ghidra {
         return format!("DAT_{off:08x}");
     }
-    format!("dat_{off:x}")
+    arch.register_blocks.name(off).unwrap_or_else(|| format!("dat_{off:x}"))
 }
 
 /// The varnode a dereferenced `PTRSUB` reads (the `LOAD` output) or writes

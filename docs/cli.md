@@ -818,6 +818,7 @@ One directive per `--assert`, keyed by intent rather than by phase:
 | `function <start>[-<end>\|+<size>][=<name>]` | the `--define-function` spelling, on this plane |
 | `readonly <addr>+<size>` | the bytes in this range never change at run time |
 | `volatile <addr>+<size>` | device memory: every access is a real access |
+| `block <addr>+<size> <name>` | print an address of this device block that no symbol names as the block and the hex offset, `PHY_190` in place of `dat_40020190` |
 | `mmio-mask <addr> <bytes> <hex-mask> <name_Msk>` | name an exact mask of a volatile register read in C; the width is decimal (1, 2, 4, or 8 bytes) |
 | `bytes <addr> <hex\|@FILE>` | the bytes mapped here are these, whatever the file holds |
 
@@ -1678,6 +1679,23 @@ Kuna names accesses when it can resolve their addresses. If a known flash
 literal stays unresolved in a raw image, use a `readonly` assertion for the
 literal's bytes, not for the device register. Use one SVD per run, with
 `--jobs 1` and without `--stream`.
+
+`--svd` also takes a plain list, for a device that has no SVD. A line at the left
+margin states a block, its hex address and its hex size. The indented lines after it
+name the registers that are known, by hex offset, with a count for an array and the
+width in bits where it is not 32:
+
+```text
+# comment
+PHY 0x40020000+0x1000
+    0x190 PGCR0
+    0x200 LANE[4] 8
+COM 0x40021000+0x1000
+```
+
+`dat_40020190` prints as `PHY_PGCR0`, `dat_40020201` as `PHY_LANE[1]`, and any other
+address of a block as the block and the offset, `COM_8`. Every block is volatile. The
+`block` directive states one block in an `--assert`.
 
 **Paths containing spaces work (DIV-100).** This is the one surface that reaches the engine
 through a console *script* rather than an in-process call, and the console reads a

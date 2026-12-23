@@ -126,6 +126,8 @@ pub enum Body {
     Import { addr: u64, name: String },
     /// A symbolic mask tied to an exact volatile register address and width.
     MmioMask { addr: u64, size: int4, mask: u64, name: String },
+    /// `block <addr>+<size> <name>`: the device registers of one peripheral.
+    Block { addr: u64, size: int4, name: String },
     /// `param [<func>::]<i> <storage> <C typedeclaration>` — a locked input.
     Param { func: Option<String>, index: int4, storage: String, decl: String },
     /// `return [<func>::]<storage> <C typedeclaration>` — a locked return.
@@ -201,6 +203,7 @@ impl Body {
             Body::Data { .. } => ("data", "P5", "const-pointer"),
             Body::Import { .. } => ("import", "P1", "environment-binding"),
             Body::MmioMask { .. } => ("mmio-mask", "P9", "literal-format"),
+            Body::Block { .. } => ("block", "P9", "naming-policy"),
             Body::Param { .. } => ("param", "P4", "prototype-source"),
             Body::Return { .. } => ("return", "P4", "prototype-source"),
             Body::Comment { .. } => ("comment", "P9", "external-refinement"),
@@ -569,6 +572,10 @@ pub(crate) fn apply_one_program_scoped(prog: &mut ConsoleProgram, slot: usize, b
             let offset = data_addr(prog, *addr)?.get_offset();
             prog.arch_mut().mmio_field_masks.insert((offset, *size, *mask), name.clone());
             Ok(())
+        }
+        Body::Block { addr, size, name } => {
+            let first = data_addr(prog, *addr)?.get_offset();
+            std::rc::Rc::make_mut(&mut prog.arch_mut().register_blocks).insert(first, *size as u64, name)
         }
         Body::Readonly { addr, size } => {
             let first = data_addr(prog, *addr)?;

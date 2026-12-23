@@ -312,6 +312,8 @@ pub struct Architecture {
     pub nullable_literal_values: Rc<std::collections::BTreeSet<u64>>,
     /// Caller-supplied field constants keyed by (register byte address, byte width, mask).
     pub mmio_field_masks: std::collections::BTreeMap<(u64, int4, u64), String>,
+    /// (kuna) The device's register blocks ([`crate::p9_emit::kuna_registerblock`]).
+    pub register_blocks: Rc<crate::p9_emit::kuna_registerblock::RegisterBlocks>,
 
     // --- Configuration data (architecture.hh:170-208) ---------------------
     /// How many levels to let parameter trims recurse (C++ `trim_recurse_max`).
@@ -2765,6 +2767,7 @@ impl Architecture {
             nullable_relocations: Rc::default(),
             nullable_literal_values: Rc::default(),
             mmio_field_masks: std::collections::BTreeMap::new(),
+            register_blocks: Rc::default(),
 
             symbol_snapshots: RefCell::new(SymbolSnapshots::default()),
             kuna_snapshot_cache: std::env::var_os("KUNA_NO_SYMBOL_SNAPSHOT_CACHE").is_none(),
@@ -4221,6 +4224,7 @@ impl Architecture {
         ctx.arm64e = self.archid.starts_with("AARCH64:LE:64:AppleSilicon:");
         ctx.name_style_angr = self.name_style_angr;
         ctx.space_prefixes = crate::p9_emit::kuna_ptrspace::enabled(self);
+        ctx.register_blocks = Rc::clone(&self.register_blocks);
         ctx.name_style_ghidra = self.name_style_ghidra;
         // (kuna) carry the duplicate-declaration collapse gate so `emit_local_var_decls`
         // (which reads the ArchContext `arch`) sees `option dedupvardecls`.

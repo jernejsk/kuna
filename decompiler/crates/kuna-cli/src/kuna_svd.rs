@@ -26,6 +26,9 @@ pub(crate) fn load(path: &str) -> Result<Vec<Directive>> {
         if xml.len() as u64 > MAX_BYTES {
             return Err("file exceeds 64 MiB".into());
         }
+        if crate::kuna_registertext::is_list(&xml) {
+            return crate::kuna_registertext::directives(&xml, path);
+        }
         let document = Document::parse_with_options(
             &xml,
             ParsingOptions {

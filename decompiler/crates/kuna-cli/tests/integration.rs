@@ -1200,3 +1200,6 @@ mod varhomes_cli;
 
 #[path = "unmapped_volatile_cli.rs"]
 mod unmapped_volatile_cli;
+
+#[path = "register_list_cli.rs"]
+mod register_list_cli;
