@@ -1200,3 +1200,6 @@ mod varhomes_cli;
 
 #[path = "unmapped_volatile_cli.rs"]
 mod unmapped_volatile_cli;
+
+#[path = "device_read_return_cli.rs"]
+mod device_read_return_cli;

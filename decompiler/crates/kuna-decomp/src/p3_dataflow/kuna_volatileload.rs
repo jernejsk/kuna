@@ -100,11 +100,19 @@ fn constant(
 /// The volatile storage `(space index, byte offset, size)` a LOAD reads, when
 /// its pointer folds to a constant without reading memory or guessing an input.
 fn target(data: &Funcdata, id: OpId, memo: &mut Memo) -> Option<(i32, u64, i32)> {
-    let op = data
-        .obank()
-        .get(id)
-        .filter(|o| o.get_opcode().map(|t| t.get_opcode()) == Some(OpCode::CPUI_LOAD))?;
-    let size = data.vbank().get(op.get_out()?)?.get_size();
+    data.obank().get(id).filter(|op| op.code() == OpCode::CPUI_LOAD)?;
+    place(data, id, memo)
+}
+
+/// The volatile storage a LOAD or a STORE through a constant pointer touches.
+pub(crate) fn constant_place(data: &Funcdata, id: OpId) -> Option<(i32, u64, i32)> {
+    place(data, id, &mut Memo::new())
+}
+
+fn place(data: &Funcdata, id: OpId, memo: &mut Memo) -> Option<(i32, u64, i32)> {
+    let op = data.obank().get(id)?;
+    let moved = if op.code() == OpCode::CPUI_LOAD { op.get_out()? } else { op.get_in(2)? };
+    let size = data.vbank().get(moved)?.get_size();
     let space = data
         .vbank()
         .get(op.get_in(0)?)

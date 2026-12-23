@@ -11749,6 +11749,25 @@ writes one register (AArch64 `sdiv` and `msub`) leaves no quotient beside the
 remainder, so those targets are unchanged too. The stage test
 `tests/stages/gh1883-quotientreturn-x64.xml` covers the shapes above.
 
+(kuna) **What a device register held before a write is no return value**
+(`kuna_devicereadreturn.rs (drop_overwritten)`, always on). A write to a bit field of a
+volatile register reads the register first and drops what it read, `ldrb r1,[r3,#5];
+strb r2,[r3,#5]`. In the second return register that value widened the return:
+`return CONCAT14(v4,v1);` from a function that returns nothing. Before the output fill-in,
+a trial for a register after the first is retired when at every live RETURN it holds what
+a device read returned and the next device access of the block writes the same bytes, and
+the first register with it when it holds such a value too. On its own the first register
+keeps it: reading and clearing a status register to return it is common.
+`kuna-cli/tests/device_read_return_cli.rs` pins the four cases.
+
+(kuna) **The type and the width of a returned value.** The output type is read off one
+RETURN. Where another returns a number above 1, a `bool` there would turn it into 1, and
+the output is the unsigned integer of that size (`coreaction_protos.rs
+(returns_a_number)`). A call's result is looked for in the low part of the return register,
+so `RulePullsubIndirect` leaves the INDIRECT creation of a possible result whole when only
+a higher part of it is read: `*p = (int)f(a) >> 25` cut down to a byte read the register's top
+byte, and the call lost its result. `kuna-cli/tests/whole_results_cli.rs` pins both.
+
 ### (kuna) A trial under heritage's lane joins (`kuna_laneglue.rs`)
 
 x86-64 returns a `float` or `double` in `xmm0`. The floating output entry of
