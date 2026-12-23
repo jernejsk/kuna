@@ -1339,3 +1339,6 @@ mod aarch64_word_writes_cli;
 
 #[path = "settled_switch_cli.rs"]
 mod settled_switch_cli;
+
+#[path = "collected_terms_cli.rs"]
+mod collected_terms_cli;
