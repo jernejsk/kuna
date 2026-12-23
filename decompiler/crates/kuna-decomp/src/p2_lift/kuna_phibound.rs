@@ -44,6 +44,32 @@ pub(crate) fn merged_bound(fd: &Funcdata, vn: VarnodeId) -> Option<uintb> {
     top.filter(|&top| top <= MAX_BOUND)
 }
 
+/// The values of the MULTIEQUAL `vn` when it merges constants alone, through other
+/// MULTIEQUALs too: the states of `v = 1; for (..) switch (v & 7) case 1: v = 0;`.
+pub(crate) fn merged_constants(fd: &Funcdata, vn: VarnodeId) -> Option<Vec<uintb>> {
+    let mut seen = vec![vn];
+    let mut values = std::collections::BTreeSet::new();
+    let mut at = 0;
+    while at < seen.len() {
+        let vn = seen[at];
+        at += 1;
+        if let Some(value) = constant(fd, vn) {
+            values.insert(value);
+            continue;
+        }
+        let op = fd.obank().get(fd.vbank().get(vn)?.get_def()?)?;
+        if seen.len() > MAX_MERGES || !matches!(op.code(), OpCode::CPUI_COPY | OpCode::CPUI_MULTIEQUAL) {
+            return None;
+        }
+        for input in (0..op.num_input()).filter_map(|slot| op.get_in(slot)) {
+            if !seen.contains(&input) {
+                seen.push(input);
+            }
+        }
+    }
+    (values.len() > 1 && values.last() <= Some(&MAX_BOUND)).then(|| values.into_iter().collect())
+}
+
 /// `m` when `vn` is `x & #m`.
 fn masked(fd: &Funcdata, vn: VarnodeId) -> Option<uintb> {
     let op = fd.obank().get(fd.vbank().get(vn)?.get_def()?)?;

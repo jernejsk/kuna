@@ -1206,3 +1206,6 @@ mod table_row_labels_cli;
 
 #[path = "masked_table_cli.rs"]
 mod masked_table_cli;
+
+#[path = "known_states_cli.rs"]
+mod known_states_cli;

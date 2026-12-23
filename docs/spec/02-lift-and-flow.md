@@ -3174,6 +3174,12 @@ labels, and the switch is on that variable instead of `dat_402830[v1] + 0x402830
 2 and 3 (`jumptable.rs (skip_masked_out)`), which clang points past the end of the
 function. `kuna-cli/tests/masked_table_cli.rs` pins it.
 
+Nor does an index `(y | 10) & 7` take a value without the bits that the OR sets
+(`bits_set_before`). An index that merges constants alone, the states that the cases of a
+loop's switch set, takes just those (`kuna_phibound.rs (merged_constants)`), where a row is
+loaded: an address picked from constants has the model of `constselectjump`.
+`kuna-cli/tests/known_states_cli.rs` pins both.
+
 ### The late check: labels, normalization folding, guard folding
 
 A table recovered mid-simplification may disagree with fully-simplified
