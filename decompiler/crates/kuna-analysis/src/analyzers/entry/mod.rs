@@ -990,13 +990,14 @@ fn dynamic_entry_names(file: &object::File) -> Vec<(u64, String)> {
 /// (tag/val) pairs; the array bytes come from whichever section contains the array
 /// vma (the static-image base-0 assumption: a PIE array pointer is already the
 /// file vma, no load bias). A PowerPC64 ELFv1 pointer names a function descriptor
-/// and is replaced by its validated code word.
+/// and is replaced by its validated code word; an ARM one drops its Thumb bit,
+/// which [`thumb_entry_paints`] turns into the decode mode.
 fn dynamic_entry_points_named(file: &object::File) -> Vec<(u64, Option<String>)> {
     let mut out = dynamic_pointers_named(file);
     let pointers: Vec<u64> = out.iter().map(|(addr, _)| *addr).collect();
     let descriptors = crate::loader::elfv1::Descriptors::read_at(file, &pointers);
     for (addr, _) in &mut out {
-        *addr = descriptors.code_address(*addr);
+        *addr = symbol_code(file, &descriptors, *addr);
     }
     out
 }
