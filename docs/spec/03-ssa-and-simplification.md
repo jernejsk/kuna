@@ -5434,6 +5434,13 @@ shallow addresses. It does not reach an operand whose address is a constant at
 lift time: those reads are memory varnodes from the start, not LOADs, and each
 becomes its own `read_volatile`.
 
+(kuna) A device is also read through a pointer that walks its registers. A LOAD whose
+pointer is a constant base in volatile storage plus an index, or a phi whose every start
+is such a base (`kuna_volatileload.rs (walks)`), is kept like one with a constant
+address, so the discarded first read of `for (; p != end; p++) { *p; sum += *p; }`
+prints. A constant below 64 KiB, or that close below the end of the space, is an offset
+and no base.
+
 The evaluation respects operation widths, never reads memory, and declines phi
 nodes, unknown inputs and cycles; constant leaves are free, and one proof may
 evaluate at most 64 written varnodes beyond those `lastChanceLoad` already
