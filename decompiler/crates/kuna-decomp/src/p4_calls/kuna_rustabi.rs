@@ -649,26 +649,52 @@ pub fn call_model(proto: &crate::fspec::FuncProto) -> Option<&crate::fspec::Prot
 /// register alone; anything longer than this is a function whose answer would be
 /// "may write" almost surely, and the bound is what keeps the probe off the
 /// critical path.
-const MAX_PROBE_INSTRUCTIONS: u32 = 192;
+const MAX_PROBE_INSTRUCTIONS: u32 = 512;
 
 /// How many write records one summary keeps before it declares itself
 /// incomplete. A body that writes this many distinct locations is not the leaf
 /// shape the probe is looking for.
-const MAX_PROBE_WRITES: usize = 512;
+const MAX_PROBE_WRITES: usize = 4096;
 
 /// The user-op ids [`probe_callee_return_writes`] reads through rather than
 /// stopping at.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct ProbeUserOps {
     /// The `swi` user-op id, when a Windows `int 0x29` ends the path.
     pub fastfail_swi: Option<u32>,
     /// The `setISAMode` user-op id, when the language defines one.
     pub mode_switch: Option<u32>,
+    /// Where the indirect jumps of the functions decompiled so far go.
+    pub switches: Rc<Switches>,
+}
+
+/// The targets of each recovered switch, by the space index and offset of its jump.
+pub type Switches = std::collections::BTreeMap<(int4, u64), Vec<Address>>;
+
+/// Note where the switches of `data` go, for the walks over it as a callee.
+pub fn note_switches(arch: &mut crate::architecture::Architecture, entry: &Address, data: &Funcdata) {
+    if data.jumpvec_ref().is_empty() {
+        return;
+    }
+    let switches = Rc::make_mut(&mut arch.kuna_switches);
+    for table in data.jumpvec_ref() {
+        let at = table.get_op_address();
+        let Some(space) = at.get_space() else { continue };
+        let targets: Vec<Address> = (0..table.num_entries()).map(|i| table.get_address_by_index(i)).collect();
+        if !targets.is_empty() {
+            switches.insert((space.get_index(), at.get_offset()), targets);
+        }
+    }
+    if let Some(space) = entry.get_space() {
+        arch.kuna_callee_write_cache.remove(&(space.get_index(), entry.get_offset()));
+    }
 }
 
 /// Recording sink for [`probe_callee_return_writes`] (the probe's `PcodeEmit`).
 #[derive(Default)]
 struct ProbeEmit {
+    /// The instruction jumps through a register or memory.
+    indirect: bool,
     writes: Vec<(int4, u64, int4)>,
     return_targets: Vec<(int4, u64, int4)>,
     store_spaces: Vec<int4>,
@@ -859,7 +885,7 @@ impl kuna_sleigh::translate::PcodeEmit for ProbeEmit {
                     _ => self.unresolved = true,
                 }
             }
-            OpCode::CPUI_BRANCHIND => self.unresolved = true,
+            OpCode::CPUI_BRANCHIND => self.indirect = true,
             OpCode::CPUI_RETURN => {
                 self.ends_flow = true;
                 if let Some(v) = vars.first() { self.return_inputs.push(v.clone()); }
@@ -926,7 +952,7 @@ impl kuna_sleigh::translate::PcodeEmit for ProbeEmit {
 pub fn probe_callee_return_writes<T: kuna_sleigh::translate::Translate + ?Sized>(
     tr: &T,
     entry: &Address,
-    userops: ProbeUserOps,
+    userops: &ProbeUserOps,
     no_return: impl Fn(&Address) -> bool,
 ) -> CalleeReturnWrites {
     walk_body(tr, entry, userops, no_return, None).0
@@ -944,7 +970,7 @@ pub fn probe_callee_return_writes<T: kuna_sleigh::translate::Translate + ?Sized>
 pub(crate) fn probe_body_through_calls<T: kuna_sleigh::translate::Translate + ?Sized>(
     tr: &T,
     entry: &Address,
-    userops: ProbeUserOps,
+    userops: &ProbeUserOps,
     no_return: impl Fn(&Address) -> bool,
     stop: &[(int4, u64, int4)],
 ) -> (CalleeReturnWrites, Vec<Address>) {
@@ -954,7 +980,7 @@ pub(crate) fn probe_body_through_calls<T: kuna_sleigh::translate::Translate + ?S
 fn walk_body<T: kuna_sleigh::translate::Translate + ?Sized>(
     tr: &T,
     entry: &Address,
-    userops: ProbeUserOps,
+    userops: &ProbeUserOps,
     no_return: impl Fn(&Address) -> bool,
     through_calls: Option<&[(int4, u64, int4)]>,
 ) -> (CalleeReturnWrites, Vec<Address>) {
@@ -1013,6 +1039,15 @@ fn walk_body<T: kuna_sleigh::translate::Translate + ?Sized>(
                 break;
             }
         };
+        if emit.indirect {
+            match userops.switches.get(&(sp.get_index(), at.get_offset())) {
+                Some(targets) => {
+                    emit.targets.extend(targets.iter().cloned());
+                    emit.ends_flow = true;
+                }
+                None => emit.unresolved = true,
+            }
+        }
         res.reads_nonreturn_memory |= !emit.loads.is_empty() && !emit.return_only_memory_reads(&return_stack);
         res.reads_offstack_memory |= emit.offstack_read;
         res.writes_stack_outside_return |= emit.changes_stack_outside_return(&return_stack);
@@ -1180,7 +1215,7 @@ pub fn seed_callee_write_probe(
             let probed = if arch.kuna_is_import_slot(&e) {
                 CalleeReturnWrites::default()
             } else {
-                probe_callee_return_writes(arch.translate(), &e, userops, no_return)
+                probe_callee_return_writes(arch.translate(), &e, &userops, no_return)
             };
             arch.kuna_callee_write_cache.insert(key, Rc::new(probed));
         }
@@ -1188,7 +1223,7 @@ pub fn seed_callee_write_probe(
             data.kuna_set_callee_ret_writes(&e, Rc::clone(&w));
             if w.stopped_at_call {
                 let storage = crate::p4_calls::kuna_callkeep::return_storage(data, data.get_call_specs(i).proto());
-                crate::p4_calls::kuna_callkeep::seed(arch, data, &e, userops, &w, &storage);
+                crate::p4_calls::kuna_callkeep::seed(arch, data, &e, &userops, &w, &storage);
             }
         }
     }
@@ -1202,6 +1237,7 @@ pub(crate) fn probe_user_ops(arch: &crate::architecture::Architecture) -> ProbeU
             .userops
             .get_op_by_name(MODE_SWITCH_USEROP.as_bytes())
             .map(|uo| uo.get_index() as u32),
+        switches: Rc::clone(&arch.kuna_switches),
     }
 }
 
