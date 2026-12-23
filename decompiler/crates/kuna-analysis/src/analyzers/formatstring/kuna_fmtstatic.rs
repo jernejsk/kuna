@@ -124,9 +124,10 @@ impl AnalysisPass for FormatStringStaticPass {
         let abi = if arm_args {
             VarargAbi::Named
         } else {
-            ctx.arch.format_vararg_abi.unwrap_or_else(|| {
+            let abi = ctx.arch.format_vararg_abi.unwrap_or_else(|| {
                 kuna_formatstring::vararg_abi(&ctx.arch.archid, Some(image_family(ctx.bytes)))
-            })
+            });
+            kuna_formatstring::settled(ctx.arch, abi)
         };
         if abi == VarargAbi::Nothing {
             return out;
@@ -250,9 +251,7 @@ impl AnalysisPass for FormatStringStaticPass {
                     long_double.clone(),
                 ) {
                     Ok(Some(mut pieces)) => {
-                        if arm_args
-                            && !kuna_decomp::kuna_armfloatargs::base_inputs(ctx.arch, &mut pieces)
-                        {
+                        if !kuna_decomp::kuna_armfloatargs::place_varargs(ctx.arch, abi, &mut pieces) {
                             continue;
                         }
                         out.format_sites.push(FormatSiteFact {

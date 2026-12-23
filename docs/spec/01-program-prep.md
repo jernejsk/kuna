@@ -8066,6 +8066,23 @@ every other binary's pass list is byte-identical to before the pass existed):
   The two values differ in **where the format constant is read**, which is the
   whole cost question.
 
+  What `static` reads at load it installs on x86 alone (`reached_by_default`),
+  and nothing on a relocatable object, which has no Listing. Everywhere else the
+  finished function is checked instead: a call that passes another number of
+  arguments than its constant, immutable format consumes, or whose format takes a
+  floating or a double-word argument, is driven once more with the prototype
+  `full` would install, and no other call is
+  (`decompile_step.rs (extract_format_string_overrides)`, `contradicted`). The
+  recovery gets those wrong for certain: `printf("%f %d\n",d,b)` on AArch64
+  passes `d` in `d0`, which no integer trial sees, and the call printed `b`
+  alone. A format selected ahead of the call (`c ? "on %d" : "off %d"`) counts
+  when every candidate consumes the same arguments. On ARM32 the base AAPCS
+  passes every variadic argument in core registers and then on the stack
+  (`VarargAbi::Base`), a double word in an even pair; the override states that
+  storage (`kuna_armfloatargs.rs (place_varargs)`) and closes such a call, since
+  an open one does not join the pair. An image that states the VFP standard is
+  left to `armfloatargs`.
+
   `full` is Ghidra's `FormatStringAnalyzer`, which is `DecompilerDependent`: the
   format pointer is an input varnode of a lifted `CALL`, so the caller must be
   decompiled, inspected, given the override, and decompiled again. The

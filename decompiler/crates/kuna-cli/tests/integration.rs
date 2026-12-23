@@ -1200,3 +1200,6 @@ mod varhomes_cli;
 
 #[path = "printf_pad_cli.rs"]
 mod printf_pad_cli;
+
+#[path = "format_contradiction_cli.rs"]
+mod format_contradiction_cli;

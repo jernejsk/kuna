@@ -1221,11 +1221,31 @@ pub fn prepare_inputs(data: &mut Funcdata) {
     }
 }
 
+/// Give the closed prototype of a resolved format call the storage its variadic
+/// arguments travel in under `abi`. `false` declines the call. An image that
+/// does not pass a `float` in a VFP register passes words where its own model
+/// puts them, so only a wider argument needs the base storage there.
+pub fn place_varargs(
+    arch: &Architecture,
+    abi: crate::kuna_formatstring::VarargAbi,
+    pieces: &mut PrototypePieces,
+) -> bool {
+    let wide = pairs_registers(arch, pieces) && abi == crate::kuna_formatstring::VarargAbi::Base;
+    !(applies(arch) || wide) || base_inputs(arch, pieces)
+}
+
+/// Does a declared parameter of `pieces` travel in two core registers of an
+/// ARM32 image that states no VFP procedure-call standard?
+pub fn pairs_registers(arch: &Architecture, pieces: &PrototypePieces) -> bool {
+    arch.archid.starts_with("ARM:") && !applies(arch) && pieces.intypes.iter().any(|ty| ty.get_size() > 4)
+}
+
 /// A resolved variadic format call states its parameters in base AAPCS storage.
-pub fn base_inputs(arch: &Architecture, pieces: &mut PrototypePieces) -> bool {
-    if !applies(arch) {
-        return false;
-    }
+///
+/// A double word is a join of two core registers. Under the VFP standard this
+/// module pairs them itself ([`prepare_inputs`]) and wants them as one range.
+fn base_inputs(arch: &Architecture, pieces: &mut PrototypePieces) -> bool {
+    let one_range = applies(arch);
     let Some(model) = arch.get_model("__stdcall_softfp") else {
         return false;
     };
@@ -1238,7 +1258,7 @@ pub fn base_inputs(arch: &Architecture, pieces: &mut PrototypePieces) -> bool {
         return false;
     }
     for parameter in storage.iter_mut().skip(1) {
-        if parameter
+        if one_range && parameter
             .addr
             .get_space()
             .is_some_and(|s| s.get_type() == kuna_base::space::spacetype::IPTR_JOIN)

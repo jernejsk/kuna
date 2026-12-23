@@ -352,7 +352,7 @@ fn readonly_value(data: &Funcdata, at: &Address, size: int4, point: &Address) ->
 /// The constant `vn` holds, with its size: through COPYs, an INT_ADD (an
 /// `adrp`/`add` pair, ARM's `add r0,pc,r0`) and read-only memory (a literal
 /// pool), before the simplification rules have folded them.
-pub(super) fn constant_value(data: &Funcdata, vn: VarnodeId, depth: u32) -> Option<(u64, int4)> {
+pub fn constant_value(data: &Funcdata, vn: VarnodeId, depth: u32) -> Option<(u64, int4)> {
     let v = data.vbank().get(vn)?;
     let size = v.get_size();
     if v.is_constant() {

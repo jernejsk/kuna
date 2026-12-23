@@ -95,9 +95,14 @@ impl FormatStringMode {
 pub enum VarargAbi {
     /// Every one does (x86, AArch64 AAPCS64 outside Apple and Windows).
     Named,
+    /// Every one is passed as the base AAPCS passes a named one, in core
+    /// registers and then on the stack, whatever the image's own convention is:
+    /// ARM32 outside Apple and Windows. The override has to state that storage
+    /// ([`crate::kuna_armfloatargs::place_varargs`]).
+    Base,
     /// Integer and pointer arguments no wider than a pointer do; a floating one
-    /// does not. ARM32 hard-float and RISC-V pass a floating vararg in core
-    /// registers and a named one in `d0`/`fa0`, Windows on AArch64 passes it in
+    /// does not. RISC-V passes a floating vararg in core
+    /// registers and a named one in `fa0`, Windows on AArch64 passes it in
     /// `x` registers, and RISC-V aligns a double-width vararg to an even register
     /// pair where a named one is not.
     Integer,
@@ -124,7 +129,7 @@ impl VarargAbi {
     /// admits.
     pub fn admits(self, ty: &Datatype, ptr_size: i32) -> bool {
         match self {
-            VarargAbi::Named => true,
+            VarargAbi::Named | VarargAbi::Base => true,
             VarargAbi::Integer => {
                 ty.get_metatype() != type_metatype::TYPE_FLOAT && ty.get_size() <= ptr_size
             }
@@ -151,6 +156,7 @@ pub fn vararg_abi(archid: &str, family: Option<ImageFamily>) -> VarargAbi {
             Some(ImageFamily::Windows) => VarargAbi::Integer,
             Some(ImageFamily::Apple) | None => VarargAbi::Nothing,
         },
+        "ARM" if family == Some(ImageFamily::Other) => VarargAbi::Base,
         "ARM" | "RISCV" | "MIPS" | "PowerPC" => VarargAbi::Integer,
         _ => VarargAbi::Nothing,
     }
@@ -186,7 +192,8 @@ pub fn long_double_vararg(
 /// corpora measured every such change removed a phantom argument. On AArch64
 /// and ARM32, measured with the prototype closed from the start, most changes
 /// added a phantom (an `x8` of `0` ahead of the real arguments) or dropped a
-/// real argument, so those targets are typed only when `full` is asked for.
+/// real argument, so there only a call its own format contradicts is typed, after
+/// the first decompile, unless `full` is asked for.
 pub fn reached_by_default(archid: &str) -> bool {
     archid.split(':').next() == Some("x86")
 }
@@ -194,7 +201,14 @@ pub fn reached_by_default(archid: &str) -> bool {
 /// The variadic convention of the loaded target: the loader's answer when it
 /// recorded one, else what the language id alone says.
 pub fn target_vararg_abi(arch: &Architecture) -> VarargAbi {
-    arch.format_vararg_abi.unwrap_or_else(|| vararg_abi(&arch.archid, None))
+    settled(arch, arch.format_vararg_abi.unwrap_or_else(|| vararg_abi(&arch.archid, None)))
+}
+
+/// `abi` on an image that states the VFP procedure-call standard: the ARM float
+/// options place its arguments, and with them off only the words are declared.
+pub fn settled(arch: &Architecture, abi: VarargAbi) -> VarargAbi {
+    let vfp = || arch.translate().loader_rc().borrow().arm_vfp_args();
+    if abi == VarargAbi::Base && vfp() { VarargAbi::Integer } else { abi }
 }
 
 /// Parse the `option formatstring off|static|full` argument, producing the
@@ -263,7 +277,9 @@ mod tests {
         assert_eq!(vararg_abi("AARCH64:LE:64:v8A:default", None), VarargAbi::Nothing);
         assert_eq!(vararg_abi("AARCH64:LE:64:v8A:windows", None), VarargAbi::Integer);
         assert_eq!(vararg_abi("AARCH64:LE:64:v8A:default", Some(Windows)), VarargAbi::Integer);
-        assert_eq!(vararg_abi("ARM:LE:32:v8:default", Some(Other)), VarargAbi::Integer);
+        assert_eq!(vararg_abi("ARM:LE:32:v8:default", Some(Other)), VarargAbi::Base);
+        assert_eq!(vararg_abi("ARM:LE:32:v8:default", Some(Apple)), VarargAbi::Integer);
+        assert_eq!(vararg_abi("ARM:LE:32:v8:default", None), VarargAbi::Integer);
         assert_eq!(vararg_abi("RISCV:LE:64:RV64GC:gcc", Some(Other)), VarargAbi::Integer);
         assert_eq!(vararg_abi("MIPS:BE:32:default:default", Some(Other)), VarargAbi::Integer);
         assert_eq!(vararg_abi("AVR8:LE:16:atmega256:gcc", Some(Other)), VarargAbi::Nothing);
