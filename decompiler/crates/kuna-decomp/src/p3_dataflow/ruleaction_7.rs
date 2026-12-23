@@ -435,9 +435,30 @@ impl Rule for RuleSignForm {
             return 0;
         }
 
-        data.op_set_input(op, a, 0).expect("signform: opSetInput a");
         let n = 8 * vn_size(data, a) - 1;
         let cn = data.new_constant(4, n as uintb);
+        // (kuna) A shift has the width of its input. Upstream keeps the width of the
+        // SUBPIECE, and a later rule reads the shift amount against that: one byte of
+        // the sign of a short became `x s>> 7`.
+        let from = vn_size(data, a);
+        let to = op_out(data, op).map_or(from, |out| vn_size(data, out));
+        if from != to {
+            let address = data.obank().get(op).expect("signform: stale op").get_addr().clone();
+            let shift = data.new_op(2, address);
+            data.op_set_opcode(shift, typeop_for(OpCode::CPUI_INT_SRIGHT));
+            let sign = data.new_unique_out_unlaned(from, shift).expect("signform: sign");
+            data.op_set_all_input(shift, &[a, cn]).expect("signform: inputs");
+            data.op_insert_before(shift, op);
+            if from > to {
+                let low = data.new_constant(4, 0);
+                data.op_set_all_input(op, &[sign, low]).expect("signform: truncation");
+            } else {
+                data.op_set_all_input(op, &[sign]).expect("signform: extension");
+                data.op_set_opcode(op, typeop_for(OpCode::CPUI_INT_SEXT));
+            }
+            return 1;
+        }
+        data.op_set_input(op, a, 0).expect("signform: opSetInput a");
         data.op_set_input(op, cn, 1).expect("signform: opSetInput n");
         data.op_set_opcode(op, typeop_for(OpCode::CPUI_INT_SRIGHT));
         1
