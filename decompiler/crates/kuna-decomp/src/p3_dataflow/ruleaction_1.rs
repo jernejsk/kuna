@@ -1575,6 +1575,16 @@ impl RulePullsubMulti {
         Ok(outvn)
     }
 
+    /// (kuna) `sub`, about to be read by another op. Its consumed bits were worked out for
+    /// the readers it had, and `ActionVarnodeProps` takes a value with none of them set for
+    /// zero: `x << 24` beside a reader of its low half.
+    fn read_whole(data: &mut Funcdata, sub: VarnodeId) -> VarnodeId {
+        if let Some(sub) = data.vbank_mut().get_mut(sub) {
+            sub.set_consume(uintb::MAX);
+        }
+        sub
+    }
+
     /// Find a predefined SUBPIECE of a base Varnode in the same block (C++
     /// `RulePullsubMulti::findSubpiece`, `ruleaction.cc:850`).
     pub fn find_subpiece(
@@ -1788,7 +1798,7 @@ impl Rule for RulePullsubMulti {
             );
             // We have to be wary of exponential splittings here: reuse a previous SUBPIECE.
             let vn_sub = match RulePullsubMulti::find_subpiece(data, vn_piece, new_size, min_byte as uintb) {
-                Some(s) => s,
+                Some(s) => RulePullsubMulti::read_whole(data, s),
                 None => RulePullsubMulti::build_subpiece(
                     data,
                     vn_piece,
@@ -1958,7 +1968,7 @@ impl Rule for RulePullsubIndirect {
         } else {
             let basevn = indir_in0;
             let small1 = match RulePullsubMulti::find_subpiece(data, basevn, new_size, min_byte as uintb) {
-                Some(s) => s,
+                Some(s) => RulePullsubMulti::read_whole(data, s),
                 None => RulePullsubMulti::build_subpiece(
                     data,
                     basevn,
