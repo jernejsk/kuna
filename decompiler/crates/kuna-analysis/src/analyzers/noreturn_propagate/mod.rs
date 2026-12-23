@@ -219,6 +219,9 @@ struct ErrorRecognizer {
     /// (kuna #1288) The MS-DOS exit interrupts ([`crate::listing::kuna_dosexit`]):
     /// call sites that never return whatever their arguments.
     exit_sites: BTreeSet<u64>,
+    /// Whether an endless loop alone makes a function no-return
+    /// ([`propagate_endless_loops`]).
+    endless: bool,
 }
 
 trait InstructionBody {
@@ -290,12 +293,18 @@ impl<'a> InstructionBody for BTreeMap<u64, &'a Insn> {
 impl ErrorRecognizer {
     /// A disabled recognizer (no addresses ⇒ never matches).
     fn disabled() -> Self {
-        ErrorRecognizer { error_addrs: BTreeSet::new(), error_slot_sites: BTreeSet::new(), exit_sites: BTreeSet::new() }
+        ErrorRecognizer { error_addrs: BTreeSet::new(), error_slot_sites: BTreeSet::new(), exit_sites: BTreeSet::new(), endless: false }
     }
 
     /// A recognizer whose only terminal call sites are the DOS exits `sites`.
     fn dos_exits(sites: &[u64]) -> Self {
-        ErrorRecognizer { error_addrs: BTreeSet::new(), error_slot_sites: BTreeSet::new(), exit_sites: sites.iter().copied().collect() }
+        ErrorRecognizer { exit_sites: sites.iter().copied().collect(), ..Self::disabled() }
+    }
+
+    /// A recognizer of no call site, under which a function no path of which
+    /// leaves is no-return without reaching a terminal callee.
+    fn endless_loops() -> Self {
+        ErrorRecognizer { endless: true, ..Self::disabled() }
     }
 
     /// Collect the `error`/`error_at_line` entry addresses from the object: the
@@ -324,7 +333,7 @@ impl ErrorRecognizer {
                 }
             }
         }
-        ErrorRecognizer { error_addrs, error_slot_sites, exit_sites: BTreeSet::new() }
+        ErrorRecognizer { error_addrs, error_slot_sites, exit_sites: BTreeSet::new(), endless: false }
     }
 
     /// Is `entry` the `error`/`error_at_line` function?
@@ -809,7 +818,7 @@ fn reaches_only_noreturn_walk<B: InstructionBody + ?Sized>(
         }
     }
 
-    hit_noreturn
+    hit_noreturn || error_recog.endless
 }
 
 /// (kuna #1288) The propagation of [`propagate_noreturn`] seeded from the DOS
@@ -818,6 +827,15 @@ fn reaches_only_noreturn_walk<B: InstructionBody + ?Sized>(
 /// concluded.
 pub(crate) fn propagate_exits(listing: &Listing, sites: &[u64], reach: bool) -> Vec<NoReturnFact> {
     propagate_noreturn(listing, &ErrorRecognizer::dos_exits(sites), reach, &BTreeSet::new(), None, &BTreeSet::new())
+}
+
+/// The propagation of [`propagate_noreturn`] over a headerless image, which
+/// names no function that is known not to return: it starts at the functions
+/// whose every path stays in an endless loop, the `while (1);` a firmware's
+/// `panic` ends in. The walk that decides it answers "returns" on a return, an
+/// unresolved jump and a branch out of the function alike.
+pub(crate) fn propagate_endless_loops(listing: &Listing) -> Vec<NoReturnFact> {
+    propagate_noreturn(listing, &ErrorRecognizer::endless_loops(), true, &BTreeSet::new(), None, &BTreeSet::new())
 }
 
 /// Run the call-graph no-return propagation over the Listing and return the
@@ -1134,6 +1152,7 @@ mod tests {
             error_addrs: [0x500].into_iter().collect(),
             error_slot_sites: BTreeSet::new(),
             exit_sites: BTreeSet::new(),
+            endless: false,
         };
         assert!(
             !recog.call_is_terminal_error(&body, 0x100, &call),
@@ -1156,6 +1175,7 @@ mod tests {
             error_addrs: [0x500].into_iter().collect(),
             error_slot_sites: BTreeSet::new(),
             exit_sites: BTreeSet::new(),
+            endless: false,
         };
 
         assert!(!recog.call_is_terminal_error(&body, 0x110, &call));

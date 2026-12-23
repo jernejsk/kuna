@@ -3624,7 +3624,9 @@ impl ConsoleProgram {
         let arch = self.arch_mut();
         arch.dos_exit_sites = found.dos_exits.sites;
         arch.kuna_raw_thumb_call_returns = found.call_returns;
-        found.dos_exits.noreturn
+        let mut noreturn = found.dos_exits.noreturn;
+        noreturn.extend(found.noreturn);
+        noreturn
     }
 
     /// (kuna) Commit the stashed per-pass analysis facts, gated by the per-pass

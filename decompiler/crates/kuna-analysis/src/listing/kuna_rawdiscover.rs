@@ -56,6 +56,8 @@ pub struct RawDiscovery {
     pub entries: Vec<u64>,
     /// The DOS exits of the code the descent decoded ([`kuna_dosexit`]).
     pub dos_exits: DosExits,
+    /// The functions of a non-DOS image no path of which returns.
+    pub noreturn: Vec<crate::pass::NoReturnFact>,
     /// Proven x86 real-mode or ARM32 flow ends; absent entries keep the clip.
     pub flow_ends: Option<BTreeMap<u64, u64>>,
     /// Evidence for reads of direct Thumb call results.
@@ -147,6 +149,7 @@ pub fn discover(
         return RawDiscovery {
             entries: seeds.to_vec(),
             dos_exits: DosExits::default(),
+            noreturn: Vec::new(),
             flow_ends: None,
             call_returns: Default::default(),
             mode_paints: Vec::new(),
@@ -210,6 +213,7 @@ pub fn discover(
     out.sort_unstable();
     out.dedup();
     let dos_exits = kuna_dosexit::analyze(arch, translate, code_space, &listing);
+    let noreturn = endless_functions(arch, &listing);
     let mut flow_ends = kuna_rawextent::measure(arch, translate, code_space, &listing, &out, &dos_exits);
     let call_returns = if thumb {
         super::kuna_callerreads::raw_call_returns(&listing)
@@ -226,12 +230,22 @@ pub fn discover(
     RawDiscovery {
         entries: out,
         dos_exits,
+        noreturn,
         flow_ends,
         call_returns,
         mode_paints: Vec::new(),
         listing: partition,
         context_clean: false,
     }
+}
+
+/// The functions of a headerless image that never return, under the
+/// `noreturn_propagate` gates. A DOS program's are decided by its exits.
+pub(super) fn endless_functions(arch: &Architecture, listing: &Listing) -> Vec<crate::pass::NoReturnFact> {
+    if !arch.analysis_noreturn_propagate || !arch.analysis_noreturn_reach || kuna_dosexit::is_real_mode(&arch.archid) {
+        return Vec::new();
+    }
+    crate::analyzers::noreturn_propagate::propagate_endless_loops(listing)
 }
 
 /// Measure the extents of mapped ARM32 `assertion_roots` that the partition
