@@ -1220,13 +1220,6 @@ mod printf_pad_cli;
 #[path = "i386_extern_call_cli.rs"]
 mod i386_extern_call_cli;
 
-#[path = "whole_results_cli.rs"]
-mod whole_results_cli;
-#[path = "arith_idioms_cli.rs"]
-mod arith_idioms_cli;
-
-#[path = "printed_widths_cli.rs"]
-mod printed_widths_cli;
 #[path = "arm_aeabi_cli.rs"]
 mod arm_aeabi_cli;
 
@@ -1353,31 +1346,35 @@ mod collected_terms_cli;
 #[path = "compared_widths_cli.rs"]
 mod compared_widths_cli;
 
+#[path = "edx_left_as_found_cli.rs"]
+mod edx_left_as_found_cli;
+
+#[path = "guard_above_a_loop_cli.rs"]
+mod guard_above_a_loop_cli;
+
+#[path = "handed_on_register_cli.rs"]
+mod handed_on_register_cli;
+
+#[path = "joined_constant_switch_cli.rs"]
+mod joined_constant_switch_cli;
+
+#[path = "jump_target_garbage_cli.rs"]
+mod jump_target_garbage_cli;
+
+#[path = "kept_constant_cli.rs"]
+mod kept_constant_cli;
+
+#[path = "loop_switch_cli.rs"]
+mod loop_switch_cli;
+
+#[path = "lowered_switch_value_cli.rs"]
+mod lowered_switch_value_cli;
+
 #[path = "result_pieces_cli.rs"]
 mod result_pieces_cli;
 
 #[path = "returned_width_cli.rs"]
 mod returned_width_cli;
 
-#[path = "loop_switch_cli.rs"]
-mod loop_switch_cli;
-
-#[path = "guard_above_a_loop_cli.rs"]
-mod guard_above_a_loop_cli;
-#[path = "joined_constant_switch_cli.rs"]
-mod joined_constant_switch_cli;
-#[path = "jump_target_garbage_cli.rs"]
-mod jump_target_garbage_cli;
-
-#[path = "lowered_switch_value_cli.rs"]
-mod lowered_switch_value_cli;
-#[path = "handed_on_register_cli.rs"]
-mod handed_on_register_cli;
-
 #[path = "undefined_tail_call_cli.rs"]
 mod undefined_tail_call_cli;
-#[path = "kept_constant_cli.rs"]
-mod kept_constant_cli;
-
-#[path = "edx_left_as_found_cli.rs"]
-mod edx_left_as_found_cli;

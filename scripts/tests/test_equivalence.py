@@ -52,6 +52,12 @@ class Parameters(unittest.TestCase):
         self.assertEqual(compare.parameters("f1", "int f1(int a0,bool a1) // ternary\n{\n}"), ["int a0", "bool a1"])
         self.assertEqual(compare.parameters("f1", "void f1(void)\n{\n}"), [])
 
+    def test_a_64_bit_argument_printed_as_two_words(self):
+        split = ["unsigned int a0", "unsigned int a1", "bool a2"]
+        self.assertEqual(compare.positions(["u64", "u8"], split, True), [0, 2])
+        self.assertEqual(compare.positions(["u64", "u8"], ["unsigned long long a0", "bool a1"], True), [0, 1])
+        self.assertEqual(compare.positions(["u64", "u8"], ["unsigned long a0", "bool a1"], False), [0, 1])
+
 
 @unittest.skipUnless(shutil.which("gcc"), "no gcc")
 class Check(unittest.TestCase):
