@@ -1355,3 +1355,6 @@ mod compared_widths_cli;
 
 #[path = "result_pieces_cli.rs"]
 mod result_pieces_cli;
+
+#[path = "returned_width_cli.rs"]
+mod returned_width_cli;
