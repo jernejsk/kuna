@@ -45,11 +45,13 @@ class FitCalls(unittest.TestCase):
     def test_nested_calls_strings_and_headers(self):
         self.assertEqual(self.fit('  f2(f1(1,2),")");'), '  f2(((void)(2),f1(1)),")");')
         self.assertEqual(self.fit("int f1(int a0,int a1)\n{\n  return f9(1);\n}"), "int f1(int a0,int a1)\n{\n  return f9(1);\n}")
+        self.assertEqual(self.fit("void * f1(void *a0,int a1)\n{\n}"), "void * f1(void *a0,int a1)\n{\n}")
 
 
 class Parameters(unittest.TestCase):
     def test_a_printed_header(self):
         self.assertEqual(compare.parameters("f1", "int f1(int a0,bool a1) // ternary\n{\n}"), ["int a0", "bool a1"])
+        self.assertEqual(compare.parameters("f1", "void * f1(void *a0,int a1)\n{\n}"), ["void *a0", "int a1"])
         self.assertEqual(compare.parameters("f1", "void f1(void)\n{\n}"), [])
 
     def test_a_64_bit_argument_printed_as_two_words(self):

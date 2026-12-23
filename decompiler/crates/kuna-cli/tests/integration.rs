@@ -1285,11 +1285,6 @@ mod unnamed_format_cli;
 #[path = "one_record_cli.rs"]
 mod one_record_cli;
 
-#[path = "unread_place_cli.rs"]
-mod unread_place_cli;
-
-#[path = "unmentioned_register_cli.rs"]
-mod unmentioned_register_cli;
 #[path = "kept_argument_cli.rs"]
 mod kept_argument_cli;
 
@@ -1422,37 +1417,42 @@ mod jumped_with_register_cli;
 
 #[path = "unmentioned_register_cli.rs"]
 mod unmentioned_register_cli;
-#[path = "i386_stack_arguments_cli.rs"]
-mod i386_stack_arguments_cli;
 
 #[path = "freed_register_cli.rs"]
 mod freed_register_cli;
 
-#[path = "shared_switch_entry_cli.rs"]
-mod shared_switch_entry_cli;
-#[path = "masked_table_cli.rs"]
-mod masked_table_cli;
-#[path = "zero_shift_cli.rs"]
-mod zero_shift_cli;
-#[path = "vector_constant_cli.rs"]
-mod vector_constant_cli;
-#[path = "kept_past_a_switch_cli.rs"]
-mod kept_past_a_switch_cli;
 #[path = "hidden_result_tree_cli.rs"]
 mod hidden_result_tree_cli;
+
+#[path = "kept_past_a_switch_cli.rs"]
+mod kept_past_a_switch_cli;
+
+#[path = "masked_table_cli.rs"]
+mod masked_table_cli;
+
+#[path = "narrow_result_cli.rs"]
+mod narrow_result_cli;
+
+#[path = "number_not_bool_cli.rs"]
+mod number_not_bool_cli;
+
+#[path = "shared_switch_entry_cli.rs"]
+mod shared_switch_entry_cli;
+
+#[path = "signed_join_cli.rs"]
+mod signed_join_cli;
 
 #[path = "unread_past_a_pad_cli.rs"]
 mod unread_past_a_pad_cli;
 
+#[path = "unsigned_operand_cli.rs"]
+mod unsigned_operand_cli;
+
+#[path = "vector_constant_cli.rs"]
+mod vector_constant_cli;
+
 #[path = "wider_use_cli.rs"]
 mod wider_use_cli;
 
-#[path = "number_not_bool_cli.rs"]
-mod number_not_bool_cli;
-#[path = "unsigned_operand_cli.rs"]
-mod unsigned_operand_cli;
-#[path = "signed_join_cli.rs"]
-mod signed_join_cli;
-
-#[path = "narrow_result_cli.rs"]
-mod narrow_result_cli;
+#[path = "zero_shift_cli.rs"]
+mod zero_shift_cli;

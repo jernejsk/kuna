@@ -68,7 +68,7 @@ def helpers(host: str) -> str:
 
 def parameters(name: str, code: str) -> list[str]:
     """The parameters `name` is printed with."""
-    header = re.search(rf"(?m)^[\w ]+?[ *]{name}\((.*?)\)(?: *//.*)?$", code)
+    header = re.search(rf"(?m)^[\w ]+?[ *]+{name}\((.*?)\)(?: *//.*)?$", code)
     text = header[1].strip() if header else ""
     return [] if text in ("", "void") else [part.strip() for part in text.split(",")]
 
@@ -81,7 +81,7 @@ def fit_calls(code: str, arity: dict[str, int]) -> str:
     out, at = [], 0
     for call in re.finditer(r"\b(f\d+)\(", code):
         name = call[1]
-        if call.start() < at or name not in arity or re.fullmatch(r"\w[\w ]*[ *]", code[: call.start()].rsplit("\n", 1)[-1]):
+        if call.start() < at or name not in arity or re.fullmatch(r"\w[\w ]*[ *]+", code[: call.start()].rsplit("\n", 1)[-1]):
             continue
         depth, parts, start, end = 1, [], call.end(), call.end()
         while depth and end < len(code):
@@ -212,7 +212,7 @@ def check(kuna: str, source: str, target: Target, work: Path, options: list[str]
     if built.returncode:
         raise RuntimeError(f"{target.compiler[0]}: {built.stderr.strip()[:400]}")
     asserted = [part for text in EXTERNS for part in ("--assert", text)]
-    printed = run([kuna, "decompile-project", work / "target.o", "-o", work / "printed", *asserted, *options])
+    printed = run([kuna, "decompile-project", work / "target.o", "-o", work / "printed", *asserted, "--option", "symbolnamechars", "ident", *options])
     listing = work / "printed" / "target.o.c"
     if not listing.exists():
         raise RuntimeError(f"kuna: {printed.stderr.strip()[-400:]}")
@@ -233,7 +233,13 @@ def check(kuna: str, source: str, target: Target, work: Path, options: list[str]
             errors = [line.split("error: ")[-1] for line in made.stderr.splitlines() if "error" in line]
             results[name] = f"uncompilable {(errors or ['?'])[0][:140]}"
         else:
-            usable.append(name)
+            # Data of the image, such as clang's `.Lswitch.table`, is not in the driver.
+            lacks = [word for line in run(["nm", "-u", work / f"{name}.o"]).stdout.splitlines()
+                     if (word := line.split()[-1]) not in ("ext1", "ext2") and not re.fullmatch(r"f\d+|__\w+|mem\w+|str\w+|_GLOBAL_OFFSET_TABLE_", word)]
+            if lacks:
+                results[name] = f"unsettled needs {lacks[0]}"
+            else:
+                usable.append(name)
     if not usable:
         return results
     # The printed functions call each other as K_name, and what does not compile in its original form.
@@ -254,6 +260,11 @@ def check(kuna: str, source: str, target: Target, work: Path, options: list[str]
         name, _, result = line.partition(" ")
         void = re.search(rf"(?m)^void {name}\(", functions.get(name, ""))
         if void and result.startswith("differs") and not result.endswith((" calls", " memory")):
+            result = "unsettled" + result.removeprefix("differs")
+        # What does not compile runs as the original, which a call fitted to its printed form
+        # may not suit.
+        called = set(re.findall(r"\b(f\d+)\(", functions.get(name, ""))) - {name}
+        if result.startswith("differs") and any(results.get(other, "").startswith("uncompilable") for other in called):
             result = "unsettled" + result.removeprefix("differs")
         results[name] = result
     return results
