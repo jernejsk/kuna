@@ -1273,3 +1273,6 @@ mod popped_argument_cli;
 
 #[path = "leftover_beside_zero_cli.rs"]
 mod leftover_beside_zero_cli;
+
+#[path = "left_in_registers_cli.rs"]
+mod left_in_registers_cli;

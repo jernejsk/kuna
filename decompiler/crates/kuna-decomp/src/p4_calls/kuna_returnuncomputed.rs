@@ -443,7 +443,7 @@ fn low_part_set(data: &Funcdata, vn: VarnodeId) -> bool {
 
 /// Does the upper half `vn` of a pair hold on some path the table entry, or the address, that
 /// a switch jumped with? `ldrb r1,[r0,r1]; add pc,pc,r1,lsl #2` leaves the entry in `r1`.
-fn jumped_through(data: &Funcdata, vn: VarnodeId) -> bool {
+pub(crate) fn jumped_through(data: &Funcdata, vn: VarnodeId) -> bool {
     let op_of = |id: OpId| data.obank().get(id).filter(|op| !op.is_dead());
     let jumps = |vn: VarnodeId| {
         let mut work = vec![(vn, 0)];

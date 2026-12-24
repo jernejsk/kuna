@@ -138,7 +138,12 @@ fn retire_later(fc: &mut FuncCallSpecs, data: &Funcdata, stated: &crate::kuna_pr
         let vector = || !listed && never_taken(data, entry, at, size) && fc.proto().model().input().get_entry().iter().any(|entry| {
             entry.get_type() == crate::dtype::type_class::TYPECLASS_FLOAT && entry.justified_contain(at, size) >= 0
         });
-        if trial.is_active() && !listed && (elsewhere || pad || vector()) {
+        // Nor is the table entry of a switch in front of the call: `ldrb r3,[ip,r3]; add pc,pc,r3,lsl #2`.
+        let entry_left = || {
+            let held = Some(trial.get_slot()).filter(|&slot| slot > 0).and_then(|slot| data.obank().get(fc.get_op())?.get_in(slot));
+            never_taken(data, entry, at, size) && held.is_some_and(|vn| crate::p4_calls::kuna_returnuncomputed::jumped_through(data, vn))
+        };
+        if trial.is_active() && !listed && (elsewhere || pad || vector() || entry_left()) {
             fc.get_active_input().get_trial_mut(i).mark_no_use();
         }
     }
