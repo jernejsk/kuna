@@ -1204,3 +1204,6 @@ mod guardwin_round_trip;
 mod varhomes_cli;
 #[path = "thumb_plt_entry.rs"]
 mod thumb_plt_entry;
+
+#[path = "masked_parts_cli.rs"]
+mod masked_parts_cli;

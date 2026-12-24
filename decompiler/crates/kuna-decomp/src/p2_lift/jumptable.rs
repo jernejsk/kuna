@@ -1914,8 +1914,24 @@ impl JumpBasic {
             } else {
                 max_value = 0;
             }
+        } else if oc == OpCode::CPUI_INT_OR && Self::is_masked_part(fd, op) {
+            // (kuna) `RuleAndDistribute` puts the mask on the parts: `(x & 3) << 1 | x s< 0`.
+            max_value = coveringmask(Self::switch_nz_mask(fd, vn)).wadd(1) & kuna_base::address::calc_mask(v.get_size());
         }
         max_value
+    }
+
+    /// (kuna) Does the OR `op` join a value masked with a constant, shifted or not?
+    fn is_masked_part(fd: &Funcdata, op: OpId) -> bool {
+        let def = |vn: Option<VarnodeId>| vn.and_then(|vn| fd.vbank().get(vn)).and_then(|v| v.get_def()).and_then(|def| fd.obank().get(def));
+        let constant = |vn: Option<VarnodeId>| vn.and_then(|vn| fd.vbank().get(vn)).is_some_and(|v| v.is_constant());
+        fd.obank().get(op).is_some_and(|or| (0..2).any(|slot| {
+            let mut part = def(or.get_in(slot));
+            while let Some(shift) = part.filter(|part| part.code() == OpCode::CPUI_INT_LEFT && constant(part.get_in(1))) {
+                part = def(shift.get_in(0));
+            }
+            part.is_some_and(|part| part.code() == OpCode::CPUI_INT_AND && constant(part.get_in(1)))
+        }))
     }
 
     /// Return \b true if all array elements are the same Varnode

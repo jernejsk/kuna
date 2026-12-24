@@ -2538,6 +2538,8 @@ return; `ppc32_computed_lr` compiles the emitted C with
 compiler keeps one mask over an OR of bit fields, the mask is dropped from the
 fields it does not change and joins the mask of the one it does
 (`tests/stages/kuna-anddistribute.xml`).
+Where the mask bounded a jump table's index, the joined parts bound it now
+(`jumptable.rs (JumpBasic::get_max_value)`); `kuna-cli/tests/masked_parts_cli.rs` pins it.
 
 `RuleAndMask` and `RuleHighOrderAnd` drop an `INT_AND` whose mask clears
 only bits its input already has clear, and fold `(V + c) & mask` into
