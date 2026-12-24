@@ -1664,3 +1664,6 @@ mod thumb_plt_entry;
 
 #[path = "known_selector_cli.rs"]
 mod known_selector_cli;
+
+#[path = "masked_parts_cli.rs"]
+mod masked_parts_cli;
