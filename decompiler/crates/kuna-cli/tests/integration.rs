@@ -1630,19 +1630,27 @@ mod three_byte_sign_cli;
 
 #[path = "edx_leftover_cli.rs"]
 mod edx_leftover_cli;
+
 #[path = "ones_below_cli.rs"]
 mod ones_below_cli;
+
 #[path = "own_states_cli.rs"]
 mod own_states_cli;
 
 #[path = "reordered_rows_cli.rs"]
 mod reordered_rows_cli;
+
 #[path = "number_as_bool_cli.rs"]
 mod number_as_bool_cli;
+
 #[path = "moved_argument_cli.rs"]
 mod moved_argument_cli;
 
-#[path = "saved_parameter_cli.rs"]
-mod saved_parameter_cli;
 #[path = "void_callee_leftover_cli.rs"]
 mod void_callee_leftover_cli;
+
+#[path = "copy_beside_wide_write_cli.rs"]
+mod copy_beside_wide_write_cli;
+
+#[path = "saved_parameter_cli.rs"]
+mod saved_parameter_cli;

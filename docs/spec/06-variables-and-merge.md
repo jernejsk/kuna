@@ -502,6 +502,9 @@ COPYs (tracked by the `copy_in1`/`copy_in2` bits) gets them grouped by source
 and replaced with a single COPY hoisted to the common dominator block
 (`funcdata_merge.rs (MergeContext::build_dominant_copy)`) — one assignment
 instead of one per predecessor.
+(kuna) A write of a wider variable around the copied one, or of a part of it, ends the range of
+the one copy as any other write does (`funcdata.rs (build_dominant_copy_impl)`), unless it
+writes the same value extended. `kuna-cli/tests/copy_beside_wide_write_cli.rs` pins it.
 
 For the interference test, Kuna rebuilds each member's live range on
 the current graph, skipping copies of the common source and its shadows.
