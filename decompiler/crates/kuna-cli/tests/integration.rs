@@ -1568,3 +1568,5 @@ mod late_tables_cli;
 mod signed_carry_cli;
 #[path = "check_before_switch_cli.rs"]
 mod check_before_switch_cli;
+#[path = "passed_on_byte_cli.rs"]
+mod passed_on_byte_cli;

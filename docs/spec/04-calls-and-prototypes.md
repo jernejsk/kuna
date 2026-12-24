@@ -12845,7 +12845,9 @@ without computing with them, and a RETURN or a call's argument only hands the
 register on, unless a shift on the way moved the upper bits where it takes them
 (`return (long)z6(x) >> 1`, `sink((long)z8(x) >> 2)`). An unshifted 64-bit
 result handed straight to a call (`sink(z9(x))` with a `long` parameter) stays
-unread, so `z9` keeps its `int`. Consumption alone was no evidence: a `bool` function that tests a
+unread, so `z9` keeps its `int`. Up to four bytes, a declared parameter of that width does
+take it (`takes_whole`): beside `unsigned g(unsigned)` the zero-extended byte `k` returns is
+an `unsigned char`. `kuna-cli/tests/passed_on_byte_cli.rs` pins it. Consumption alone was no evidence: a `bool` function that tests a
 comparator's result with `sete %al` and returns `rax` whole, its upper bytes
 still the comparator's, consumed all of the comparator's register (grep's
 `string_compare_ci` over `mbscasecmp`), as did every wrapper that returns an
