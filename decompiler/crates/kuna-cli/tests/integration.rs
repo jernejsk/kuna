@@ -1216,3 +1216,6 @@ mod freed_register_cli;
 
 #[path = "popped_argument_cli.rs"]
 mod popped_argument_cli;
+
+#[path = "leftover_beside_zero_cli.rs"]
+mod leftover_beside_zero_cli;

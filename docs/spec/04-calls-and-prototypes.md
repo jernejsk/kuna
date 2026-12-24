@@ -7135,6 +7135,9 @@ A high half that on some path is what `edx` held at entry is not placed either
 (`left_as_found`): a function that takes an argument in `edx` takes one in `eax` first, so
 without that one it is the caller's leftover, and the high word of a product on the other
 paths is as little a result. `kuna-cli/tests/edx_left_as_found_cli.rs` pins it.
+`kuna_retpushedhalf.rs (drop_freed)` asks the same when the result registers are chosen, where
+`xor %eax,%eax` has not folded the pair yet and `edx` is not a parameter.
+`kuna-cli/tests/leftover_beside_zero_cli.rs` pins it.
 Nor is one that on some path is the table entry a switch jumped with (`jumped_through`):
 `ldrb r1,[r0,r1]; add pc,pc,r1,lsl #2` leaves it in `r1`.
 `kuna-cli/tests/jumped_with_register_cli.rs` pins it.
