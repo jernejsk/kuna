@@ -1215,3 +1215,5 @@ mod guarded_tables_cli;
 
 #[path = "guard_sense_cli.rs"]
 mod guard_sense_cli;
+#[path = "merged_index_cli.rs"]
+mod merged_index_cli;
