@@ -1511,3 +1511,8 @@ mod popped_argument_cli;
 mod first_test_value_cli;
 #[path = "signed_long_division_cli.rs"]
 mod signed_long_division_cli;
+#[path = "char_byte_division_cli.rs"]
+mod char_byte_division_cli;
+
+#[path = "signed_sum_cli.rs"]
+mod signed_sum_cli;

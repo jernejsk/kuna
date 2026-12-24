@@ -1366,6 +1366,13 @@ one beside a `short` gets the cast as well. A piece of a wide product, `SUB164(v
 is bits like `CONCAT44`, and an operation on a signed value casts it.
 `kuna-cli/tests/compared_widths_cli.rs` pins these.
 
+(kuna) Such a `char` extends with its sign in other operations too, so an unsigned division of
+`field ^ v` casts the byte (`CastStrategyC::with_char_bytes`).
+`kuna-cli/tests/char_byte_division_cli.rs` pins it.
+
+(kuna) A sum in place takes the sign of its terms, so `SUB168(x * m,8) + x >> 6` casts the
+piece as well (`read_signed`). `kuna-cli/tests/signed_sum_cli.rs` pins it.
+
 (kuna) The least `int` has no literal in C: `-0x80000000` negates an `unsigned int` and
 stays one. Where the sign of the expression around it counts it prints as
 `(int)0x80000000` (`kuna_leastint.rs (reads_sign)`).

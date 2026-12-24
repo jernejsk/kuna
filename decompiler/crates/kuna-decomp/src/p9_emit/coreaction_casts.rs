@@ -1238,16 +1238,26 @@ fn get_output_token_subpiece(data: &mut Funcdata, op: OpId) -> Rc<Datatype> {
     }
 }
 
-/// (kuna) Is `vn` printed in place, under an operation on a signed value?
+/// (kuna) Is `vn` printed in place, under an operation on a signed value? A sum takes the
+/// sign of its terms: `SUB168(x * m,8) + x >> 6` shifts signed.
 fn read_signed(data: &Funcdata, vn: VarnodeId) -> bool {
-    data.vbank().get(vn).is_some_and(|vn| vn.is_implied())
-        && data.descend_snapshot(vn).into_iter().filter_map(|id| data.obank().get(id)).any(|reader| {
-            matches!(
-                reader.code(),
+    let mut work = vec![(vn, 0)];
+    while let Some((vn, depth)) = work.pop() {
+        if !data.vbank().get(vn).is_some_and(|vn| vn.is_implied()) {
+            continue;
+        }
+        for reader in data.descend_snapshot(vn).into_iter().filter_map(|id| data.obank().get(id)) {
+            match reader.code() {
                 OpCode::CPUI_INT_SDIV | OpCode::CPUI_INT_SREM | OpCode::CPUI_INT_SRIGHT
-                    | OpCode::CPUI_INT_SLESS | OpCode::CPUI_INT_SLESSEQUAL | OpCode::CPUI_INT_SEXT
-            )
-        })
+                    | OpCode::CPUI_INT_SLESS | OpCode::CPUI_INT_SLESSEQUAL | OpCode::CPUI_INT_SEXT => return true,
+                OpCode::CPUI_INT_ADD | OpCode::CPUI_INT_SUB | OpCode::CPUI_INT_2COMP | OpCode::CPUI_INT_XOR | OpCode::CPUI_INT_OR if depth < 4 => {
+                    work.extend(reader.get_out().map(|out| (out, depth + 1)));
+                }
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 /// TypeOpPiece::getOutputToken (typeop.cc:2065-2074).
@@ -1387,7 +1397,7 @@ impl Funcdata {
             Some(t) => t as Rc<dyn crate::dtype::TypeFactory>,
             None => return 0,
         };
-        let strat = CastStrategyC::new(tlst).with_record_identity(self.get_arch().call_target_c);
+        let strat = CastStrategyC::new(tlst).with_record_identity(self.get_arch().call_target_c).with_char_bytes(self.get_arch().unknown_byte_is_char);
 
         let mut count: int4 = 0;
         // Follow data flow: basic blocks in dominance order, ops in block order.
