@@ -2885,6 +2885,13 @@ classified:
   for several calls in a row was set before each of them.
   `kuna-cli/tests/kept_over_calls_cli.rs` pins both.
   `test dx,dx` wants it as well. `kuna-cli/tests/tested_after_call_cli.rs` pins that.
+  That scan looks a few calls ahead. Over a longer row of calls that all leave the register
+  alone, a liveness pass over the function finds the reads (`live_after_calls`): each call too
+  far in front of the read counted `rdx` as a second result and lost its own.
+  `kuna-cli/tests/kept_over_a_row_cli.rs` pins it.
+  An argument of a later call counts as a read, and so does a `push` of a register that the
+  function sets, also of the same call in the next round of a loop.
+  `kuna-cli/tests/kept_in_a_loop_cli.rs` pins both.
   The register may be set in a block that alone leads to the one with the call.
   `kuna-cli/tests/pushed_over_call_cli.rs` pins that.
 
@@ -8776,7 +8783,8 @@ registers the body takes, from their input Varnodes' readers. A register is
 followed through copies, phis and low `SUBPIECE`s; as wide as the low bytes that
 result needs (`lea 0x19(%rdx),%ecx` feeding a byte store reads four bytes, the
 32-bit result, not `rdx`), or as wide as a callee takes it from there
-(`kuna-cli/tests/wider_use_cli.rs` pins it); and not as a call's argument, across a call's side
+(`kuna-cli/tests/wider_use_cli.rs` pins it), a value met twice counting with the wider need, a
+shift count that is also XORed whole (`settled_need`, `kuna-cli/tests/widest_demand_cli.rs`); and not as a call's argument, across a call's side
 effect (an `INDIRECT`), as a stored value (a register-save prologue, an
 alignment push), as the preserved high part of a partial write (`PIECE`), or in
 an op whose result does not depend on it (`xor %esi,%esi`, `sbb %ecx,%ecx`'s
