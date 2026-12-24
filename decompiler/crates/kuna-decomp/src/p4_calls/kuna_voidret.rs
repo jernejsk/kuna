@@ -926,7 +926,7 @@ fn operated_bits(data: &Funcdata, out: crate::context::VarnodeId, size: int4) ->
                 o.get_in(k).filter(|&i| i != v).and_then(|i| data.vbank().get(i)).filter(|i| i.is_constant()).map(|i| i.get_offset())
             };
             let used = match o.code() {
-                CPUI_CALL | CPUI_CALLIND | CPUI_CALLOTHER if shift == 0 => continue,
+                CPUI_CALL | CPUI_CALLIND if shift == 0 => continue,
                 CPUI_CALL | CPUI_CALLIND | CPUI_CALLOTHER => valid,
                 CPUI_COPY | CPUI_MULTIEQUAL | CPUI_INDIRECT | CPUI_CAST | CPUI_INT_ZEXT => {
                     work.push((next, shift, valid));

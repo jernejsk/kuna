@@ -1203,3 +1203,6 @@ mod masked_use_cli;
 
 #[path = "passed_on_byte_cli.rs"]
 mod passed_on_byte_cli;
+
+#[path = "swapped_byte_cli.rs"]
+mod swapped_byte_cli;
