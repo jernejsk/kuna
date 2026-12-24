@@ -62,7 +62,7 @@ pub fn hold(fc: &mut FuncCallSpecs, data: &mut Funcdata) {
     if passes && !gaps.is_empty() && stated.inputs.last().map(|(at, _, _)| at) == gaps.last().map(|(at, _, _)| at) {
         taken.append(&mut gaps);
     }
-    retire_later(fc, data, stated, !taken.is_empty());
+    retire_later(fc, data, stated, &entry, !taken.is_empty());
     let widths: Vec<(Address, int4)> = stated.inputs.iter().map(|(at, size, _)| (at.clone(), *size)).collect();
     for (at, trial, reads) in taken {
         let op = fc.get_op();
@@ -118,7 +118,7 @@ fn holds_given<'a>(data: &'a Funcdata, mut vn: &'a crate::varnode::Varnode) -> b
 /// gcc loads `printf`'s registers ahead of a call in one of its arguments, whose callee
 /// leaves them alone. With the first argument in place they would follow it. One that only
 /// this call reads was meant for it.
-fn retire_later(fc: &mut FuncCallSpecs, data: &Funcdata, stated: &crate::kuna_protoorder::RecoveredTypes, restored: bool) {
+fn retire_later(fc: &mut FuncCallSpecs, data: &Funcdata, stated: &crate::kuna_protoorder::RecoveredTypes, entry: &Address, restored: bool) {
     // Without register arguments, `push %ecx` passes one.
     let registers = fc.proto().model().input().get_entry().iter().any(|entry| {
         entry.get_type() == crate::dtype::type_class::TYPECLASS_GENERAL && entry.get_space().get_type() == kuna_base::space::spacetype::IPTR_PROCESSOR
@@ -134,7 +134,11 @@ fn retire_later(fc: &mut FuncCallSpecs, data: &Funcdata, stated: &crate::kuna_pr
             && vn.is_some_and(|vn| holds_given(data, vn));
         let elsewhere = restored && stated.arity_sound && kind == Some(kuna_base::space::spacetype::IPTR_PROCESSOR) && vn
             .is_some_and(|vn| vn.descend_iter().any(|reader| reader != fc.get_op() && data.obank().get(reader).is_some_and(|op| !op.is_dead())));
-        if trial.is_active() && !listed && (elsewhere || pad) {
+        // What `cnt v0.8b; addv b0` left in a vector register is no `double` for the next call.
+        let vector = || !listed && never_taken(data, entry, at, size) && fc.proto().model().input().get_entry().iter().any(|entry| {
+            entry.get_type() == crate::dtype::type_class::TYPECLASS_FLOAT && entry.justified_contain(at, size) >= 0
+        });
+        if trial.is_active() && !listed && (elsewhere || pad || vector()) {
             fc.get_active_input().get_trial_mut(i).mark_no_use();
         }
     }

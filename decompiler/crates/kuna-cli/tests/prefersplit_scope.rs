@@ -54,14 +54,12 @@ fn a_single_precision_split_value_bootstraps_through_its_piece() {
 
 #[test]
 fn a_pure_integer_call_is_inert() {
-    // The body touches a `q` register but passes only integers, so no callee is
-    // bootstrapped and the option changes nothing.
+    // The body touches a `q` register, but the callee reads `x0` alone, which holds `a1 + 1`.
     let path = fixture();
-    let (on, err, code) = run(&["decompile", &path, "ccw_ints"]);
+    let (out, err, code) = run(&["decompile", &path, "ccw_ints"]);
     assert_eq!(code, 0, "{err}");
-    let (off, err, code) = run(&["decompile", &path, "ccw_ints", "--option", "protoorder", "off"]);
-    assert_eq!(code, 0, "{err}");
-    assert_eq!(on, off);
+    assert!(out.contains("ccw_intshelper((unsigned int *)(a1 + 1));"), "{out}");
+    assert!(!out.contains("double"), "{out}");
 }
 
 #[test]

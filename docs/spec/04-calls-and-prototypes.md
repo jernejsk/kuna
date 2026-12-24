@@ -3124,6 +3124,8 @@ classified:
   registers that the list leaves out and that another reader wants (`printf`'s, loaded ahead
   of a call in one of its arguments) are retired, and so is a stack slot that holds a
   register as the function was given it, the pad of `push {r3, lr}` (`retire_later`).
+  So is a vector register that the callee's whole body never takes: `cnt v0.8b; addv b0` leaves
+  one behind. `kuna-cli/tests/vector_leftover_cli.rs` pins it.
   `kuna-cli/tests/provable_arguments_cli.rs` pins these.
 
 - **Callee-body evidence** (kuna, `decompiler/crates/kuna-decomp/src/p4_calls/kuna_calleedeadarg.rs`):

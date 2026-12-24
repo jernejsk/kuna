@@ -1230,3 +1230,6 @@ mod provable_arguments_cli;
 
 #[path = "alignment_pads_cli.rs"]
 mod alignment_pads_cli;
+
+#[path = "vector_leftover_cli.rs"]
+mod vector_leftover_cli;
