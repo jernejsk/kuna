@@ -1200,3 +1200,6 @@ mod varhomes_cli;
 
 #[path = "masked_use_cli.rs"]
 mod masked_use_cli;
+
+#[path = "passed_on_byte_cli.rs"]
+mod passed_on_byte_cli;

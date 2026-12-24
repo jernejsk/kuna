@@ -912,6 +912,9 @@ fn operated_bits(data: &Funcdata, out: crate::context::VarnodeId, size: int4) ->
         let Some(node) = data.vbank().get(v) else { continue };
         for r in node.descend_iter() {
             let Some(o) = data.obank().get(r).filter(|o| !o.is_dead()) else { continue };
+            if shift == 0 && takes_whole(data, r, v) {
+                bits |= valid;
+            }
             let Some(next) = o.get_out() else {
                 if shift != 0 || !matches!(o.code(), CPUI_RETURN | CPUI_CALL | CPUI_CALLIND | CPUI_CALLOTHER) {
                     bits |= to_result(valid, shift);
@@ -973,6 +976,18 @@ fn operated_bits(data: &Funcdata, out: crate::context::VarnodeId, size: int4) ->
         }
     }
     bits & calc_mask(size)
+}
+
+/// Is `vn` an argument of the call `op` for a declared parameter of its own width, up to an
+/// `int`? What `k` returns zero-extended reaches `unsigned g(unsigned)` whole.
+fn takes_whole(data: &Funcdata, op: crate::context::OpId, vn: crate::context::VarnodeId) -> bool {
+    let Some(fc) = data.get_call_specs_index(op).map(|i| data.get_call_specs(i)).filter(|fc| fc.is_input_locked()) else { return false };
+    let Some(size) = data.vbank().get(vn).map(|vn| vn.get_size()).filter(|&size| size <= 4) else { return false };
+    let call = data.obank().get(op);
+    call.is_some_and(|call| (1..call.num_input()).any(|slot| {
+        call.get_in(slot) == Some(vn) && fc.proto().num_params() >= slot
+            && fc.proto().get_param(slot - 1).is_some_and(|param| param.get_size() == size)
+    }))
 }
 
 /// The storage a caller reads of the call result `out`: the bytes its uses
