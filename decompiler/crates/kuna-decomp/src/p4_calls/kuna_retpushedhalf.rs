@@ -140,8 +140,8 @@ impl PushedRegisters {
         let probe: RegLoc = (sp.get_index(), addr.get_offset(), size);
         let last = |before: u64| self.written_at.iter().filter(|(w, at)| *at < before && overlaps(w, &probe)).map(|(_, at)| *at).max();
         // `call f; pop %edx; pop %ecx` frees what was pushed for `f`. A function that also
-        // pops `eax` there may keep a pair over the call.
-        let first = self.popped.iter().any(|(p, at)| self.after_calls.contains(at) && p.1 == 0);
+        // pops `eax` there may keep a pair over the call, if it pushed this half.
+        let first = self.saved.iter().any(|s| overlaps(s, &probe)) && self.popped.iter().any(|(p, at)| self.after_calls.contains(at) && p.1 == 0);
         if !first && returns.iter().any(|&ret| last(ret).is_some_and(|at| self.after_calls.contains(&at) && self.popped.iter().any(|(p, popped)| *popped == at && overlaps(p, &probe)))) {
             return true;
         }

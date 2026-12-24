@@ -7144,6 +7144,8 @@ Nor is one whose low byte alone was set last (`low_part_set`): `mov $10,%dl; div
 Where one RETURN's upper half is worked out from the argument that another leaves in
 place, that argument is the upper half there.
 `kuna-cli/tests/freed_register_cli.rs` pins these.
+On i386 `call k; pop %eax; pop %edx` frees two arguments. It may keep a pair over the call
+instead only where the function pushed `edx`. `kuna-cli/tests/popped_argument_cli.rs` pins it.
 
 #### (kuna) The register an epilogue pops to release the frame (`kuna_epiloguepop.rs`)
 

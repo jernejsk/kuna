@@ -1213,3 +1213,6 @@ mod i386_stack_arguments_cli;
 
 #[path = "freed_register_cli.rs"]
 mod freed_register_cli;
+
+#[path = "popped_argument_cli.rs"]
+mod popped_argument_cli;
