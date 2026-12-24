@@ -1550,6 +1550,8 @@ mod pool_number_cli;
 #[path = "tail_variables_cli.rs"]
 mod tail_variables_cli;
 
+#[path = "check_before_switch_cli.rs"]
+mod check_before_switch_cli;
 #[path = "merged_index_cli.rs"]
 mod merged_index_cli;
 
@@ -1588,3 +1590,6 @@ mod narrowed_parameter_cli;
 
 #[path = "kept_in_a_loop_cli.rs"]
 mod kept_in_a_loop_cli;
+
+#[path = "widened_table_cli.rs"]
+mod widened_table_cli;

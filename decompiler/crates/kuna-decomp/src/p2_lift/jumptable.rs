@@ -2297,6 +2297,8 @@ pub struct JumpBasicModel {
     /// (kuna `switchrunonguard`) The sanity check kept a set of values that
     /// is not a prefix of the range, so the table is built again from them.
     rebuild: bool,
+    /// (kuna) A guard, and not the width of the index, ends the table.
+    checked: bool,
     /// Position of the normalized switch Varnode within `pathMeld`.
     varnode_index: int4,
     /// Normalized switch Varnode (C++ `normalvn`).
@@ -2329,6 +2331,7 @@ impl JumpBasicModel {
             run_on: false,
             shortened: false,
             rebuild: false,
+            checked: false,
             jrange: None,
             path_meld: PathMeld::new(),
             selectguards: Vec::new(),
@@ -2392,6 +2395,10 @@ impl JumpBasicModel {
             let mask = JumpBasic::switch_nz_mask(fd, vn);
             if max_value != 0 && stride < 32 && mask + (stride as uintb) < max_value {
                 max_value = mask + stride as uintb;
+            }
+            // (kuna) The rows are counted in strides, from 0 to just this end.
+            if max_value != 0 && max_value <= mask {
+                max_value = max_value.next_multiple_of(stride as uintb);
             }
             (CircleRange::new(0, max_value, v.get_size(), stride), stride)
         }
@@ -2678,6 +2685,12 @@ impl JumpBasicModel {
     ) -> KunaResult<()> {
         self.analyze_guards(fd, rootbl, pathout, indirect);
         self.find_smallest_normal(fd, matchsize, self.path_meld.num_common_varnode());
+        let index = self.path_meld.get_varnode(self.varnode_index);
+        let mut passed = CircleRange::new_empty();
+        self.calc_range(fd, index, &mut passed);
+        let mask = JumpBasic::switch_nz_mask(fd, index);
+        let width = Self::width_range(fd, index).0.get_size();
+        self.checked = passed.get_size() < mask.checked_add(1).map_or(width, |held| width.min(held));
         self.skip_masked_out(fd);
         let sz = self.jrange().get_size();
         if sz > maxtablesize as uintb && self.path_meld.num_common_varnode() == 1 {
@@ -2999,7 +3012,7 @@ impl JumpBasicModel {
 
     /// Values of this PHI input on its own predecessor. A simplified guard
     /// can leave a COPY of its only possible constant on the incoming edge.
-    fn guarded_input_range(
+    pub(crate) fn guarded_input_range(
         fd: &Funcdata, block: BlockId, edge: int4, input: VarnodeId,
     ) -> Option<CircleRange> {
         let v = fd.vbank().get(input)?;
@@ -6422,6 +6435,11 @@ impl JumpTable {
     }
 
     /// Whether the recovered destinations came from entries in memory.
+    /// (kuna) Does a check on the index bound the table? More flow gives it no more rows.
+    pub(crate) fn kuna_is_checked(&self) -> bool {
+        self.jmodel.as_ref().and_then(|model| model.as_any().downcast_ref::<JumpBasicModel>()).is_some_and(|model| model.checked)
+    }
+
     pub(crate) fn kuna_reads_table_entries(&self) -> bool {
         self.row_loads.as_ref().is_some_and(|rows| rows.depth != 0)
     }
