@@ -37,6 +37,20 @@ pub(crate) fn merged_bound(fd: &Funcdata, vn: VarnodeId) -> Option<uintb> {
         if op.code() == OpCode::CPUI_INT_XOR && op.get_in(0) == op.get_in(1) {
             continue;
         }
+        // `setne %dl` in a cleared register.
+        if op.is_bool_output() {
+            top = top.max(Some(1));
+            continue;
+        }
+        let low = match op.code() {
+            OpCode::CPUI_INT_ZEXT => op.get_in(0),
+            OpCode::CPUI_PIECE if zero(fd, op.get_in(0)?) => op.get_in(1),
+            _ => None,
+        };
+        if let Some(low) = low {
+            open.extend(Some(low).filter(|&input| seen.insert(input)));
+            continue;
+        }
         if op.code() == OpCode::CPUI_MULTIEQUAL || kept {
             for slot in 0..if kept { 1 } else { op.num_input() } {
                 let input = op.get_in(slot)?;
@@ -78,6 +92,25 @@ pub(crate) fn merged_constants(fd: &Funcdata, vn: VarnodeId) -> Option<Vec<uintb
         }
     }
     (values.len() > 1 && values.last() <= Some(&MAX_BOUND)).then(|| values.into_iter().collect())
+}
+
+/// Is `vn` zero, also as a part of an `x ^ x` that is not folded yet?
+fn zero(fd: &Funcdata, mut vn: VarnodeId) -> bool {
+    for _ in 0..8 {
+        if constant(fd, vn) == Some(0) {
+            return true;
+        }
+        let Some(op) = fd.vbank().get(vn).and_then(|vn| fd.obank().get(vn.get_def()?)) else { return false };
+        match op.code() {
+            OpCode::CPUI_INT_XOR => return op.get_in(0).is_some() && op.get_in(0) == op.get_in(1),
+            OpCode::CPUI_COPY | OpCode::CPUI_SUBPIECE | OpCode::CPUI_INT_ZEXT => match op.get_in(0) {
+                Some(from) => vn = from,
+                None => return false,
+            },
+            _ => return false,
+        }
+    }
+    false
 }
 
 /// `m` when `vn` is `x & #m`.

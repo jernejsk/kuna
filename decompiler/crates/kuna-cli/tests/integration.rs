@@ -1552,10 +1552,15 @@ mod tail_variables_cli;
 
 #[path = "merged_index_cli.rs"]
 mod merged_index_cli;
+
 #[path = "extension_sign_cli.rs"]
 mod extension_sign_cli;
 
 #[path = "load_beside_call_cli.rs"]
 mod load_beside_call_cli;
+
 #[path = "tested_after_call_cli.rs"]
 mod tested_after_call_cli;
+
+#[path = "late_tables_cli.rs"]
+mod late_tables_cli;

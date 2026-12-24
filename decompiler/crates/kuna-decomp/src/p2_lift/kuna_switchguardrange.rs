@@ -17,7 +17,14 @@ pub(crate) fn intersect(
     let base_vn = GuardRecord::quasi_copy(fd, vn, &mut bits_preserved);
     for guard in guards {
         if guard.value_match(fd, vn, base_vn, bits_preserved) != 0 {
+            let before = range.clone();
             range.intersect(guard.get_range());
+            // The nearest guard comes first. One in front of it that rules out the rest is on
+            // the only path known so far, behind another table that is not recovered yet.
+            if range.is_empty() && !before.is_empty() {
+                *range = before;
+                break;
+            }
         }
     }
     if let Some(shifted) = shifted_guard(fd, guards, vn) {
