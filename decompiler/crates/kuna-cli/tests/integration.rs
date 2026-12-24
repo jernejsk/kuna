@@ -1694,3 +1694,6 @@ mod second_register_cli;
 
 #[path = "split_result_cli.rs"]
 mod split_result_cli;
+
+#[path = "returned_whole_cli.rs"]
+mod returned_whole_cli;

@@ -3325,7 +3325,8 @@ classified:
   (`kuna_argkeep.rs (cleared_before)`), where a value that nothing seemed to read turns into
   zero as well. `kuna-cli/tests/saved_parameter_cli.rs` pins these.
   The width of a parameter handed on in another register, `mov r0,r1; bl g`, is that of the
-  callee's (`kuna-cli/tests/moved_argument_cli.rs`).
+  callee's (`kuna-cli/tests/moved_argument_cli.rs`). One that a return hands back in another
+  register, `mov r0,r4`, is as wide as the result (`kuna-cli/tests/returned_whole_cli.rs`).
 
 - **Callee-body evidence** (kuna, `decompiler/crates/kuna-decomp/src/p4_calls/kuna_calleedeadarg.rs`):
   every test above reasons on the *caller's* side of the call, and on that side

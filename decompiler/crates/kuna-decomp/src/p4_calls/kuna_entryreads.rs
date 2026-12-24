@@ -106,6 +106,8 @@ pub fn capture(data: &mut Funcdata) {
         let mut to: Vec<Address> = Vec::new();
         // The callees again, with the register that each gets the value in: `mov r0,r1; bl g`.
         let mut places: Vec<(Address, Address)> = Vec::new();
+        // How much of the value a return hands back in another register: `mov r0,r1; bx lr`.
+        let mut returned = 0;
         let mut saved: Option<u64> = None;
         let mut family = vec![vn];
         let mut i = 0;
@@ -134,7 +136,13 @@ pub fn capture(data: &mut Funcdata) {
                             false
                         }
                     }
-                    OpCode::CPUI_INDIRECT | OpCode::CPUI_RETURN => false,
+                    OpCode::CPUI_RETURN => {
+                        if is_register(data, id) && *cur.get_addr() != addr {
+                            returned = returned.max(here);
+                        }
+                        false
+                    }
+                    OpCode::CPUI_INDIRECT => false,
                     OpCode::CPUI_STORE => {
                         if o.get_in(2) == Some(id) {
                             let at = o.get_addr().get_offset();
@@ -180,7 +188,7 @@ pub fn capture(data: &mut Funcdata) {
             let handed = places.iter().filter_map(|(to, place)| Some((data.kuna_protoorder_types(to)?, place)));
             let handed = handed.flat_map(|(stated, place)| stated.inputs.iter().filter(move |(at, _, _)| at == place));
             let handed = handed.map(|(_, size, _)| *size).max().unwrap_or(0);
-            let width = width.max(passed).max(handed).min(cap);
+            let width = width.max(passed).max(handed).max(returned).min(cap);
             out.read.push((addr, width));
         } else if passed > 0 {
             out.declared.push((addr, passed.min(cap)));
