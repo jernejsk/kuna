@@ -626,7 +626,9 @@ evaluated once before either value, as in the arithmetic. Each value prints as
 an integer literal of the destination's width (`kuna_selectarith.rs
 (arm_signs)`): signed when the destination type is signed, or when the value is
 negative with a magnitude below 0x100 (`-10` rather than `0xfffffff6`), unsigned
-otherwise, and as a character literal for a `char` destination below 0x80. The
+otherwise, and as a character literal for a `char` destination below 0x80. A call
+argument that the machine passes zero-extended prints both unsigned: `movzbl` of 0x80 is
+no `-0x80` (`kuna-cli/tests/zero_extended_select_cli.rs`). The
 same function types both literals the way C does (decimal or hexadecimal, `int`,
 `unsigned int` or the 8-byte types by magnitude) and applies the usual
 arithmetic conversions of `?:`; when the conditional would not convert back to

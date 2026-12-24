@@ -5975,7 +5975,15 @@ impl PrintC {
         if !crate::kuna_selectarith::integer_destination(&ty) || ty.get_size() != sel.size {
             return false;
         }
-        let [a, b] = self.select_arm_tokens(&sel, &ty);
+        // The register holds the value zero-extended: `movzbl %al,%edx` of 0x80 is no -0x80.
+        let zero_extended = fd.get_call_specs_index(call).zip(fd.obank().get(call)).is_some_and(|(i, op)| {
+            fd.get_call_specs(i).is_zext_trimmed_input(op.get_slot(vn), sel.size, op.num_input())
+        });
+        let [a, b] = if zero_extended {
+            [sel.on_true, sel.on_false].map(|value| self.select_arm_token(value, sel.size, &ty, false))
+        } else {
+            self.select_arm_tokens(&sel, &ty)
+        };
         self.push_op(&tokens::CONDITIONAL, Some(op_key(def)));
         self.push_op(&tokens::GROUPING, Some(op_key(def)));
         self.context.push_mod();

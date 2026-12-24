@@ -1228,3 +1228,6 @@ mod member_sign_cli;
 
 #[path = "extension_sign_cli.rs"]
 mod extension_sign_cli;
+
+#[path = "zero_extended_select_cli.rs"]
+mod zero_extended_select_cli;
