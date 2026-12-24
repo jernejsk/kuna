@@ -1546,3 +1546,6 @@ mod guard_sense_cli;
 
 #[path = "pool_number_cli.rs"]
 mod pool_number_cli;
+
+#[path = "tail_variables_cli.rs"]
+mod tail_variables_cli;
