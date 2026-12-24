@@ -1233,3 +1233,9 @@ mod signed_sum_cli;
 
 #[path = "returned_width_cli.rs"]
 mod returned_width_cli;
+
+#[path = "unsigned_result_cli.rs"]
+mod unsigned_result_cli;
+
+#[path = "returned_word_cli.rs"]
+mod returned_word_cli;

@@ -925,7 +925,7 @@ fn operated_bits(data: &Funcdata, out: crate::context::VarnodeId, size: int4) ->
                 bits |= valid;
             }
             let Some(next) = o.get_out() else {
-                if shift != 0 || !matches!(o.code(), CPUI_RETURN | CPUI_CALL | CPUI_CALLIND | CPUI_CALLOTHER) {
+                if shift != 0 || !matches!(o.code(), CPUI_RETURN | CPUI_CALL | CPUI_CALLIND | CPUI_CALLOTHER) || returned_as_word(data, r, v) {
                     bits |= to_result(valid, shift);
                 }
                 continue;
@@ -985,6 +985,23 @@ fn operated_bits(data: &Funcdata, out: crate::context::VarnodeId, size: int4) ->
         }
     }
     bits & calc_mask(size)
+}
+
+/// Does the RETURN `ret` hand on the call result `vn` in a function that returns a computed
+/// word elsewhere? `if (v < x) return byte(p); return (short)v;` returns all of `eax`.
+fn returned_as_word(data: &Funcdata, ret: crate::context::OpId, vn: crate::context::VarnodeId) -> bool {
+    use kuna_num::opcodes::OpCode::*;
+    let Some(slot) = data.obank().get(ret).filter(|op| op.code() == CPUI_RETURN).map(|op| op.get_slot(vn)).filter(|&slot| slot > 0) else { return false };
+    data.obank().iter_code(CPUI_RETURN).filter(|&other| other != ret).any(|other| {
+        let Some(op) = data.obank().get(other).filter(|op| !op.is_dead() && op.get_halt_type() == 0) else { return false };
+        let mut value = op.get_in(slot);
+        while let Some(copy) = value.and_then(|v| data.vbank().get(v)?.get_def()).and_then(|def| data.obank().get(def)).filter(|def| def.code() == CPUI_COPY) {
+            value = copy.get_in(0);
+        }
+        value.and_then(|v| data.vbank().get(v)).filter(|v| v.get_size() >= 4 && v.get_nz_mask() >> 8 != 0).and_then(|v| v.get_def())
+            .and_then(|def| data.obank().get(def)).is_some_and(|def| matches!(def.code(), CPUI_INT_ADD | CPUI_INT_SUB | CPUI_INT_MULT | CPUI_INT_SEXT
+                | CPUI_INT_ZEXT | CPUI_INT_XOR | CPUI_INT_NEGATE | CPUI_INT_2COMP | CPUI_LOAD))
+    })
 }
 
 /// Is `vn` an argument of the call `op` for a declared parameter of its own width, up to an
@@ -1335,8 +1352,10 @@ pub fn narrowed_call_result(
 /// The type the callee of the call `op` was last recovered to return, when it returns
 /// less of the register than the call's output holds and the output is shifted left where
 /// it is printed. C shifts at the callee's declared width: beside `int g(..)`,
-/// `(long)(g(a0) << 0x27) >> 0x29` shifts an `int` by more than it has.
-pub fn widened_call_result(data: &Funcdata, op: crate::context::OpId) -> Option<std::rc::Rc<crate::dtype::Datatype>> {
+/// `(long)(g(a0) << 0x27) >> 0x29` shifts an `int` by more than it has. The flag asks for an
+/// unsigned word, as in [`narrowed_call_result`]: `(h(a0) & 0xffff) - (0xffff << n) >> 14`
+/// is an `int` beside `unsigned char h(..)`, and shifts its sign in.
+pub fn widened_call_result(data: &Funcdata, op: crate::context::OpId) -> Option<(std::rc::Rc<crate::dtype::Datatype>, bool)> {
     use crate::dtype::type_metatype::*;
     let o = data.obank().get(op)?;
     if !matches!(o.code(), kuna_num::opcodes::OpCode::CPUI_CALL | kuna_num::opcodes::OpCode::CPUI_CALLIND) {
@@ -1359,13 +1378,47 @@ pub fn widened_call_result(data: &Funcdata, op: crate::context::OpId) -> Option<
     let shifted = out.descend_iter().filter_map(|r| data.obank().get(r)).any(|r| {
         !r.is_dead() && r.code() == kuna_num::opcodes::OpCode::CPUI_INT_LEFT && r.get_in(0) == Some(outvn)
     });
-    if !shifted {
+    let unsigned = !shifted && out.get_size() == 4 && size < 4 && ends_unsigned(data, outvn);
+    if !shifted && !unsigned {
         return None;
     }
-    match data.kuna_callret_stated(k).filter(|s| s.size == size && s.ct.get_size() == size) {
-        Some(s) => Some(std::rc::Rc::clone(&s.ct)),
-        None => data.get_arch().types()?.get_base(size, TYPE_INT).ok(),
+    let narrow = match data.kuna_callret_stated(k).filter(|s| s.size == size && s.ct.get_size() == size) {
+        Some(s) => std::rc::Rc::clone(&s.ct),
+        None => data.get_arch().types()?.get_base(size, TYPE_INT).ok()?,
+    };
+    Some((narrow, unsigned))
+}
+
+/// Does an unsigned shift, division, comparison or extension read what is computed in place
+/// from `vn`, with nothing beside it that makes the expression unsigned in C?
+fn ends_unsigned(data: &Funcdata, vn: crate::context::VarnodeId) -> bool {
+    use kuna_num::opcodes::OpCode::*;
+    let mut vn = vn;
+    let mut computed = false;
+    for _ in 0..8 {
+        let Some(v) = data.vbank().get(vn).filter(|v| v.is_implied()) else { return false };
+        let Some(op) = (v.descend_iter().count() == 1).then(|| v.descend_iter().next()).flatten().and_then(|op| data.obank().get(op)) else { return false };
+        let other = |slot: int4| op.get_in(slot).filter(|&other| other != vn).and_then(|other| data.vbank().get(other));
+        match op.code() {
+            CPUI_INT_RIGHT | CPUI_INT_DIV | CPUI_INT_REM | CPUI_INT_LESS | CPUI_INT_LESSEQUAL | CPUI_INT_ZEXT => {
+                // A value that cannot be negative as an `int` reads the same either way.
+                return computed && op.get_in(0) == Some(vn) && v.get_nz_mask() >> 31 & 1 != 0;
+            }
+            CPUI_INT_ADD | CPUI_INT_SUB | CPUI_INT_MULT | CPUI_INT_AND | CPUI_INT_OR | CPUI_INT_XOR => {
+                let beside = [other(0), other(1)].into_iter().flatten().next();
+                let signed = |v: &crate::varnode::Varnode| v.is_constant() || v.is_implied() || v.get_type().get_metatype() != crate::dtype::type_metatype::TYPE_UINT;
+                if !beside.is_none_or(signed) {
+                    return false;
+                }
+            }
+            CPUI_INT_NEGATE | CPUI_INT_2COMP => {}
+            _ => return false,
+        }
+        computed = true;
+        let Some(out) = op.get_out() else { return false };
+        vn = out;
     }
+    false
 }
 
 /// What the function keyed `k` was last recovered to return, for [`restore`].

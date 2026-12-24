@@ -12565,7 +12565,8 @@ result handed straight to a call (`sink(z9(x))` with a `long` parameter) stays
 unread, so `z9` keeps its `int`. Up to four bytes, a declared parameter of that width does
 take it (`takes_whole`): beside `unsigned g(unsigned)` the zero-extended byte `k` returns is
 an `unsigned char`. `kuna-cli/tests/passed_on_byte_cli.rs` pins it. So does an intrinsic, as
-`bswap` (`kuna-cli/tests/swapped_byte_cli.rs`). Consumption alone was no evidence: a `bool` function that tests a
+`bswap` (`kuna-cli/tests/swapped_byte_cli.rs`), and a RETURN of a function that returns a
+computed word elsewhere (`returned_as_word`, `kuna-cli/tests/returned_word_cli.rs`). Consumption alone was no evidence: a `bool` function that tests a
 comparator's result with `sete %al` and returns `rax` whole, its upper bytes
 still the comparator's, consumed all of the comparator's register (grep's
 `string_compare_ci` over `mbscasecmp`), as did every wrapper that returns an

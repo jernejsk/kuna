@@ -1940,6 +1940,10 @@ where the result is shifted left in place (`kuna_voidret.rs (widened_call_result
 returns a result as a zero-extended two-byte word computes with those two bytes of it, so
 a callee that returns one byte zero-extended returns `unsigned char`.
 `kuna-cli/tests/returned_width_cli.rs` pins both.
+Such a result is an `int` in C, and so is what is computed from it: where an unsigned shift,
+division, comparison or extension reads that, the result is cast to `unsigned int`
+(`ends_unsigned`), as in `((unsigned int)f65(x) & 0xffff) - (0xffff << n) >> 14`.
+`kuna-cli/tests/unsigned_result_cli.rs` pins it.
 
 **Union edges.** A value whose data-type still `needs_resolution()` (a union,
 or a pointer to one) is resolved per read/write edge: `coreaction_casts.rs
