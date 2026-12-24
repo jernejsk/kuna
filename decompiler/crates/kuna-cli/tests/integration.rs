@@ -1703,3 +1703,6 @@ mod deep_tree_cli;
 
 #[path = "returned_whole_cli.rs"]
 mod returned_whole_cli;
+
+#[path = "two_returns_cli.rs"]
+mod two_returns_cli;

@@ -569,9 +569,23 @@ pub(crate) fn left_as_found(data: &Funcdata, vn: VarnodeId) -> bool {
         }))
         && entry.and_then(|entry| data.vbank().get(entry)).is_some_and(|v| {
             v.descend_iter().filter_map(|reader| data.obank().get(reader)).all(|reader| {
-                reader.is_dead() || matches!(reader.code(), OpCode::CPUI_COPY | OpCode::CPUI_MULTIEQUAL) && reader.get_out().is_some_and(|out| seen.contains(&out))
+                reader.is_dead() || matches!(reader.code(), OpCode::CPUI_COPY | OpCode::CPUI_MULTIEQUAL)
+                    && reader.get_out().is_some_and(|out| seen.contains(&out) || returned_above(data, out, &at, 0))
             })
         })
+}
+
+/// Do only returns read `vn`, a value of the register at `at`, and those as an upper half?
+/// Each return of the function has its own merge of `edx`.
+fn returned_above(data: &Funcdata, vn: VarnodeId, at: &Address, depth: u32) -> bool {
+    data.vbank().get(vn).filter(|v| depth < 6 && v.get_addr() == at).is_some_and(|v| {
+        v.descend_iter().filter_map(|reader| data.obank().get(reader)).filter(|reader| !reader.is_dead()).all(|reader| match reader.code() {
+            OpCode::CPUI_RETURN => true,
+            OpCode::CPUI_PIECE => reader.get_in(0) == Some(vn) && reader.get_in(1) != Some(vn),
+            OpCode::CPUI_COPY | OpCode::CPUI_MULTIEQUAL => reader.get_out().is_some_and(|out| returned_above(data, out, at, depth + 1)),
+            _ => false,
+        })
+    })
 }
 
 /// Is `source` among the values `vn` is worked out from?

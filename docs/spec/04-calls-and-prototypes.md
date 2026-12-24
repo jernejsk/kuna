@@ -7461,6 +7461,8 @@ A high half that on some path is what `edx` held at entry is not placed either
 (`left_as_found`): a function that takes an argument in `edx` takes one in `eax` first, so
 without that one it is the caller's leftover, and the high word of a product on the other
 paths is as little a result. `kuna-cli/tests/edx_left_as_found_cli.rs` pins it.
+Each return has its own merge of `edx`, and what only another return reads as an upper half is no
+use either (`returned_above`, `kuna-cli/tests/two_returns_cli.rs`).
 `kuna_retpushedhalf.rs (drop_freed)` asks the same when the result registers are chosen, where
 `xor %eax,%eax` has not folded the pair yet and `edx` is not a parameter.
 `kuna-cli/tests/leftover_beside_zero_cli.rs` pins it.
