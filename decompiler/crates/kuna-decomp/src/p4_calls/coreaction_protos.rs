@@ -1593,6 +1593,7 @@ impl Action for ActionActiveParam {
         if finalized {
             self.base.count += crate::p4_calls::kuna_stackcookie::shed_frame_cookies(data);
             self.base.count += crate::p4_calls::kuna_wholeinputarg::widen_to_callee(data);
+            self.base.count += crate::p4_calls::kuna_wholeinputarg::split_to_callee(data);
             self.base.count += crate::p4_calls::kuna_boolargs::cut_to_tested_byte(data);
         }
         0

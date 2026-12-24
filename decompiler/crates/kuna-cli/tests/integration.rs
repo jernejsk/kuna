@@ -1595,3 +1595,5 @@ mod kept_in_a_loop_cli;
 mod widened_table_cli;
 #[path = "swapped_byte_cli.rs"]
 mod swapped_byte_cli;
+#[path = "callee_words_cli.rs"]
+mod callee_words_cli;

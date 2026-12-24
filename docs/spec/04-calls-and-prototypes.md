@@ -2892,6 +2892,8 @@ classified:
   An argument of a later call counts as a read, and so does a `push` of a register that the
   function sets, also of the same call in the next round of a loop.
   `kuna-cli/tests/kept_in_a_loop_cli.rs` pins both.
+  Set means on every path that leads to the call, as in two cases of a switch.
+  `kuna-cli/tests/left_in_registers_cli.rs` pins this, and the table entry that is no argument.
   The register may be set in a block that alone leads to the one with the call.
   `kuna-cli/tests/pushed_over_call_cli.rs` pins that.
 
@@ -3273,6 +3275,11 @@ classified:
   `kuna-cli/tests/handed_on_register_cli.rs` pins it.
   Where another part of the register is read as well, the whole register becomes the
   parameter and the call takes its low part: `kuna-cli/tests/split_register_argument_cli.rs`.
+  A 4-byte parameter that nothing gave a type yet counts as an integer here.
+  The other way round, `mul; push %edx; push %eax` looks like one `unsigned long long`. A
+  callee recovered with a 4-byte parameter in the place of the first half gets both halves
+  (`split_to_callee`), or it would read every later argument one place too early.
+  `kuna-cli/tests/callee_words_cli.rs` pins both.
 
 - (kuna) **An unread parameter keeps its place**
   (`decompiler/crates/kuna-decomp/src/p4_calls/kuna_unreadplace.rs (hold)`, always on).
@@ -3303,6 +3310,7 @@ classified:
   register as the function was given it, the pad of `push {r3, lr}` (`retire_later`).
   So is a vector register that the callee's whole body never takes: `cnt v0.8b; addv b0` leaves
   one behind. `kuna-cli/tests/vector_leftover_cli.rs` pins it.
+  And so is the entry of the jump table that the code in front of the call jumped with.
   `kuna-cli/tests/provable_arguments_cli.rs` pins these.
 
 - **Callee-body evidence** (kuna, `decompiler/crates/kuna-decomp/src/p4_calls/kuna_calleedeadarg.rs`):
