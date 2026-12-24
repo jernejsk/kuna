@@ -1934,6 +1934,13 @@ variable that the assignment converts, keeps the plain call. Over the decbench
 binaries most of these are `(int)f(..) == -1` beside a callee recovered
 returning 8 bytes.
 
+A callee recovered returning less than the call's output holds gets the output's type
+where the result is shifted left in place (`kuna_voidret.rs (widened_call_result)`):
+`(long)(g(a0) << 0x27) >> 0x29` shifted an `int` by more than it has. And a caller that
+returns a result as a zero-extended two-byte word computes with those two bytes of it, so
+a callee that returns one byte zero-extended returns `unsigned char`.
+`kuna-cli/tests/returned_width_cli.rs` pins both.
+
 **Union edges.** A value whose data-type still `needs_resolution()` (a union,
 or a pointer to one) is resolved per read/write edge: `coreaction_casts.rs
 (Funcdata::cast_resolve_union)` consults the per-function resolution cache and,

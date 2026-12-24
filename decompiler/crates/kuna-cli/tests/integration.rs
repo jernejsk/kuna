@@ -1230,3 +1230,6 @@ mod char_byte_division_cli;
 
 #[path = "signed_sum_cli.rs"]
 mod signed_sum_cli;
+
+#[path = "returned_width_cli.rs"]
+mod returned_width_cli;
