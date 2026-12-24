@@ -1593,3 +1593,5 @@ mod kept_in_a_loop_cli;
 
 #[path = "widened_table_cli.rs"]
 mod widened_table_cli;
+#[path = "swapped_byte_cli.rs"]
+mod swapped_byte_cli;
