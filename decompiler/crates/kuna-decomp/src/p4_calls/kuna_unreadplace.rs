@@ -62,9 +62,7 @@ pub fn hold(fc: &mut FuncCallSpecs, data: &mut Funcdata) {
     if passes && !gaps.is_empty() && stated.inputs.last().map(|(at, _, _)| at) == gaps.last().map(|(at, _, _)| at) {
         taken.append(&mut gaps);
     }
-    if !taken.is_empty() {
-        retire_later(fc, data, stated);
-    }
+    retire_later(fc, data, stated, !taken.is_empty());
     let widths: Vec<(Address, int4)> = stated.inputs.iter().map(|(at, size, _)| (at.clone(), *size)).collect();
     for (at, trial, reads) in taken {
         let op = fc.get_op();
@@ -120,7 +118,11 @@ fn holds_given<'a>(data: &'a Funcdata, mut vn: &'a crate::varnode::Varnode) -> b
 /// gcc loads `printf`'s registers ahead of a call in one of its arguments, whose callee
 /// leaves them alone. With the first argument in place they would follow it. One that only
 /// this call reads was meant for it.
-fn retire_later(fc: &mut FuncCallSpecs, data: &Funcdata, stated: &crate::kuna_protoorder::RecoveredTypes) {
+fn retire_later(fc: &mut FuncCallSpecs, data: &Funcdata, stated: &crate::kuna_protoorder::RecoveredTypes, restored: bool) {
+    // Without register arguments, `push %ecx` passes one.
+    let registers = fc.proto().model().input().get_entry().iter().any(|entry| {
+        entry.get_type() == crate::dtype::type_class::TYPECLASS_GENERAL && entry.get_space().get_type() == kuna_base::space::spacetype::IPTR_PROCESSOR
+    });
     for i in 0..fc.active_input().get_num_trials() {
         let trial = fc.active_input().get_trial(i);
         let (at, size) = (trial.get_address(), trial.get_size());
@@ -128,9 +130,9 @@ fn retire_later(fc: &mut FuncCallSpecs, data: &Funcdata, stated: &crate::kuna_pr
         let listed = stated.inputs.iter().any(|(place, width, _)| crate::p4_calls::kuna_entryreads::overlaps(&[(place.clone(), *width)], at, size));
         let vn = Some(trial.get_slot()).filter(|&slot| slot > 0).and_then(|slot| data.obank().get(fc.get_op())?.get_in(slot)).and_then(|vn| data.vbank().get(vn));
         // `push {r3, lr}` aligns the stack with what the function was given.
-        let pad = kind == Some(kuna_base::space::spacetype::IPTR_SPACEBASE)
+        let pad = registers && kind == Some(kuna_base::space::spacetype::IPTR_SPACEBASE)
             && vn.is_some_and(|vn| holds_given(data, vn));
-        let elsewhere = stated.arity_sound && kind == Some(kuna_base::space::spacetype::IPTR_PROCESSOR) && vn
+        let elsewhere = restored && stated.arity_sound && kind == Some(kuna_base::space::spacetype::IPTR_PROCESSOR) && vn
             .is_some_and(|vn| vn.descend_iter().any(|reader| reader != fc.get_op() && data.obank().get(reader).is_some_and(|op| !op.is_dead())));
         if trial.is_active() && !listed && (elsewhere || pad) {
             fc.get_active_input().get_trial_mut(i).mark_no_use();

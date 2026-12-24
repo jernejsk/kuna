@@ -1216,6 +1216,10 @@ register there is, so no dead one follows the run and the rule declines rather
 than inventing an argument per register. An import, a thunk, and a body past the
 decode budget answer neither and decline the same way.
 
+A register that the body only stores beneath a higher one is no read here: Thumb gcc's
+`push {r3, lr}` aligns the stack (`reads_input`), and `k(a0)` printed as `k(a0,a3)`, which
+gave the caller four parameters. `kuna-cli/tests/alignment_pads_cli.rs` pins it.
+
 Everything else is the reconciliation's, unchanged: register storage only, real
 Varnodes only, all-or-nothing, never subtractive, and only a call that recovered
 **nothing at all** — a site with a partial list is the extension's. It
