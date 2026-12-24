@@ -1667,3 +1667,6 @@ mod known_selector_cli;
 
 #[path = "masked_parts_cli.rs"]
 mod masked_parts_cli;
+
+#[path = "number_slot_cli.rs"]
+mod number_slot_cli;

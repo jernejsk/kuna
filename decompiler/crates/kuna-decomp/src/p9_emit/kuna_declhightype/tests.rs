@@ -23,7 +23,7 @@ fn ptr_to(elem: Rc<Datatype>) -> Rc<Datatype> {
 }
 
 fn member(n: u64, type_lock: bool, ty: Rc<Datatype>) -> Option<Member> {
-    Some(Member { vn: vid(n), type_lock, ty })
+    Some(Member { vn: vid(n), type_lock, ty, number: false })
 }
 
 /// No members at all: no representative, so the caller keeps its own type.
