@@ -23,8 +23,8 @@ seed 2 f12 aarch64: uncompilable 'MISSING_ARGUMENT' undeclared
 | `same` | Equal on all 220 inputs |
 | `differs` | Another result, other memory (`memory`) or other calls (`calls`). The exit status is 1 |
 | `crashed` | The printed function ended with a signal or ran for 5 seconds |
-| `uncompilable` | The printed C does not compile. `MISSING_ARGUMENT` stands for an argument a call lost |
-| `unsettled` | Printed as returning nothing, and only the result differs |
+| `uncompilable` | The printed C does not compile. `MISSING_ARGUMENT` stands for an argument a call lost. The others call its original, with all the arguments they print |
+| `unsettled` | Printed as returning nothing, and only the result differs, or the code reads the program's own data |
 
 `--show f41` prints the source and every target's C of a function. `--calls` lets the
 functions call each other, which gcc uses to keep values in registers a call normally

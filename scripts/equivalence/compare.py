@@ -29,6 +29,7 @@ TARGETS = {
 SEPARATE = ("-fno-ipa-cp", "-fno-ipa-sra", "-fno-ipa-icf", "-fno-ipa-vrp")
 EXTERNS = ("prototype ext1 unsigned int ext1(unsigned int x)", "prototype ext2 unsigned int ext2(unsigned int x,unsigned int y)")
 SIGNATURE = re.compile(r"^//SIG (\S+) (\S+) (\S+)$", re.M)
+IMAGE_READ = re.compile(r"\*\([^()]*\*\)\([^;]*\b0x40[0-9a-f]{4}\)")
 SCALARS = {"unsigned char", "char", "signed char", "short", "unsigned short", "int", "unsigned int", "long", "unsigned long",
            "long long", "unsigned long long", "bool"}
 
@@ -71,6 +72,11 @@ def parameters(name: str, code: str) -> list[str]:
     header = re.search(rf"(?m)^[\w ]+?[ *]+{name}\((.*?)\)(?: *//.*)?$", code)
     text = header[1].strip() if header else ""
     return [] if text in ("", "void") else [part.strip() for part in text.split(",")]
+
+
+def open_calls(head: str, names: set[str]) -> str:
+    """`head` with the declarations of the functions `names` taking any arguments."""
+    return re.sub(r"(?m)^([^\n(]*\b(f\d+)\()[^;]*;", lambda m: f"{m[1]}...);" if m[2] in names else m[0], head)
 
 
 def fit_calls(code: str, arity: dict[str, int]) -> str:
@@ -223,28 +229,38 @@ def check(kuna: str, source: str, target: Target, work: Path, options: list[str]
     functions = dict(zip(parts[::2], parts[1::2]))
     (work / "functions.json").write_text(json.dumps(functions))
     arity = {name: len(parameters(name, code)) for name, code in functions.items() if re.fullmatch(r"f\d+", name)}
-    support, results, usable = helpers(target.host), {}, []
+    support, usable = helpers(target.host), []
     # A register half that the machine code leaves unset prints as an unset variable. Whatever it
     # holds must not matter; an optimizer would assume of it what suits it.
     host = ["gcc", target.host, "-O0", "-w", "-fwrapv", "-fno-strict-aliasing", "-ftrivial-auto-var-init=pattern"]
+    printed = {name for name, _, _ in signatures if name in functions}
+    results = {name: "missing" for name, _, _ in signatures if name not in functions}
+    # What does not compile runs as the original, so its callers keep all its arguments.
+    broken: set[str] = set()
+    while printed:
+        arity = {name: count for name, count in arity.items() if name not in broken}
+        for declarations in (work / "printed").glob("*.h"):
+            declarations.write_text(open_calls(declarations.read_text(), broken))
+        for name in sorted(printed):
+            code = work / "printed" / f"{name}.c"
+            code.write_text(support + head + fit_calls(functions[name], arity))
+            made = run([*host, "-fno-builtin", "-std=gnu2x", "-c", code, "-o", work / f"{name}.o", "-I", work / "printed"])
+            if made.returncode:
+                errors = [line.split("error: ")[-1] for line in made.stderr.splitlines() if "error" in line]
+                results[name] = f"uncompilable {(errors or ['?'])[0][:140]}"
+                broken.add(name)
+        printed = {name for name in functions if name in arity and name not in broken
+                   and set(re.findall(r"\b(f\d+)\(", functions[name])) & (broken & set(arity))}
     for name, _, _ in signatures:
-        if name not in functions:
-            results[name] = "missing"
+        if name in results:
             continue
-        code = work / "printed" / f"{name}.c"
-        code.write_text(support + head + fit_calls(functions[name], arity))
-        made = run([*host, "-fno-builtin", "-std=gnu2x", "-c", code, "-o", work / f"{name}.o", "-I", work / "printed"])
-        if made.returncode:
-            errors = [line.split("error: ")[-1] for line in made.stderr.splitlines() if "error" in line]
-            results[name] = f"uncompilable {(errors or ['?'])[0][:140]}"
+        # Data of the image, such as clang's `.Lswitch.table`, is not in the driver.
+        lacks = [word for line in run(["nm", "-u", work / f"{name}.o"]).stdout.splitlines()
+                 if (word := line.split()[-1]) not in ("ext1", "ext2") and not re.fullmatch(r"f\d+|__\w+|mem\w+|str\w+|_GLOBAL_OFFSET_TABLE_", word)]
+        if lacks:
+            results[name] = f"unsettled needs {lacks[0]}"
         else:
-            # Data of the image, such as clang's `.Lswitch.table`, is not in the driver.
-            lacks = [word for line in run(["nm", "-u", work / f"{name}.o"]).stdout.splitlines()
-                     if (word := line.split()[-1]) not in ("ext1", "ext2") and not re.fullmatch(r"f\d+|__\w+|mem\w+|str\w+|_GLOBAL_OFFSET_TABLE_", word)]
-            if lacks:
-                results[name] = f"unsettled needs {lacks[0]}"
-            else:
-                usable.append(name)
+            usable.append(name)
     if not usable:
         return results
     # The printed functions call each other as K_name, and what does not compile in its original form.
@@ -271,5 +287,8 @@ def check(kuna: str, source: str, target: Target, work: Path, options: list[str]
         called = set(re.findall(r"\b(f\d+)\(", functions.get(name, ""))) - {name}
         if result.startswith("differs") and any(results.get(other, "").startswith("uncompilable") for other in called):
             result = "unsettled" + result.removeprefix("differs")
+        # A jump table that the code reads is not in the driver either.
+        if result.startswith("crashed") and (IMAGE_READ.search(functions.get(name, "")) or any(results.get(other, "").endswith("reads the image") for other in called)):
+            result = "unsettled reads the image"
         results[name] = result
     return results
