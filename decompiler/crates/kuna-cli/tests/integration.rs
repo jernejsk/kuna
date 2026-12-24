@@ -1549,3 +1549,6 @@ mod pool_number_cli;
 
 #[path = "tail_variables_cli.rs"]
 mod tail_variables_cli;
+
+#[path = "merged_index_cli.rs"]
+mod merged_index_cli;
