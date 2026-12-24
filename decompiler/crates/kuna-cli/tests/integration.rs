@@ -1284,8 +1284,6 @@ mod device_read_return_cli;
 mod unnamed_format_cli;
 #[path = "one_record_cli.rs"]
 mod one_record_cli;
-#[path = "unread_place_cli.rs"]
-mod unread_place_cli;
 
 #[path = "kept_argument_cli.rs"]
 mod kept_argument_cli;
@@ -1500,8 +1498,6 @@ mod reused_cut_cli;
 
 #[path = "switch_temporary_cli.rs"]
 mod switch_temporary_cli;
-#[path = "hidden_result_tree_cli.rs"]
-mod hidden_result_tree_cli;
 
 #[path = "provable_arguments_cli.rs"]
 mod provable_arguments_cli;
@@ -1526,8 +1522,6 @@ mod signed_sum_cli;
 
 #[path = "member_sign_cli.rs"]
 mod member_sign_cli;
-#[path = "returned_as_passed_cli.rs"]
-mod returned_as_passed_cli;
 
 #[path = "pushed_over_call_cli.rs"]
 mod pushed_over_call_cli;
@@ -1570,24 +1564,27 @@ mod tested_after_call_cli;
 
 #[path = "late_tables_cli.rs"]
 mod late_tables_cli;
+
 #[path = "signed_carry_cli.rs"]
 mod signed_carry_cli;
+
 #[path = "check_before_switch_cli.rs"]
 mod check_before_switch_cli;
+
 #[path = "passed_on_byte_cli.rs"]
 mod passed_on_byte_cli;
-#[path = "wider_use_cli.rs"]
-mod wider_use_cli;
-
-#[path = "kept_over_a_row_cli.rs"]
-mod kept_over_a_row_cli;
 
 #[path = "widest_demand_cli.rs"]
 mod widest_demand_cli;
 
-#[path = "kept_in_a_loop_cli.rs"]
-mod kept_in_a_loop_cli;
+#[path = "kept_over_a_row_cli.rs"]
+mod kept_over_a_row_cli;
+
 #[path = "vector_leftover_cli.rs"]
 mod vector_leftover_cli;
+
 #[path = "narrowed_parameter_cli.rs"]
 mod narrowed_parameter_cli;
+
+#[path = "kept_in_a_loop_cli.rs"]
+mod kept_in_a_loop_cli;

@@ -98,6 +98,12 @@ class Check(unittest.TestCase):
         self.assertTrue(got["f1"].startswith("differs ") and " calls" in got["f1"], got)
         self.assertEqual(compare.helpers("-m64").count("#define CARRY4(a,b) (__extension__"), 1)
 
+    def test_an_unset_variable_counts_where_it_matters(self):
+        got = self.check("unsigned int f0(unsigned int a0)\n{\n  unsigned int v1;\n  return (a0 / 3) + (v1 & 0xffffff00 | 5) * 0;\n}",
+                         "int f1(int a0,bool a1)\n{\n  int v1;\n  return a1 ? v1 : -1;\n}")
+        self.assertEqual(got["f0"], "same")
+        self.assertTrue(got["f1"].startswith("differs "), got)
+
     def test_helpers_of_sixteen_bytes(self):
         got = self.check("unsigned int f0(unsigned int a0)\n{\n"
                          "  return SUB168(ZEXT816(0xaaaaaaaaaaaaaaab) * ZEXT816((unsigned long)a0),8) >> 1;\n}",

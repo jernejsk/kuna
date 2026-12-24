@@ -38,7 +38,9 @@ function. Cut it down to a few lines and pin it with a test that fails before th
 Equal results are strong evidence and no proof: the generator writes integer code with
 small loops and one structure, and no floating point, recursion or library calls.
 
-The printed C needs helpers for operators such as `CONCAT44` and `SUB168`. Reads of data
+The printed C is compiled without optimization, with a pattern in unset variables: a register
+half that the machine code leaves unset prints as one, and only what depends on it differs.
+It needs helpers for operators such as `CONCAT44` and `SUB168`. Reads of data
 that a listing only declares, such as a switch table that was not recovered, have no
 bytes, and count as `crashed`. The checker is not part of CI. Run it after a change to
 calls, types, arithmetic or structuring. `scripts/tests/test_equivalence.py` tests the
