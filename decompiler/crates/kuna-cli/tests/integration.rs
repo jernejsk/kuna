@@ -1216,3 +1216,9 @@ mod arm_long_division_cli;
 
 #[path = "compared_widths_cli.rs"]
 mod compared_widths_cli;
+
+#[path = "char_byte_division_cli.rs"]
+mod char_byte_division_cli;
+
+#[path = "signed_sum_cli.rs"]
+mod signed_sum_cli;

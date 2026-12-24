@@ -15721,7 +15721,8 @@ impl IntegerLiteral {
 fn cast_strategy_for(arch: &Architecture) -> Option<CastStrategyC> {
     let tlst = arch.types_rc() as std::rc::Rc<dyn crate::dtype::TypeFactory>;
     let c = arch.call_target_type && arch.ctypes && arch.print().out_lang() == crate::kuna_lang::OutLang::C;
-    Some(CastStrategyC::new(tlst).with_record_identity(c))
+    let char_bytes = arch.realtypes && arch.print().out_lang() == crate::kuna_lang::OutLang::C;
+    Some(CastStrategyC::new(tlst).with_record_identity(c).with_char_bytes(char_bytes))
 }
 
 struct PointerView<'a> {
