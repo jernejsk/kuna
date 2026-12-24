@@ -149,6 +149,9 @@ def driver(signatures, functions: dict[str, str], prelude: str, words: bool = Fa
     for name, result, arguments in signatures:
         header = re.search(rf"(?m)^([\w ]+?) \*?{name}\(", functions[name])
         printed = header[1] if header and header[1] in SCALARS else result
+        if re.search(rf"(?m)^[\w ]+? \*+ ?{name}\(", functions[name]) and result != "S*":
+            # A pointer is a word: what stands beside it in a 64-bit result is not part of it.
+            printed = "u32" if words else "u64"
         declared = parameters(name, functions[name])
         places = positions(arguments, declared, words)
         kinds = ["bool" if at < len(declared) and re.match(r"bool\b", declared[at]) else kind for at, kind in zip(places, arguments)]
@@ -221,7 +224,9 @@ def check(kuna: str, source: str, target: Target, work: Path, options: list[str]
     (work / "functions.json").write_text(json.dumps(functions))
     arity = {name: len(parameters(name, code)) for name, code in functions.items() if re.fullmatch(r"f\d+", name)}
     support, results, usable = helpers(target.host), {}, []
-    host = ["gcc", target.host, "-O1", "-w", "-fwrapv", "-fno-strict-aliasing"]
+    # A register half that the machine code leaves unset prints as an unset variable. Whatever it
+    # holds must not matter; an optimizer would assume of it what suits it.
+    host = ["gcc", target.host, "-O0", "-w", "-fwrapv", "-fno-strict-aliasing", "-ftrivial-auto-var-init=pattern"]
     for name, _, _ in signatures:
         if name not in functions:
             results[name] = "missing"
