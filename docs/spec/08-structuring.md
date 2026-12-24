@@ -2427,6 +2427,10 @@ every counter lives in the frame and a bottom test is the source's own. In an
 optimized function a counter in the frame is one whose address is taken, and
 its loop is tested like any other.
 
+A carried variable may take its next value from another one, `a2 = v5` at the bottom. The
+first test prints the carried one, which still holds its entry value, also where `v5` was
+computed in front of the loop. `kuna-cli/tests/first_test_value_cli.rs` pins it.
+
 A loop whose body prints nothing -- one block whose only printed op is its
 `CBRANCH` -- is the condition's own loop: `do {} while (c);` and
 `while (c) {}` evaluate `c` the same number of times for every input, calls in

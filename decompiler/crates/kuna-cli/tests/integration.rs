@@ -1200,3 +1200,6 @@ mod varhomes_cli;
 
 #[path = "arith_idioms_cli.rs"]
 mod arith_idioms_cli;
+
+#[path = "first_test_value_cli.rs"]
+mod first_test_value_cli;
