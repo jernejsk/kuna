@@ -1697,5 +1697,9 @@ mod split_result_cli;
 
 #[path = "returned_argument_cli.rs"]
 mod returned_argument_cli;
+
+#[path = "deep_tree_cli.rs"]
+mod deep_tree_cli;
+
 #[path = "returned_whole_cli.rs"]
 mod returned_whole_cli;

@@ -999,7 +999,8 @@ A callee that itself makes a call had no complete walk at all, since the walk
 stops at a returning call. When its walk stopped there and nowhere else, the
 callee's call tree answers instead, read as one walk over the union of its
 bodies (`kuna_callkeep.rs (read_tree)`): each body is read past its returning
-direct calls, and their targets join the tree, at most four calls deep and
+direct calls, and their targets join the tree, at most eight calls deep
+(`kuna-cli/tests/deep_tree_cli.rs`) and
 sixteen bodies in all. The tree proves nothing when any body in it is
 incomplete for any other reason (an indirect call or jump, so a PLT stub or an
 import, a user op, an undecodable byte, the per-body instruction budget), or
