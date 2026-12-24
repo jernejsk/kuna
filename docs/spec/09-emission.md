@@ -1193,6 +1193,9 @@ When a constant's printed form would change its arithmetic class, the strategy
 instead flags the constant for suffixing — `mark_explicit_unsigned` (the `U`
 suffix) and `mark_explicit_long_size` (the `L`/`LL` suffix) — which the
 literal formatter reads back at §9.2's constant push.
+(kuna) A narrow variable on the other side is extended by its own sign, so
+`v <= (unsigned short)~(x & 0xff)` keeps its cast where `v` is an `unsigned short`
+(`kuna-cli/tests/narrow_compare_cli.rs`).
 
 **Casting an input.** `coreaction_casts.rs (Funcdata::cast_input)` asks the
 per-opcode `getInputCast` surface (`coreaction_casts.rs (get_input_cast)`)

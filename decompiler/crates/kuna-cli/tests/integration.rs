@@ -1667,3 +1667,6 @@ mod known_selector_cli;
 
 #[path = "masked_parts_cli.rs"]
 mod masked_parts_cli;
+
+#[path = "narrow_compare_cli.rs"]
+mod narrow_compare_cli;
