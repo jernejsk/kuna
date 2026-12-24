@@ -1216,6 +1216,10 @@ register there is, so no dead one follows the run and the rule declines rather
 than inventing an argument per register. An import, a thunk, and a body past the
 decode budget answer neither and decline the same way.
 
+A register that the body only stores beneath a higher one is no read here: Thumb gcc's
+`push {r3, lr}` aligns the stack (`reads_input`), and `k(a0)` printed as `k(a0,a3)`, which
+gave the caller four parameters. `kuna-cli/tests/alignment_pads_cli.rs` pins it.
+
 Everything else is the reconciliation's, unchanged: register storage only, real
 Varnodes only, all-or-nothing, never subtractive, and only a call that recovered
 **nothing at all** — a site with a partial list is the extension's. It
@@ -3130,6 +3134,8 @@ classified:
   registers that the list leaves out and that another reader wants (`printf`'s, loaded ahead
   of a call in one of its arguments) are retired, and so is a stack slot that holds a
   register as the function was given it, the pad of `push {r3, lr}` (`retire_later`).
+  So is a vector register that the callee's whole body never takes: `cnt v0.8b; addv b0` leaves
+  one behind. `kuna-cli/tests/vector_leftover_cli.rs` pins it.
   `kuna-cli/tests/provable_arguments_cli.rs` pins these.
 
 - **Callee-body evidence** (kuna, `decompiler/crates/kuna-decomp/src/p4_calls/kuna_calleedeadarg.rs`):
