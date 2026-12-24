@@ -431,14 +431,21 @@ impl CastStrategy for CastStrategyC {
         }
 
         let exttype2 = self.int_promotion_type(ctx, ctx.op_in(op, 1 - slot));
-        if (exttype1.as_i32() & exttype2.as_i32()) != 0 {
+        if exttype2 != IntPromotionCode::NO_PROMOTION && (exttype1.as_i32() & exttype2.as_i32()) != 0 {
             // If both sides share a common extension, then these bits aren't determining factor
             return false;
         }
         if exttype2 == IntPromotionCode::NO_PROMOTION {
             // other side would not have integer promotion, but our side is forcing it
             // but both sides get extended in the same way
-            return false;
+            // (kuna) Not where the other side is a narrow variable of the other sign:
+            // `v <= ~(x & 0xff)` compares an `unsigned short` with a negative `int`.
+            let other = ctx.op_in(op, 1 - slot);
+            if ctx.vn_size(other) >= self.promote_size {
+                return false;
+            }
+            let natural = self.local_extension_type(ctx, other, Some(op));
+            return natural != IntPromotionCode::UNKNOWN_PROMOTION && natural.as_i32() & exttype1.as_i32() == 0;
         }
         true
     }

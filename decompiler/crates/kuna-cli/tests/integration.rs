@@ -1677,3 +1677,5 @@ mod wide_product_cli;
 mod signed_result_cli;
 #[path = "unread_result_cli.rs"]
 mod unread_result_cli;
+#[path = "narrow_compare_cli.rs"]
+mod narrow_compare_cli;
