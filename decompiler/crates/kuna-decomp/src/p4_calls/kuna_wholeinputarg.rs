@@ -85,7 +85,8 @@ pub fn widen_to_callee(data: &mut Funcdata) -> int4 {
             };
             let wider = stated.inputs.iter().find(|(whole, width, ct)| {
                 *width > part.get_size()
-                    && matches!(ct.get_metatype(), type_metatype::TYPE_INT | type_metatype::TYPE_UINT)
+                    && (matches!(ct.get_metatype(), type_metatype::TYPE_INT | type_metatype::TYPE_UINT)
+                        || *width == 4 && ct.get_metatype() == type_metatype::TYPE_UNKNOWN)
                     && fc.proto().model().input().get_entry().iter().any(|entry| {
                         entry.get_type() == type_class::TYPECLASS_GENERAL
                             && *width <= entry.get_size()
@@ -122,14 +123,59 @@ pub fn widen_to_callee(data: &mut Funcdata) -> int4 {
     changed
 }
 
+/// Pass the halves of a pushed 8-byte value apart where the callee was recovered with a
+/// parameter of 4 bytes in the place of the first. `mul; push %edx; push %eax` looks like one
+/// `unsigned long long`, and every argument after it would be read one place too early.
+pub fn split_to_callee(data: &mut Funcdata) -> int4 {
+    let mut found = Vec::new();
+    for at in 0..data.num_calls() {
+        let fc = data.get_call_specs(at);
+        let Some(call) = data.obank().get(fc.get_op()).filter(|call| !call.is_dead()) else { continue };
+        if fc.is_dotdotdot() || fc.proto().is_input_locked() || fc.get_entry_address().is_invalid() {
+            continue;
+        }
+        let Some(stated) = data.kuna_protoorder_types(fc.get_entry_address()) else { continue };
+        let split = (1..call.num_input()).find_map(|slot| {
+            let trials = fc.active_input();
+            let trial = (0..trials.get_num_trials()).map(|i| trials.get_trial(i)).find(|trial| trial.get_slot() == slot)?;
+            let first = trial.get_address();
+            let size = call.get_in(slot).and_then(|vn| data.vbank().get(vn))?.get_size();
+            if first.get_space()?.get_type() != spacetype::IPTR_SPACEBASE || first.is_big_endian() || (size, trial.get_size()) != (8, 8) {
+                return None;
+            }
+            let half = stated.inputs.iter().any(|(at, width, _)| at == first && *width == 4);
+            let after = stated.inputs.iter().any(|(at, _, _)| at.get_space().map(|s| s.get_index()) == first.get_space().map(|s| s.get_index()) && at.get_offset() >= first.get_offset() + 4);
+            (half && after).then_some(slot)
+        });
+        found.extend(split.map(|slot| (at, fc.get_op(), slot)));
+    }
+    let mut changed = 0;
+    for (at, call, slot) in found {
+        let Some(whole) = data.obank().get(call).and_then(|call| call.get_in(slot)) else { continue };
+        let (Some(low), Some(high)) = (part(data, whole, 0, 4, call), part(data, whole, 4, 4, call)) else { continue };
+        let trials = data.get_call_specs_mut(at).get_active_input();
+        let Some(i) = (0..trials.get_num_trials()).find(|&i| trials.get_trial(i).get_slot() == slot) else { continue };
+        if trials.split_trial(i, 4).is_err() || data.op_set_input(call, low, slot).is_err() {
+            continue;
+        }
+        changed += int4::from(data.op_insert_input(call, high, slot + 1).is_ok());
+    }
+    changed
+}
+
 /// The low `width` bytes of `all`, taken in front of `call`.
 fn low_part(data: &mut Funcdata, all: VarnodeId, width: int4, call: crate::context::OpId) -> Option<VarnodeId> {
+    part(data, all, 0, width, call)
+}
+
+/// The `width` bytes of `all` above the lowest `skip`, taken in front of `call`.
+fn part(data: &mut Funcdata, all: VarnodeId, skip: u64, width: int4, call: crate::context::OpId) -> Option<VarnodeId> {
     let at = data.obank().get(call)?.get_addr().clone();
     let cut = data.new_op(2, at);
     data.op_set_opcode_code(cut, OpCode::CPUI_SUBPIECE);
-    let zero = data.new_constant(4, 0);
+    let skip = data.new_constant(4, skip);
     data.op_set_input(cut, all, 0).ok()?;
-    data.op_set_input(cut, zero, 1).ok()?;
+    data.op_set_input(cut, skip, 1).ok()?;
     let part = data.new_unique_out(width, cut).ok()?;
     data.op_insert_before(cut, call);
     Some(part)

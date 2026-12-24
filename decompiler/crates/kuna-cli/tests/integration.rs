@@ -1206,3 +1206,6 @@ mod handed_on_register_cli;
 
 #[path = "split_register_argument_cli.rs"]
 mod split_register_argument_cli;
+
+#[path = "callee_words_cli.rs"]
+mod callee_words_cli;

@@ -3072,6 +3072,11 @@ classified:
   argument lists are final, such an argument takes the width of the callee's integer
   parameter, and so does the caller's own parameter.
   `kuna-cli/tests/handed_on_register_cli.rs` pins it.
+  A 4-byte parameter that nothing gave a type yet counts as an integer here.
+  The other way round, `mul; push %edx; push %eax` looks like one `unsigned long long`. A
+  callee recovered with a 4-byte parameter in the place of the first half gets both halves
+  (`split_to_callee`), or it would read every later argument one place too early.
+  `kuna-cli/tests/callee_words_cli.rs` pins both.
 
 - **Callee-body evidence** (kuna, `decompiler/crates/kuna-decomp/src/p4_calls/kuna_calleedeadarg.rs`):
   every test above reasons on the *caller's* side of the call, and on that side
