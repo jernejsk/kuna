@@ -1522,7 +1522,12 @@ mod signed_sum_cli;
 
 #[path = "member_sign_cli.rs"]
 mod member_sign_cli;
+
 #[path = "pushed_over_call_cli.rs"]
 mod pushed_over_call_cli;
+
 #[path = "guarded_tables_cli.rs"]
 mod guarded_tables_cli;
+
+#[path = "leftover_beside_zero_cli.rs"]
+mod leftover_beside_zero_cli;

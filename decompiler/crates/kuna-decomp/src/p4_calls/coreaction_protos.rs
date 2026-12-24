@@ -1980,7 +1980,7 @@ impl Action for ActionReturnRecovery {
             crate::p4_calls::kuna_x87emptyreturn::drop_empty(data, &mut active, &return_ops);
             crate::p4_calls::kuna_quotientreturn::drop_quotient(data, &mut active, &return_ops);
             crate::p4_calls::kuna_devicereadreturn::drop_overwritten(data, &mut active, &return_ops);
-            crate::p4_calls::kuna_retpushedhalf::drop_freed(data, &mut active);
+            crate::p4_calls::kuna_retpushedhalf::drop_freed(data, &mut active, &return_ops);
             crate::p4_calls::kuna_inplaceret::drop_fresh(data, &mut active, &return_ops);
             crate::p4_calls::kuna_epiloguepop::yield_to_other_class(data, &mut active);
             let own_input = crate::kuna_retcallhalf::accept(data, &mut active, &return_ops);

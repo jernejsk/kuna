@@ -541,7 +541,7 @@ fn jumped_through(data: &Funcdata, vn: VarnodeId) -> bool {
 /// entry, which nothing else reads? A function that takes an argument in `edx` takes one
 /// in `eax` first, so without that one the rest is the caller's leftover, and what the
 /// other paths left there, the high word of a product, is as little a result.
-fn left_as_found(data: &Funcdata, vn: VarnodeId) -> bool {
+pub(crate) fn left_as_found(data: &Funcdata, vn: VarnodeId) -> bool {
     let Some(at) = data.vbank().get(vn).map(|v| v.get_addr().clone()) else { return false };
     let (mut work, mut seen) = (vec![vn], Vec::new());
     let mut entry = None;
@@ -561,7 +561,12 @@ fn left_as_found(data: &Funcdata, vn: VarnodeId) -> bool {
     }
     let first = Address::new(Rc::clone(at.get_space().expect("a register")), 0);
     seen.len() > 1
-        && data.find_varnode_input(4, &first).is_none_or(|eax| data.vbank().get(eax).is_none_or(|v| v.has_no_descend()))
+        && data.find_varnode_input(4, &first).is_none_or(|eax| data.vbank().get(eax).is_none_or(|v| {
+            // A merge that nothing reads is no read yet.
+            v.descend_iter().filter_map(|reader| data.obank().get(reader)).all(|reader| {
+                reader.is_dead() || reader.code() == OpCode::CPUI_MULTIEQUAL && reader.get_out().and_then(|out| data.vbank().get(out)).is_some_and(|out| out.has_no_descend())
+            })
+        }))
         && entry.and_then(|entry| data.vbank().get(entry)).is_some_and(|v| {
             v.descend_iter().filter_map(|reader| data.obank().get(reader)).all(|reader| {
                 reader.is_dead() || matches!(reader.code(), OpCode::CPUI_COPY | OpCode::CPUI_MULTIEQUAL) && reader.get_out().is_some_and(|out| seen.contains(&out))

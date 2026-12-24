@@ -174,14 +174,19 @@ pub fn frees_stack(data: &Funcdata, addr: &Address, size: i32) -> bool {
 /// Retire a return trial after the first whose register the function writes only to free
 /// the stack: `push eax; call g; pop edx` leaves the argument of `g` in `edx`. Joined to
 /// `eax`, it was a use of that argument apart from the call, and the call lost it.
-pub fn drop_freed(data: &Funcdata, active: &mut crate::fspec::ParamActive) {
+pub fn drop_freed(data: &Funcdata, active: &mut crate::fspec::ParamActive, returns: &[OpId]) {
     if data.get_func_proto().is_output_locked() {
         return;
     }
     let trials: Vec<i32> = (0..active.get_num_trials()).filter(|&i| active.get_trial(i).is_active()).collect();
     for &i in trials.iter().skip(1) {
         let trial = active.get_trial(i);
-        if frees_stack(data, trial.get_address(), trial.get_size()) {
+        // `edx` as the caller left it on some path is no upper half either.
+        let found = || data.get_arch().x86_32_slots && returns.iter().any(|&ret| {
+            let vn = data.obank().get(ret).filter(|op| !op.is_dead() && op.get_halt_type() == 0).and_then(|op| op.get_in(trial.get_slot()));
+            vn.is_some_and(|vn| crate::kuna_returnuncomputed::left_as_found(data, vn))
+        });
+        if frees_stack(data, trial.get_address(), trial.get_size()) || found() {
             active.get_trial_mut(i).mark_inactive();
         }
     }
