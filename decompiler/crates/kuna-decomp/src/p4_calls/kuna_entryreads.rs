@@ -49,7 +49,7 @@ impl EntryReads {
 
     /// How many bytes from `addr` the body takes.
     pub fn width(&self, addr: &Address) -> Option<int4> {
-        self.read.iter().chain(&self.declared).find(|(a, _)| a == addr).map(|(_, w)| *w)
+        self.read.iter().chain(&self.declared).filter(|(a, _)| a == addr).map(|(_, w)| *w).max()
     }
 }
 
@@ -163,7 +163,11 @@ pub fn capture(data: &mut Funcdata) {
             }
         }
         if width > 0 {
-            out.read.push((addr, width.min(cap)));
+            // `f(x); return (short)x;` takes as much of `x` as `f` does.
+            let handed = to.iter().filter_map(|to| data.kuna_protoorder_types(to)).flat_map(|stated| stated.inputs.iter());
+            let handed = handed.filter(|(at, _, _)| *at == addr).map(|(_, size, _)| *size).max().unwrap_or(0);
+            let width = width.max(passed).max(handed).min(cap);
+            out.read.push((addr, width));
         } else if passed > 0 {
             out.declared.push((addr, passed.min(cap)));
         } else {
