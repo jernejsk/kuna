@@ -1519,3 +1519,6 @@ mod first_test_value_cli;
 
 #[path = "signed_sum_cli.rs"]
 mod signed_sum_cli;
+
+#[path = "member_sign_cli.rs"]
+mod member_sign_cli;

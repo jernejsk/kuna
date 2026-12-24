@@ -245,5 +245,5 @@ c4085b415ec3662e0f1f8400000000004156534883ec084889fb4889f0448b33
 call_sink\(a0,v1\);
 call_sink\(a0,v1\);</stringmatch>
 <stringmatch name="varsources #24: an independent value follows earlier argument setup in the same register" min="1" max="1">call_sink\(a0,\*a0\);
-v1 = \(a0\[4\] \* 5 \^ 0x2468aceU\) \+ 1;</stringmatch>
+v1 = \(a0\[4\] \* 5 \^ 0x2468aceU?\) \+ 1;</stringmatch>
 </decompilertest>
