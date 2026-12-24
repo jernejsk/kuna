@@ -7448,6 +7448,8 @@ the high half of a 64-bit result is the same instructions, and it loses that
 half and the parameter that fed it. No compiler output in the corpora has
 that shape, while Delphi's and GCC's 32-bit functions use it to free stack
 space, so the rule takes the common reading.
+A call whose result only the stripped half read is a statement of its own again
+(`drop_unread_results`, `kuna-cli/tests/unread_result_cli.rs`).
 
 A high half that on some path is what `edx` held at entry is not placed either
 (`left_as_found`): a function that takes an argument in `edx` takes one in `eax` first, so

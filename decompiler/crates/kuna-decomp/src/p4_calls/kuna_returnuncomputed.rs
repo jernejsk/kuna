@@ -802,7 +802,22 @@ pub fn strip_uncomputed_return_piece(data: &mut Funcdata) -> bool {
             data.op_destroy_recursive(piece, &mut scratch);
         }
     }
+    drop_unread_results(data);
     true
+}
+
+/// A call whose result was printed inside a value that is gone is a statement of its own again,
+/// without a result.
+fn drop_unread_results(data: &mut Funcdata) {
+    let unread: Vec<VarnodeId> = (0..data.num_calls())
+        .filter_map(|i| data.obank().get(data.get_call_specs(i).get_op()))
+        .filter(|call| !call.is_dead())
+        .filter_map(|call| call.get_out())
+        .filter(|&out| data.vbank().get(out).is_some_and(|v| v.is_implied() && v.has_no_descend()))
+        .collect();
+    for out in unread {
+        let _ = data.destroy_varnode(out);
+    }
 }
 
 #[cfg(test)]

@@ -1667,3 +1667,6 @@ mod known_selector_cli;
 
 #[path = "masked_parts_cli.rs"]
 mod masked_parts_cli;
+
+#[path = "unread_result_cli.rs"]
+mod unread_result_cli;
