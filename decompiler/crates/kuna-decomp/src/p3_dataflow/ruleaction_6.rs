@@ -78,6 +78,12 @@ fn is_constant_extended(data: &Funcdata, vn: VarnodeId) -> Option<[u64; 2]> {
 /// `Funcdata::newExtendedConstant(size, val, op)` — make a (possibly >64-bit)
 /// constant Varnode using INT_ZEXT or PIECE if necessary.  Faithful
 /// transcription of `Funcdata::newExtendedConstant` (funcdata_varnode.cc:464).
+/// The extended constant of the product `multop` and its other factor. (kuna) `imul %rdi`
+/// multiplies `rax`, so a 64-bit magic number comes first.
+fn extended_factor(data: &Funcdata, multop: OpId) -> Option<([u64; 2], VarnodeId)> {
+    [(1, 0), (0, 1)].into_iter().find_map(|(at, other)| Some((is_constant_extended(data, in_vn(data, multop, at))?, in_vn(data, multop, other))))
+}
+
 fn new_extended_constant(
     data: &mut Funcdata,
     s: int4,
@@ -1783,11 +1789,7 @@ impl Rule for RuleDivTermAdd {
         if code(data, multop) != OpCode::CPUI_INT_MULT {
             return 0;
         }
-        let mut mult_const = match is_constant_extended(data, in_vn(data, multop, 1)) {
-            Some(v) => v,
-            None => return 0, // STUB(W3-varnode): isConstantExtended unavailable
-        };
-        let extvn = in_vn(data, multop, 0);
+        let Some((mut mult_const, extvn)) = extended_factor(data, multop) else { return 0 };
         if !is_written(data, extvn) {
             return 0;
         }

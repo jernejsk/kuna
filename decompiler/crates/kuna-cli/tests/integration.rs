@@ -1200,3 +1200,6 @@ mod varhomes_cli;
 
 #[path = "reciprocal_carry_cli.rs"]
 mod reciprocal_carry_cli;
+
+#[path = "signed_long_division_cli.rs"]
+mod signed_long_division_cli;
