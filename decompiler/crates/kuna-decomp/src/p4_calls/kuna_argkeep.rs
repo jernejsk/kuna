@@ -479,8 +479,8 @@ fn scan_own_reads(data: &Funcdata, call: OpId) -> Vec<(int4, u64, int4)> {
                 _ => {
                     let inputs: Vec<_> = (0..op.num_input()).filter_map(|i| data.vbank().get(op.get_in(i)?)).collect();
                     let same = inputs.len() == 2 && range(inputs[0]) == range(inputs[1]) && !inputs[0].is_constant()
-                        // `muls r3,r3` wants it.
-                        && !matches!(op.code(), OpCode::CPUI_INT_MULT | OpCode::CPUI_INT_ADD);
+                        // `muls r3,r3` wants it, and `test dx,dx`.
+                        && !matches!(op.code(), OpCode::CPUI_INT_MULT | OpCode::CPUI_INT_ADD | OpCode::CPUI_INT_AND | OpCode::CPUI_INT_OR);
                     let moves_stack = || {
                         let mut at = Some(id);
                         while let Some(next) = at.filter(|&n| data.obank().get(n).is_some_and(|o| o.get_addr() == op.get_addr())) {

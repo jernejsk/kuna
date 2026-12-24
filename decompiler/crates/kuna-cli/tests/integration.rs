@@ -1215,3 +1215,6 @@ mod kept_over_calls_cli;
 
 #[path = "pushed_over_call_cli.rs"]
 mod pushed_over_call_cli;
+
+#[path = "tested_after_call_cli.rs"]
+mod tested_after_call_cli;
