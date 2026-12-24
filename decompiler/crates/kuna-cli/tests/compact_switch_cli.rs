@@ -403,20 +403,19 @@ fn missing_guard_recovery_retains_raw_target_labels() {
 }
 
 /// The retry backedge re-dispatches only index 0 (`store->mode == 5`), so the
-/// loop must reset the index to 0 before it dispatches again.  A late model that
-/// cannot label the table's rows leaves the cases labelled by address instead
-/// of reading that constant as a default value and losing the reset.
+/// loop must reset the index to 0 before it dispatches again.  With the retry in
+/// flow, the table is recovered with its index labels.
 #[test]
-fn constant_retry_index_survives_a_rejected_late_model() {
+fn constant_retry_index_is_reset_before_the_dispatch() {
     let c = checked(&[0, 1, 1, 1, 1], &[0x1032, 0x1038, 0x102c, 0x104f], 0, true);
     assert!(c.contains("mode = 0"), "lost the retry index reset: {c}");
     assert!(
-        c.contains("case 0x401032:\n          return 0xf0;"),
-        "lost the raw return240 target: {c}"
+        c.contains("case 0:\n          return 0xf0;"),
+        "lost the return240 row: {c}"
     );
     assert!(
-        c.contains("cases are labelled by address"),
-        "dropped model without a warning: {c}"
+        !c.contains("cases are labelled by address"),
+        "raw targets for a recovered table: {c}"
     );
 }
 

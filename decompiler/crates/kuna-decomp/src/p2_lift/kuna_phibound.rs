@@ -7,11 +7,12 @@
 //! masked value; a constant less a masked value is bounded as well. Falling from
 //! one load to the next merges the two again at each.
 
-use kuna_base::types::uintb;
+use kuna_base::types::{int4, uintb};
 use kuna_num::opcodes::OpCode;
 
-use crate::context::VarnodeId;
+use crate::context::{BlockId, VarnodeId};
 use crate::funcdata::Funcdata;
+use crate::jumptable::JumpBasicModel;
 
 /// A bound above this is no table's.
 const MAX_BOUND: uintb = 1024;
@@ -21,7 +22,8 @@ const MAX_MERGES: usize = 256;
 
 /// The largest value of the MULTIEQUAL `vn` when each value it merges, through
 /// other MULTIEQUALs too, is `x & #m` or `#c - (x & #m)` with `m <= c`, or beside one of
-/// those a constant: `v = 256` on one path makes `v & 7` a 0 there.
+/// those a constant: `v = 256` on one path makes `v & 7` a 0 there. A check at the end of an
+/// edge bounds the value that comes over it.
 pub(crate) fn merged_bound(fd: &Funcdata, vn: VarnodeId) -> Option<uintb> {
     let mut seen = std::collections::BTreeSet::from([vn]);
     let mut open = vec![vn];
@@ -54,7 +56,9 @@ pub(crate) fn merged_bound(fd: &Funcdata, vn: VarnodeId) -> Option<uintb> {
         if op.code() == OpCode::CPUI_MULTIEQUAL || kept {
             for slot in 0..if kept { 1 } else { op.num_input() } {
                 let input = op.get_in(slot)?;
-                if seen.insert(input) {
+                if let Some(last) = (!kept).then(|| checked_on_edge(fd, op.get_parent()?, slot, input)).flatten() {
+                    top = top.max(Some(last));
+                } else if seen.insert(input) {
                     open.push(input);
                 }
             }
@@ -66,6 +70,18 @@ pub(crate) fn merged_bound(fd: &Funcdata, vn: VarnodeId) -> Option<uintb> {
         }
     }
     top.map(|top: uintb| top.max(fixed)).filter(|&top| top <= MAX_BOUND)
+}
+
+/// The largest value that a check at the end of the edge lets `input` have: the counter of
+/// `while (++i <= 5) switch (i)`.
+fn checked_on_edge(fd: &Funcdata, block: BlockId, edge: int4, input: VarnodeId) -> Option<uintb> {
+    let copied = fd.vbank().get(input)?.get_def().and_then(|def| fd.obank().get(def)).is_some_and(|op| op.code() == OpCode::CPUI_COPY);
+    if copied || constant(fd, input).is_some() || !fd.get_arch().switch_multi_pred {
+        return None;
+    }
+    let range = JumpBasicModel::guarded_input_range(fd, block, edge, input)?;
+    let (low, high) = (range.get_min(), range.get_max());
+    (!range.is_empty() && !range.is_full() && low <= high && high <= MAX_BOUND).then_some(high)
 }
 
 /// The values of the MULTIEQUAL `vn` when it merges constants alone, through other

@@ -1223,3 +1223,6 @@ mod merged_index_cli;
 
 #[path = "late_tables_cli.rs"]
 mod late_tables_cli;
+
+#[path = "widened_table_cli.rs"]
+mod widened_table_cli;

@@ -3038,6 +3038,7 @@ truncating the fall-through here"
         let mut open_indexed = BTreeSet::new();
         let mut guarded_indexed = BTreeSet::new();
         let mut bypass_budget = KUNA_BYPASS_REPLAY_BUDGET;
+        let mut widened = BTreeMap::new();
         loop {
             while !self.tablelist.is_empty() {
                 let new_tables = self.recover_jump_tables(run_pipeline, &mut unresolved)?;
@@ -3204,6 +3205,9 @@ truncating the fall-through here"
                         }
                     }
                 }
+                if self.tablelist.is_empty() {
+                    self.widen_tables(run_pipeline, &mut widened)?;
+                }
             }
             // STUB(W4): checkContainedCall (PIC constructions) is not ported.
             self.check_multistage_jumptables()?;
@@ -3231,6 +3235,57 @@ truncating the fall-through here"
         for op in unresolved {
             if let Some(idx) = self.data.find_jump_table_index(op) {
                 self.open_dispatch(op, idx)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// (kuna) Recover a table again that the cases of others reach, once flow holds those cases.
+    /// The path known at first can give its index fewer values, as `v & 1` in front of a
+    /// `switch (v & 7)`. Only a table that gains rows is replaced, and its new rows followed.
+    /// `known` holds the number of rows, of all tables, that each one was last recovered with.
+    fn widen_tables(&mut self, run_pipeline: &mut JtPipelineFn<'_>, known: &mut BTreeMap<OpId, usize>) -> KunaResult<()> {
+        let tables: BTreeMap<OpId, usize> = (0..self.data.num_jump_tables())
+            .filter_map(|idx| Some((self.data.get_jump_table(idx).get_indirect_op()?, idx as usize)))
+            .collect();
+        if tables.len() < 2 || crate::decompile_drive::deadline_passed_in("jump-table recovery") {
+            return Ok(());
+        }
+        let rows = tables.values().map(|&idx| self.data.get_jump_table(idx as int4).num_entries() as usize).sum();
+        let open = |op: &OpId, idx: usize| {
+            let table = self.data.get_jump_table(idx as int4);
+            let planned = self.data.obank().get(*op).is_none_or(|op| self.lr_branches.is_some_and(|plans| plans.contains_key(op.get_addr())));
+            !table.is_override() && !table.kuna_is_checked() && !planned && known.get(op) != Some(&rows)
+        };
+        let stale: BTreeSet<OpId> = tables.iter().filter(|&(op, &idx)| open(op, idx)).map(|(&op, _)| op).collect();
+        if stale.is_empty() {
+            return Ok(());
+        }
+        let mut budget = crate::kuna_indirectreturn::REACH_BUDGET;
+        let mut reached = BTreeSet::new();
+        for &from in tables.keys() {
+            let wanted: BTreeSet<OpId> = stale.iter().copied().filter(|&op| op != from && !reached.contains(&op)).collect();
+            if wanted.is_empty() {
+                continue;
+            }
+            let found = crate::kuna_indirectreturn::reached(
+                &self.data, from, &wanted, &mut budget, &|to| self.target(to).ok(), &|id| self.fallthru_op(id));
+            reached.extend(found.unwrap_or(wanted));
+        }
+        known.extend(stale.into_iter().map(|op| (op, rows)));
+        let visited = self.visited.clone();
+        let record = self.does_jump_record();
+        if reached.is_empty() {
+            return Ok(());
+        }
+        // Built with every table in place: a trial takes the one it replaces out.
+        let mut partial = self.data.jumptable_partial(&visited, run_pipeline);
+        if partial.is_none() {
+            return Ok(());
+        }
+        for op in reached {
+            if self.data.kuna_widen_jump_table(tables[&op], op, record, &visited, run_pipeline, &mut partial) {
+                self.tablelist.push(op);
             }
         }
         Ok(())

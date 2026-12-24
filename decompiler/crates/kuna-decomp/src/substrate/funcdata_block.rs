@@ -2647,7 +2647,7 @@ impl Funcdata {
         // built (C++ `if (!partial.isJumptableRecoveryOn())`, `option jtsharepartial`).
         let share = self.get_arch().jumptable_share_partial;
         let mut owned: Option<Funcdata> = None;
-        if !share || shared.is_none() {
+        if shared.is_none() {
             let Some(fresh) = self.jumptable_partial(visited, run_pipeline) else {
                 return RecoveryMode::FailNormal;
             };
@@ -2657,11 +2657,7 @@ impl Funcdata {
                 owned = Some(fresh);
             }
         }
-        let partial: &mut Funcdata = if share {
-            shared.as_mut().expect("stage_jump_table: shared partial just built")
-        } else {
-            owned.as_mut().expect("stage_jump_table: owned partial just built")
-        };
+        let partial = shared.as_mut().or(owned.as_mut()).expect("stage_jump_table: partial just built");
 
         // findOp(op->getSeqNum()) on the partial.
         let seq = self.obank().get(op).unwrap().get_seq_num().clone();
@@ -2721,6 +2717,34 @@ impl Funcdata {
                 }
             }
         }
+    }
+
+    /// (kuna) Recover the table at `idx` again on the flow known now, and keep the result when
+    /// it has all the old rows and more.
+    #[allow(clippy::mutable_key_type)]
+    pub(crate) fn kuna_widen_jump_table(
+        &mut self,
+        idx: usize,
+        op: OpId,
+        record_loads: bool,
+        visited: &crate::flow::VisitedMap,
+        run_pipeline: &mut crate::flow::JtPipelineFn<'_>,
+        shared: &mut Option<Funcdata>,
+    ) -> bool {
+        let Some(addr) = self.obank().get(op).map(|op| op.get_addr().clone()) else { return false };
+        let mut trial = crate::jumptable::JumpTable::new(addr);
+        trial.kuna_set_target_encoding(self.get_jump_table(idx as int4).kuna_target_encoding());
+        let old = std::mem::replace(&mut self.jumpvec_mut()[idx], trial);
+        let mode = self.stage_jump_table(idx, op, record_loads, visited, run_pipeline, shared);
+        let new = self.get_jump_table(idx as int4);
+        let wider = mode == crate::jumptable::RecoveryMode::Success
+            && new.kuna_reads_table_entries()
+            && new.num_entries() > old.num_entries()
+            && old.address_table().iter().all(|row| new.address_table().contains(row));
+        if !wider {
+            self.jumpvec_mut()[idx] = old;
+        }
+        wider
     }
 
     /// Build the SSA view of the flow decoded so far.
