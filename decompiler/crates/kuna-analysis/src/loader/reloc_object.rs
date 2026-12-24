@@ -718,8 +718,13 @@ pub fn layout_relocatable(file: &object::File, fmt: &dyn ObjectFormat) -> RelocL
                     let at = target.address.wrapping_add(offset as u64);
                     address_ranges.push((at, at.saturating_add(1)));
                 } else {
-                    let size = section.and_then(|index| file.section_by_index(index).ok()).map_or(1, |sec| sec.size().max(1));
-                    address_ranges.push((target.address, target.address.saturating_add(size)));
+                    // A word of a jump table names one label, and no other place in the code.
+                    let exact = |to: &object::Section| sec.kind() != SectionKind::Text && to.kind() == SectionKind::Text;
+                    let size = section.and_then(|index| file.section_by_index(index).ok()).filter(|to| !exact(to)).map_or(1, |to| to.size().max(1));
+                    let named = section.is_none() || size > 1 || reloc.addend() == 0;
+                    if named {
+                        address_ranges.push((target.address, target.address.saturating_add(size)));
+                    }
                     let stated = target.address.wrapping_add(reloc.addend() as u64);
                     address_ranges.push((stated, stated.saturating_add(1)));
                 }

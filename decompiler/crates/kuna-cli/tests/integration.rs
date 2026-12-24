@@ -1203,3 +1203,6 @@ mod i386_extern_call_cli;
 
 #[path = "object_constants_cli.rs"]
 mod object_constants_cli;
+
+#[path = "table_label_constants_cli.rs"]
+mod table_label_constants_cli;
