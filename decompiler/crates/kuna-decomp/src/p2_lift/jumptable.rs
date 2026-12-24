@@ -5128,9 +5128,13 @@ impl JumpBasicModel {
 
     /// Whether this model's own values rebuild the flow-time table row for row.
     fn rebuilds_rows(&self, fd: &Funcdata, indop: OpId, rows: &LabelRows) -> bool {
+        self.builds(fd, indop, &rows.addresses)
+    }
+
+    /// Whether this model's own values give the table `rows`.
+    fn builds(&self, fd: &Funcdata, indop: OpId, rows: &[Address]) -> bool {
         let mut addresses = Vec::new();
-        self.build_addresses_basic(fd, indop, &mut addresses, None, None).is_ok()
-            && addresses == rows.addresses
+        self.build_addresses_basic(fd, indop, &mut addresses, None, None).is_ok() && addresses == rows
     }
 
     /// The rows in the order of this model's own values, where they are the flow-time rows in
@@ -7356,6 +7360,15 @@ impl JumpTable {
         self.recover_model(fd, rows.clone())?; // Create a current instance of the model
         if self.jmodel.is_none() {
             self.label_by_selector(fd);
+        }
+        // A selector that is always 6 leaves the flow one address and no variable. Where a later
+        // stage filled in the rest of the table, the current model labels it.
+        if rows.is_none()
+            && self.origmodel.as_ref().is_some_and(|model| model.get_table_size() != self.addresstable.len() as int4)
+            && self.jmodel.as_ref().zip(self.indirect).and_then(|(m, op)| Some((m.as_any().downcast_ref::<JumpBasicModel>()?, op)))
+                .is_some_and(|(model, indop)| model.builds(fd, indop, &self.addresstable))
+        {
+            self.origmodel = None;
         }
         // (kuna) Unlike upstream, keep labelling this pass: when the drive's
         // restart budget is spent, this pass is the one printed, under its own

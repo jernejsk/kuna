@@ -2877,6 +2877,9 @@ the case targets.
    finished function reads the table with another form of the index, `x & 7` for the
    `(y & 7) ^ 1` of the flow, the rows are the same in another order, and the labels follow
    it (`jumptable.rs (reordered_rows)`, `kuna-cli/tests/reordered_rows_cli.rs`).
+   Where the selector is always 6, the flow finds one address and no variable. Once a later
+   stage has filled in the other rows, the finished function's model gives the labels
+   (`kuna-cli/tests/known_selector_cli.rs`).
    When no candidate proves a domain (the index takes more values than the
    budget, or the map is not read-only), the selector keeps its whole range,
    but the table still cannot run through the map: the map's bytes are

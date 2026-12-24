@@ -1661,3 +1661,6 @@ mod copy_beside_wide_write_cli;
 mod saved_parameter_cli;
 #[path = "thumb_plt_entry.rs"]
 mod thumb_plt_entry;
+
+#[path = "known_selector_cli.rs"]
+mod known_selector_cli;
