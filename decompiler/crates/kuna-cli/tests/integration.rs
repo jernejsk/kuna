@@ -1554,3 +1554,6 @@ mod tail_variables_cli;
 mod merged_index_cli;
 #[path = "extension_sign_cli.rs"]
 mod extension_sign_cli;
+
+#[path = "load_beside_call_cli.rs"]
+mod load_beside_call_cli;

@@ -343,6 +343,7 @@ fn print_point_is_order_safe(data: &Funcdata, call: OpId, use_op: OpId) -> bool 
     }
     let syscall = crate::kuna_x64syscall::is_memory_call(data, call)
         || crate::kuna_syscallregs::is_memory_call(data, call);
+    let stores = callee_stores(data, call);
     let mut current = data.bb_op_next(call);
     while let Some(mid) = current {
         let barrier = if syscall {
@@ -351,6 +352,7 @@ fn print_point_is_order_safe(data: &Funcdata, call: OpId, use_op: OpId) -> bool 
         } else {
             !chain.contains(&mid)
                 && (op_is_write_barrier(data, mid)
+                    || (stores && data.obank().get(mid).is_some_and(|op| op.code() == OpCode::CPUI_LOAD))
                     || (op_is_statement(data, mid)
                         && statement_reads_indirect_output_of(data, mid, call)))
         };
@@ -363,6 +365,13 @@ fn print_point_is_order_safe(data: &Funcdata, call: OpId, use_op: OpId) -> bool 
         current = data.bb_op_next(mid);
     }
     false
+}
+
+/// Does the body of the function that `call` calls write memory, or go on to call another?
+/// `p->f >> g(p)` leaves it to the C compiler whether `g` has stored `p->f` yet.
+fn callee_stores(data: &Funcdata, call: OpId) -> bool {
+    let entry = data.get_call_specs_index(call).map(|i| data.get_call_specs(i).get_entry_address()).filter(|entry| !entry.is_invalid());
+    entry.and_then(|entry| data.kuna_callee_ret_writes(entry)).is_some_and(|w| !w.store_spaces().is_empty() || w.stopped_at_call())
 }
 
 /// Follow only expressions evaluated inside this statement, declining on exhaustion.
