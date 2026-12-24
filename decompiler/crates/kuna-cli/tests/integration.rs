@@ -1600,3 +1600,6 @@ mod callee_words_cli;
 
 #[path = "left_in_registers_cli.rs"]
 mod left_in_registers_cli;
+
+#[path = "three_byte_sign_cli.rs"]
+mod three_byte_sign_cli;
