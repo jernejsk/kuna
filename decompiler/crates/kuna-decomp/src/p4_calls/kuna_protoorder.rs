@@ -175,6 +175,9 @@ pub struct RecoveredTypes {
     /// The part of [`Self::reads`] the body reads only by handing the register
     /// on, to a declared parameter or a callee that reads it.
     pub passes: Vec<(Address, int4)>,
+    /// The parameters in [`Self::inputs`] that the finished body only hands to calls, or does
+    /// not use at all. The entry walk ends at a call and does not see what is read after it.
+    pub idle: Vec<Address>,
     /// (`structheadless`) The pointer type each parameter in [`Self::inputs`]
     /// that is a headless record had before the record: what the callee states
     /// to a caller that refuses the record.
@@ -1933,7 +1936,8 @@ pub fn park_recovered(
                 data.vbank().find_input(*size, addr).is_some_and(|vn| crate::kuna_ptrptr::introduced(data, vn, ct))
             })
             .collect();
-        let stated = Stated { priors, made, arity_sound, output, result, vararg_tail, reads, passes };
+        let idle = storage.iter().filter(|(addr, size)| is_idle(data, addr, *size)).map(|(addr, _)| addr.clone()).collect();
+        let stated = Stated { priors, made, arity_sound, output, result, vararg_tail, reads, passes, idle };
         return state_recovered_types(arch, entry, pieces, storage, stated);
     }
     let mut trimmed = 0usize;
@@ -2059,6 +2063,34 @@ struct Stated {
     vararg_tail: Vec<Address>,
     reads: Vec<(Address, int4)>,
     passes: Vec<(Address, int4)>,
+    idle: Vec<Address>,
+}
+
+/// Does the finished body of `data` use what it was given at `[addr, addr+size)` for nothing
+/// but to hand it to calls?
+fn is_idle(data: &crate::funcdata::Funcdata, addr: &Address, size: int4) -> bool {
+    use kuna_num::opcodes::OpCode::*;
+    let mut work: Vec<_> = data.vbank().iter_def_flag(crate::varnode::varnode_flags::input)
+        .filter(|&vn| data.vbank().get(vn).is_some_and(|v| crate::kuna_entryreads::overlaps(&[(v.get_addr().clone(), v.get_size())], addr, size)))
+        .collect();
+    let mut seen = 0;
+    while seen < work.len() {
+        let vn = work[seen];
+        seen += 1;
+        if seen > 64 {
+            return false;
+        }
+        for op in data.vbank().get(vn).into_iter().flat_map(|v| v.descend_iter()).filter_map(|op| data.obank().get(op)).filter(|op| !op.is_dead()) {
+            match op.code() {
+                CPUI_CALL if op.get_in(0) != Some(vn) => {}
+                CPUI_COPY | CPUI_CAST | CPUI_MULTIEQUAL | CPUI_INDIRECT | CPUI_SUBPIECE | CPUI_INT_ZEXT => {
+                    work.extend(op.get_out().filter(|out| !work.contains(out)).into_iter().collect::<Vec<_>>());
+                }
+                _ => return false,
+            }
+        }
+    }
+    true
 }
 
 /// The storage of `proto`'s recovered return value, or `None` for `void`.
@@ -2125,7 +2157,7 @@ fn state_recovered_types(
     storage: Vec<(Address, int4)>,
     stated: Stated,
 ) -> Result<Recovered, Decline> {
-    let Stated { priors, made, arity_sound, output, result, vararg_tail, reads, passes } = stated;
+    let Stated { priors, made, arity_sound, output, result, vararg_tail, reads, passes, idle } = stated;
     let inputs: Vec<(Address, int4, Rc<Datatype>)> = storage
         .iter()
         .zip(pieces.intypes.iter())
@@ -2139,7 +2171,7 @@ fn state_recovered_types(
         return Err(Decline::InvalidStorage);
     };
     arch.kuna_protoorder_types
-        .insert(key, Rc::new(RecoveredTypes { inputs, arity_sound, output, result, vararg_tail, reads, passes, priors, made }));
+        .insert(key, Rc::new(RecoveredTypes { inputs, arity_sound, output, result, vararg_tail, reads, passes, idle, priors, made }));
     Ok(Recovered { pieces, trimmed: 0 })
 }
 

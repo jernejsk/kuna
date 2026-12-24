@@ -21,12 +21,10 @@ pub fn hold(fc: &mut FuncCallSpecs, data: &mut Funcdata) {
     if !fc.proto().has_model() || fc.is_dotdotdot() || fc.proto().is_input_locked() || entry.is_invalid() {
         return;
     }
-    let Some(stated) = data.kuna_protoorder_types(&entry).filter(|stated| stated.arity_sound) else { return };
+    let Some(stated) = data.kuna_protoorder_types(&entry) else { return };
     let trial_at = |fc: &FuncCallSpecs, at: &Address| {
         (0..fc.active_input().get_num_trials()).find(|&i| fc.active_input().get_trial(i).get_address() == at)
     };
-    // A list that fills the registers is no claim about their number.
-    let sure = stated.inputs.len() < crate::p4_calls::kuna_passthrough::general_arg_registers(fc.proto().model()).len();
     // Each place to fill: its trial if there is one, and whether the callee reads it.
     let mut gaps: Vec<(Address, Option<int4>, bool)> = Vec::new();
     let mut taken: Vec<(Address, Option<int4>, bool)> = Vec::new();
@@ -38,23 +36,34 @@ pub fn hold(fc: &mut FuncCallSpecs, data: &mut Funcdata) {
                 continue;
             }
         }
-        // On every path of the whole body.
-        if sure && data.kuna_callee_entry_dead(&entry).is_some_and(|callee| callee.is_complete() && callee.never_takes(at, *size)) {
+        // On every path of the whole body, and of the callees it hands the register to.
+        if never_taken(data, &entry, at, *size) {
             gaps.push((at.clone(), found, false));
             continue;
         }
         // Written by the caller, and read by the callee: other uses of the value are no
         // reason against the argument.
         let written = found.map(|i| fc.active_input().get_trial(i)).filter(|trial| !trial.is_unref() && trial.get_slot() > 0).is_some_and(|trial| {
-            data.obank().get(fc.get_op()).and_then(|call| call.get_in(trial.get_slot())).and_then(|vn| data.vbank().get(vn)).is_some_and(|vn| {
-                !vn.is_constant() && if vn.is_input() { vn.get_addr() != at } else { computed(data, vn) || moved_result(data, vn, at) }
-            })
+            data.obank().get(fc.get_op()).and_then(|call| call.get_in(trial.get_slot())).and_then(|vn| data.vbank().get(vn)).is_some_and(|vn| set(data, vn, at) || passed_elsewhere(data, fc, vn, at))
         });
-        if !written || !crate::p4_calls::kuna_entryreads::callee_takes(data, &entry, at, *size, true) {
+        // A list that fills the registers may be a variadic's, which stores them all.
+        let computes = stated.arity_sound || data.kuna_callee_entry_dead(&entry).is_some_and(|callee| callee.consumes_low_byte(at, *size));
+        let reads = computes && (crate::p4_calls::kuna_entryreads::callee_takes(data, &entry, at, *size, true)
+            || stated.arity_sound && crate::p4_calls::kuna_entryreads::overlaps(&stated.reads, at, *size));
+        if !written || !reads {
             break;
         }
         taken.append(&mut gaps);
         taken.push((at.clone(), found, true));
+    }
+    // The definition has the unread parameters behind the last argument as well. A call that
+    // passes nothing, such as a plain jump, stays as it is.
+    let passes = !taken.is_empty() || (0..fc.active_input().get_num_trials()).any(|i| fc.active_input().get_trial(i).is_active());
+    if passes && !gaps.is_empty() && stated.inputs.last().map(|(at, _, _)| at) == gaps.last().map(|(at, _, _)| at) {
+        taken.append(&mut gaps);
+    }
+    if !taken.is_empty() {
+        retire_later(fc, data, stated);
     }
     let widths: Vec<(Address, int4)> = stated.inputs.iter().map(|(at, size, _)| (at.clone(), *size)).collect();
     for (at, trial, reads) in taken {
@@ -69,7 +78,7 @@ pub fn hold(fc: &mut FuncCallSpecs, data: &mut Funcdata) {
             }
             fc.get_active_input().register_trial(&at, width);
             let last = fc.active_input().get_num_trials() - 1;
-            fc.get_active_input().get_trial_mut(last).mark_active();
+            fc.get_active_input().get_trial_mut(last).mark_passed();
             continue;
         };
         let (slot, size) = {
@@ -89,22 +98,117 @@ pub fn hold(fc: &mut FuncCallSpecs, data: &mut Funcdata) {
         if width < size && !at.is_big_endian() {
             trial.set_address(at, width);
         }
-        trial.mark_active();
+        trial.mark_passed();
     }
+}
+
+/// Is `vn` a register as the function was given it, or a copy kept on the stack?
+fn holds_given<'a>(data: &'a Funcdata, mut vn: &'a crate::varnode::Varnode) -> bool {
+    use kuna_num::opcodes::OpCode::*;
+    for _ in 0..8 {
+        if vn.is_input() {
+            return vn.get_space().get_type() == kuna_base::space::spacetype::IPTR_PROCESSOR;
+        }
+        let def = vn.get_def().and_then(|def| data.obank().get(def)).filter(|def| matches!(def.code(), CPUI_COPY | CPUI_INDIRECT) && !def.is_indirect_creation());
+        let Some(from) = def.and_then(|def| def.get_in(0)).and_then(|vn| data.vbank().get(vn)) else { return false };
+        vn = from;
+    }
+    false
+}
+
+/// Retire the registers behind the parameters `stated` that hold something for another reader:
+/// gcc loads `printf`'s registers ahead of a call in one of its arguments, whose callee
+/// leaves them alone. With the first argument in place they would follow it. One that only
+/// this call reads was meant for it.
+fn retire_later(fc: &mut FuncCallSpecs, data: &Funcdata, stated: &crate::kuna_protoorder::RecoveredTypes) {
+    for i in 0..fc.active_input().get_num_trials() {
+        let trial = fc.active_input().get_trial(i);
+        let (at, size) = (trial.get_address(), trial.get_size());
+        let kind = at.get_space().map(|space| space.get_type());
+        let listed = stated.inputs.iter().any(|(place, width, _)| crate::p4_calls::kuna_entryreads::overlaps(&[(place.clone(), *width)], at, size));
+        let vn = Some(trial.get_slot()).filter(|&slot| slot > 0).and_then(|slot| data.obank().get(fc.get_op())?.get_in(slot)).and_then(|vn| data.vbank().get(vn));
+        // `push {r3, lr}` aligns the stack with what the function was given.
+        let pad = kind == Some(kuna_base::space::spacetype::IPTR_SPACEBASE)
+            && vn.is_some_and(|vn| holds_given(data, vn));
+        let elsewhere = stated.arity_sound && kind == Some(kuna_base::space::spacetype::IPTR_PROCESSOR) && vn
+            .is_some_and(|vn| vn.descend_iter().any(|reader| reader != fc.get_op() && data.obank().get(reader).is_some_and(|op| !op.is_dead())));
+        if trial.is_active() && !listed && (elsewhere || pad) {
+            fc.get_active_input().get_trial_mut(i).mark_no_use();
+        }
+    }
+}
+
+/// Does neither the callee at `entry` nor any callee it hands `[at, at+size)` to take it?
+fn never_taken(data: &Funcdata, entry: &Address, at: &Address, size: int4) -> bool {
+    let key = entry.get_space().zip(at.get_space()).map(|(code, space)| (code.get_index(), entry.get_offset(), (space.get_index(), at.get_offset(), size)));
+    data.kuna_callee_entry_dead(entry).is_some_and(|callee| callee.is_complete() && callee.never_takes(at, size))
+        || key.is_some_and(|key| data.kuna_argkeep_unread(&key))
+}
+
+/// Does the call `fc` pass `vn`, what the function was given at `at`, in another place too?
+/// `mov r2,r3; bl f` with `r3` left in place: the function has that parameter.
+fn passed_elsewhere(data: &Funcdata, fc: &FuncCallSpecs, vn: &crate::varnode::Varnode, at: &Address) -> bool {
+    let given = |vn: &crate::varnode::Varnode| vn.is_input() && vn.get_addr() == at;
+    given(vn) && (0..fc.active_input().get_num_trials()).map(|i| fc.active_input().get_trial(i)).any(|trial| {
+        trial.get_address() != at && trial.get_slot() > 0
+            && data.obank().get(fc.get_op()).and_then(|call| call.get_in(trial.get_slot())).and_then(|vn| data.vbank().get(vn)).is_some_and(given)
+    })
+}
+
+/// Did the function set `vn` on every path that leads here? What a register held when the
+/// function started, or what a call left in it, is no argument.
+fn set(data: &Funcdata, vn: &crate::varnode::Varnode, at: &Address) -> bool {
+    use kuna_num::opcodes::OpCode::*;
+    let (mut work, mut seen) = (vec![vn], Vec::new());
+    while let Some(vn) = work.pop() {
+        if vn.is_constant() {
+            // A value that nothing seemed to read was replaced by zero.
+            if vn.get_offset() == 0 {
+                return false;
+            }
+            continue;
+        }
+        if vn.is_input() {
+            if vn.get_addr() == at && !own_parameter(data, vn) {
+                return false;
+            }
+            continue;
+        }
+        let Some(def) = vn.get_def().filter(|def| !seen.contains(def)) else { continue };
+        seen.push(def);
+        let Some(op) = data.obank().get(def) else { return false };
+        match op.code() {
+            CPUI_MULTIEQUAL | CPUI_COPY => {
+                if seen.len() > 32 {
+                    return false;
+                }
+                work.extend((0..op.num_input()).filter_map(|slot| op.get_in(slot)).filter_map(|vn| data.vbank().get(vn)));
+            }
+            CPUI_INDIRECT if !op.is_indirect_creation() => work.extend(op.get_in(0).and_then(|vn| data.vbank().get(vn))),
+            CPUI_INDIRECT | CPUI_CALL | CPUI_CALLIND | CPUI_CALLOTHER => {
+                if !op.is_call() && !moved_result(data, vn, at) {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    true
+}
+
+/// Does the function compute with `vn`, a register it was given, besides passing it on? Then
+/// it is a parameter of its own.
+fn own_parameter(data: &Funcdata, vn: &crate::varnode::Varnode) -> bool {
+    use kuna_num::opcodes::OpCode::*;
+    vn.descend_iter().filter_map(|reader| data.obank().get(reader)).any(|reader| {
+        !reader.is_dead() && !reader.is_call() && !matches!(reader.code(), CPUI_INDIRECT | CPUI_MULTIEQUAL | CPUI_COPY | CPUI_STORE | CPUI_PIECE | CPUI_RETURN)
+    })
 }
 
 /// Is `vn` the result of a call that the function moved to `at`: `bl f; mov r1,r0`?
 fn moved_result(data: &Funcdata, vn: &crate::varnode::Varnode, at: &Address) -> bool {
     vn.get_def().and_then(|def| data.obank().get(def)).is_some_and(|def| {
         (def.is_call() || def.is_indirect_creation()) && vn.get_addr() != at
-    })
-}
-
-/// Is `vn` the result of an instruction, and not of a call or of paths that join?
-fn computed(data: &Funcdata, vn: &crate::varnode::Varnode) -> bool {
-    use kuna_num::opcodes::OpCode::*;
-    vn.get_def().and_then(|def| data.obank().get(def)).is_some_and(|def| {
-        !matches!(def.code(), CPUI_INDIRECT | CPUI_MULTIEQUAL | CPUI_CALL | CPUI_CALLIND | CPUI_CALLOTHER)
     })
 }
 

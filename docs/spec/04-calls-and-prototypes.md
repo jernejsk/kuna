@@ -3105,6 +3105,22 @@ classified:
   `kuna-cli/tests/unmentioned_register_cli.rs` pins the first.
   A call's result counts as written once it moved to another register, `bl f; mov r1,r0`:
   `kuna-cli/tests/moved_result_cli.rs`.
+  A register that the function set on every path is an argument when the callee's body reads
+  it, itself or through a callee of its own, whatever became of the list as a whole: one that
+  fills the register file is no claim about its length, so there the body must compute with
+  the register, as a variadic's prologue only stores it. What a register held at the start
+  counts when the function uses it otherwise or passes it in another place as well.
+  A register is unread when the whole call tree never takes it (`argkeep`'s
+  `tree_never_takes`, which ends at a callee declared without it). The entry walk stops at a
+  call and misses `call f ; mov 13(%rdi),%dl`, so each finished body on the way must leave the
+  parameter idle as well (`RecoveredTypes::idle`). A constant zero proves nothing: dead-code
+  removal puts one where a value seemed unread. Unread parameters
+  behind the last argument get a zero too, since the definition has them.
+  With an argument put back in front, what stands behind the list would follow it, so
+  registers that the list leaves out and that another reader wants (`printf`'s, loaded ahead
+  of a call in one of its arguments) are retired, and so is a stack slot that holds a
+  register as the function was given it, the pad of `push {r3, lr}` (`retire_later`).
+  `kuna-cli/tests/provable_arguments_cli.rs` pins these.
 
 - **Callee-body evidence** (kuna, `decompiler/crates/kuna-decomp/src/p4_calls/kuna_calleedeadarg.rs`):
   every test above reasons on the *caller's* side of the call, and on that side

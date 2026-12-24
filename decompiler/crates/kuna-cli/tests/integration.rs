@@ -1224,3 +1224,6 @@ mod kept_past_a_switch_cli;
 mod kept_over_calls_cli;
 #[path = "hidden_result_tree_cli.rs"]
 mod hidden_result_tree_cli;
+
+#[path = "provable_arguments_cli.rs"]
+mod provable_arguments_cli;

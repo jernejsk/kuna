@@ -1097,6 +1097,11 @@ impl ParamTrial {
     pub fn mark_active(&mut self) {
         self.flags |= param_trial_flags::ACTIVE | param_trial_flags::CHECKED;
     }
+    /// (kuna) Mark a trial as an argument, whatever an earlier score said.
+    pub fn mark_passed(&mut self) {
+        self.flags &= !param_trial_flags::DEFNOUSE;
+        self.mark_active();
+    }
     /// Mark that the trial is not actively used (C++ `markInactive`).
     pub fn mark_inactive(&mut self) {
         self.flags &= !param_trial_flags::ACTIVE;
