@@ -300,6 +300,8 @@ pub struct SubvariableFlow {
     /// (kuna `zextreturn`) RETURNs `try_return_pull` trims whose dropped bits
     /// are known zero, where the convention extends the narrow value by its sign.
     zext_returns: Vec<OpId>,
+    /// (kuna) The dummies [`Self::replace_input`] put in place of narrowed inputs, by node.
+    narrowed_inputs: Vec<RvId>,
     /// (kuna `regnarrow`) Every container this flow reaches whose bits above the
     /// logical value are known zero may be read at full width: such a read takes
     /// the zero extension of the logical value instead of failing the trace.
@@ -2349,6 +2351,27 @@ impl SubvariableFlow {
         }
     }
 
+    /// (kuna) Give what still reads a narrowed input in full the narrow one, zero-extended.
+    /// `and $3,%esi; sete %cl` compares four bytes where all else reads `sil`, and upstream
+    /// leaves the comparison an input that is no parameter.
+    fn define_narrowed_inputs(&mut self, data: &mut Funcdata) -> KunaResult<()> {
+        for rvn in std::mem::take(&mut self.narrowed_inputs) {
+            let (Some(wide), Some(narrow)) = (self.rv(rvn).vn, self.rv(rvn).replacement) else { continue };
+            let Some(size) = data.vbank().get(wide).filter(|vn| !vn.has_no_descend()).map(|vn| vn.get_size()) else { continue };
+            let Ok(entry) = data.bblocks_ref().get_start_block(data.bblocks_root_pub()) else { continue };
+            if self.rv(rvn).mask != calc_mask(self.flowsize) {
+                continue;
+            }
+            let ext = data.new_op(1, data.get_address().clone());
+            data.op_set_opcode_code(ext, OpCode::CPUI_INT_ZEXT);
+            let whole = data.new_unique_out(size, ext)?;
+            data.op_set_input(ext, narrow, 0)?;
+            data.op_insert_begin(ext, entry);
+            data.total_replace(wide, whole)?;
+        }
+        Ok(())
+    }
+
     /// Replace the input Varnode for the given subgraph variable, to avoid the
     /// overlap errors that arise when the original input is reused as the smaller
     /// logical input (C++ `SubvariableFlow::replaceInput`, subflow.cc:1258).
@@ -2360,6 +2383,7 @@ impl SubvariableFlow {
         data.total_replace(vn, newvn)?;
         data.delete_varnode(vn)?;
         self.rv_mut(rvn).vn = Some(newvn);
+        self.narrowed_inputs.push(rvn);
         Ok(())
     }
 
@@ -2491,6 +2515,7 @@ impl SubvariableFlow {
             pullcount: 0,
             zext_pulls: Vec::new(),
             zext_returns: Vec::new(),
+            narrowed_inputs: Vec::new(),
             zext_uses,
             leaves: Vec::new(),
         };
@@ -2832,7 +2857,7 @@ impl SubvariableFlow {
             }
             piter += 1;
         }
-        Ok(())
+        self.define_narrowed_inputs(data)
     }
 
     /// `vn->isZeroExtended(flowsize)` (C++ `Varnode::isZeroExtended`).

@@ -3862,6 +3862,11 @@ chapter 05, as is lane division (`ActionLaneDivide` in stackstall, over
 A constant for a register stays whole where its type is text: the string analysis takes a
 number of a literal pool, `0x0a333d70`, for `"p=3\n"`. `kuna-cli/tests/pool_number_cli.rs` pins it.
 
+(kuna) Sub-variable flow that narrows an input leaves what still reads all of it, `and $3,%esi;
+sete %cl` beside uses of `sil`, the narrow input zero-extended (`subflow.rs
+(define_narrowed_inputs)`); upstream leaves it an input that is no parameter.
+`kuna-cli/tests/narrowed_parameter_cli.rs` pins it.
+
 `ActionLaneDivide` scans the Varnodes of each laned storage location in
 location order and, as upstream does, starts the scan over after every split.
 Upstream then traces every Varnode that failed before again, so a function
