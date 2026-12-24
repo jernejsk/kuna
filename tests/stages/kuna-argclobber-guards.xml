@@ -67,5 +67,5 @@ c3cccccccccccccccccccccccccccccc4889d0c3
   <com>print C</com>
   <com>quit</com>
 </script>
-<stringmatch name="argclobber-guards #1: the callee reads rdx before writing it, so the trailing argument survives both passes" min="2" max="2">reader\(a[0-9]+,5,v[0-9]+\)</stringmatch>
+<stringmatch name="argclobber-guards #1: the callee reads rdx before writing it, so the trailing argument survives both passes" min="2" max="2">reader\(a[0-9]+,5,a[0-9]+\)</stringmatch>
 </decompilertest>

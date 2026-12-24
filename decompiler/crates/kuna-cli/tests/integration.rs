@@ -1625,3 +1625,5 @@ mod unsigned_result_cli;
 mod returned_word_cli;
 #[path = "zero_extended_select_cli.rs"]
 mod zero_extended_select_cli;
+#[path = "kept_over_trees_cli.rs"]
+mod kept_over_trees_cli;

@@ -489,16 +489,26 @@ fn live_after_calls(data: &Funcdata) -> crate::kuna_fasthash::FxHashMap<OpId, Ve
         let mask = match known.iter().find(|(e, _)| *e == entry) {
             Some(&(_, masks)) => masks,
             None => {
+                let touches = |w: &crate::kuna_rustabi::CalleeReturnWrites, r: &(int4, u64, int4)| {
+                    w.written_ranges().iter().any(|&(idx, off, size)| idx == r.0 && off < r.1 + r.2 as u64 && r.1 < off + size as u64)
+                };
+                // Where the callee calls others, its call tree is read for what is live here.
                 let writes = data.kuna_callee_ret_writes(entry)
-                    .filter(|w| w.is_complete() && crate::p4_calls::kuna_callkeep::did_work(data.get_arch().manage(), w));
+                    .filter(|w| w.stopped_at_call() || w.is_complete() && crate::p4_calls::kuna_callkeep::did_work(data.get_arch().manage(), w));
                 let mask = writes.map_or(0, |w| regs.iter().enumerate().filter(|(_, r)| {
-                    data.get_arch().manage().get_space(r.0).is_some_and(|sp| w.proves_untouched(&Address::new(std::rc::Rc::clone(sp), r.1), r.2))
+                    data.get_arch().manage().get_space(r.0).is_some_and(|sp| {
+                        w.stopped_at_call() && !touches(w, r) || w.proves_untouched(&Address::new(std::rc::Rc::clone(sp), r.1), r.2)
+                    })
                 }).fold(0u64, |mask, (k, _)| mask | bits(k)));
                 let read = data.kuna_callee_entry_dead(entry).map_or(0, |dead| regs.iter().enumerate().filter(|(_, r)| {
                     data.get_arch().manage().get_space(r.0).is_some_and(|sp| dead.prefix_reads_low_byte(&Address::new(std::rc::Rc::clone(sp), r.1), r.2))
                 }).fold(0u64, |mask, (k, _)| mask | bits(k)));
-                known.push((entry, (mask, read)));
-                (mask, read)
+                // It may take a register only to hand it on.
+                let stated = data.kuna_protoorder_types(entry).into_iter().flat_map(|stated| stated.inputs.iter()).filter_map(|(at, _, _)| {
+                    regs.iter().position(|r| at.get_space().is_some_and(|sp| sp.get_index() == r.0) && at.get_offset() == r.1)
+                }).fold(read, |mask, k| mask | bits(k));
+                known.push((entry, (mask, stated)));
+                (mask, stated)
             }
         };
         kept.insert(fc.get_op(), mask.0);
