@@ -452,7 +452,8 @@ impl Rule for RuleSLess2Zero {
                     // We have -1 s< CONCAT(V,W)
                     let avn = data.obank().get(feed_op).unwrap().get_in(0).unwrap(); // most significant
                     let av = data.vbank().get(avn).unwrap();
-                    if av.is_free() {
+                    if av.is_free() || av.get_size().count_ones() != 1 {
+                        // (kuna) C has no 3-byte integer whose sign it could test.
                         return 0;
                     }
                     let avn_size = av.get_size();
@@ -554,7 +555,7 @@ impl Rule for RuleSLess2Zero {
                     // We have CONCAT(V,W) s< 0
                     let avn = data.obank().get(feed_op).unwrap().get_in(0).unwrap(); // most significant
                     let av = data.vbank().get(avn).unwrap();
-                    if av.is_free() {
+                    if av.is_free() || av.get_size().count_ones() != 1 {
                         return 0;
                     }
                     let avn_size = av.get_size();
