@@ -1667,3 +1667,6 @@ mod known_selector_cli;
 
 #[path = "masked_parts_cli.rs"]
 mod masked_parts_cli;
+
+#[path = "equal_tails_cli.rs"]
+mod equal_tails_cli;

@@ -1567,6 +1567,9 @@ on any mismatch, and a leaf carrying a label/goto is never hoisted. Flipped
 on by DIV-14.
 A register names the same storage only where it is the same variable in both arms: `v5 >> 4`
 and `v6 >> 4` may both read `eax`. `kuna-cli/tests/tail_variables_cli.rs` pins it.
+Two temporaries match only where each is set and read inside its own copy. One that is set
+elsewhere is a variable, and the arms can store different ones
+(`kuna-cli/tests/equal_tails_cli.rs`).
 
 The hoist frees tree nodes: each dropped else-arm copy, and any arm list that
 is left with one component and unwrapped to it. A goto, switch case or
