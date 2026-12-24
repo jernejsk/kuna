@@ -51,6 +51,7 @@ pub fn type_representative(fd: &Funcdata, high: HighVariableId) -> Option<Varnod
             vn,
             type_lock: v.is_type_lock(),
             ty: Rc::clone(v.get_type()),
+            number: crate::kuna_boolbyte::is_number(v),
         })
     });
     pick_representative(members)
@@ -65,6 +66,8 @@ pub struct Member {
     pub type_lock: bool,
     /// `Varnode::getType()`.
     pub ty: Rc<Datatype>,
+    /// [`crate::kuna_boolbyte::is_number`].
+    pub number: bool,
 }
 
 /// The ordering `HighVariable::getTypeRepresentative` applies: a type-locked
@@ -86,7 +89,8 @@ pub fn pick_representative(members: impl Iterator<Item = Option<Member>>) -> Opt
         let better = if cur.type_lock != cand.type_lock {
             cand.type_lock
         } else {
-            cand.ty.kuna_preferred_to(&cur.ty, true)
+            let is_bool = |member: &Member| member.ty.get_metatype() == crate::dtype::type_metatype::TYPE_BOOL;
+            !(is_bool(&cand) && cur.number) && (is_bool(&cur) && cand.number || cand.ty.kuna_preferred_to(&cur.ty, true))
         };
         if better {
             rep = Some(cand);

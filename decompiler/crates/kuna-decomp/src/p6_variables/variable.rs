@@ -156,6 +156,8 @@ pub struct VarnodeTypeView {
     type_lock: bool,
     site_locked: bool,
     size: int4,
+    /// (kuna) A byte that is written with more than 0 or 1, and typed as a number.
+    number: bool,
 }
 
 impl From<&crate::varnode::Varnode> for VarnodeTypeView {
@@ -165,6 +167,7 @@ impl From<&crate::varnode::Varnode> for VarnodeTypeView {
             type_lock: vn.is_type_lock(),
             site_locked: vn.is_site_locked(),
             size: vn.get_size(),
+            number: crate::kuna_boolbyte::is_number(vn),
         }
     }
 }
@@ -177,7 +180,7 @@ pub trait HighContext {
     /// Fields used in type representative selection.
     fn vn_type_view(&self, vn: VarnodeId) -> VarnodeTypeView {
         let VarnodeView { type_, type_lock, site_locked, size, .. } = self.vn_view(vn);
-        VarnodeTypeView { type_, type_lock, site_locked, size }
+        VarnodeTypeView { type_, type_lock, site_locked, size, number: false }
     }
     /// Read only the merge group of a moved instance.
     fn vn_merge_group(&self, vn: VarnodeId) -> int2 {
@@ -840,6 +843,7 @@ impl HighVariable {
                 && !(view.site_locked
                     && ctx.high_has_foreign_member(&self.inst, vn, view.size))
         };
+        let is_bool = |view: &VarnodeTypeView| view.type_.get_metatype() == type_metatype::TYPE_BOOL;
         let mut rep = self.inst[0];
         let mut rep_view = ctx.vn_type_view(rep);
         let mut rep_lock = eff_lock(&rep_view, rep);
@@ -852,7 +856,9 @@ impl HighVariable {
                     rep_view = vn_view;
                     rep_lock = vn_lock;
                 }
-            } else if vn_view.type_.kuna_preferred_to(&rep_view.type_, true) {
+            } else if is_bool(&vn_view) && rep_view.number {
+                // (kuna) `v = x <= y;` and `v = x | 100;` share a variable that is no `bool`.
+            } else if is_bool(&rep_view) && vn_view.number || vn_view.type_.kuna_preferred_to(&rep_view.type_, true) {
                 rep = vn;
                 rep_view = vn_view;
                 rep_lock = vn_lock;

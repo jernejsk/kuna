@@ -4647,7 +4647,8 @@ impl PrintC {
         // whichever member happens to be address-tied or first.  See
         // `crate::kuna_declhightype`.
         let type_rep = crate::kuna_declhightype::type_representative(fd, high)
-            .filter(|_| crate::kuna_declhightype::declares_from_high(fd, high));
+            .filter(|_| crate::kuna_declhightype::declares_from_high(fd, high))
+            .or_else(|| number_in_bool_slot(fd, high, rep?));
         match rep.and_then(|vn| fd.vbank().get(vn)) {
             Some(v) => {
                 let decl_ty = type_rep
@@ -15228,6 +15229,17 @@ fn high_pointer_type(fd: &Funcdata, vn: VarnodeId) -> Option<std::rc::Rc<crate::
 /// they spell.  Same shape as `rendered_local_decl`'s returns less the comment.
 type DeclTypeOverride = (String, String, Option<(String, int4)>, Option<std::rc::Rc<crate::dtype::Datatype>>);
 
+/// (kuna) A slot that holds `x <= y` and, on another path, `x | 100` is no `bool`: the member that
+/// says so.
+fn number_in_bool_slot(fd: &Funcdata, high: crate::context::HighVariableId, rep: crate::context::VarnodeId) -> Option<crate::context::VarnodeId> {
+    let slot = fd.vbank().get(rep)?;
+    if slot.is_type_lock() || slot.get_type().get_metatype() != crate::dtype::type_metatype::TYPE_BOOL {
+        return None;
+    }
+    let h = fd.high_bank().get(high)?;
+    (0..h.num_instances()).map(|i| h.get_instance(i)).find(|&vn| fd.vbank().get(vn).is_some_and(crate::kuna_boolbyte::is_number))
+}
+
 /// (kuna) The declaration *representative* Varnode of a local high: the addr-tied
 /// (mapped, in-scope) storage member - the C++ symbol's `getFirstWholeMap()`
 /// storage - else instance 0.  Shared by the type-name/comment path and the
@@ -16543,6 +16555,9 @@ pub(crate) fn decl_type_representative(
 ) -> Option<crate::context::VarnodeId> {
     let rep = decl_rep_varnode(fd, high)?;
     fd.vbank().get(rep)?;
+    if let Some(vn) = number_in_bool_slot(fd, high, rep) {
+        return Some(vn);
+    }
     let type_rep = crate::kuna_declhightype::type_representative(fd, high)
         .filter(|_| crate::kuna_declhightype::declares_from_high(fd, high));
     Some(

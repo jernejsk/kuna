@@ -1679,3 +1679,5 @@ mod signed_result_cli;
 mod unread_result_cli;
 #[path = "narrow_compare_cli.rs"]
 mod narrow_compare_cli;
+#[path = "number_slot_cli.rs"]
+mod number_slot_cli;

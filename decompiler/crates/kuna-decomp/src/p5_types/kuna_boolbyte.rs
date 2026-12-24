@@ -165,6 +165,13 @@ pub fn number_not_bool(data: &Funcdata, vn: VarnodeId, voted: Rc<Datatype>) -> R
     data.get_arch().types().and_then(|types| types.get_base(1, type_metatype::TYPE_UINT).ok()).unwrap_or(voted)
 }
 
+/// Is `vn` a byte that is written with more than 0 or 1, and typed as a number? A variable that
+/// also holds a truth value is no `bool` then.
+pub fn is_number(vn: &crate::varnode::Varnode) -> bool {
+    vn.get_size() == 1 && vn.is_written() && vn.get_nz_mask() > 1
+        && matches!(vn.get_type().get_metatype(), type_metatype::TYPE_INT | type_metatype::TYPE_UINT | type_metatype::TYPE_UNKNOWN)
+}
+
 /// Is `vn` on some path the result of arithmetic, which can be more than 1?
 fn worked_out(data: &Funcdata, vn: VarnodeId) -> bool {
     let (mut seen, mut at) = (vec![vn], 0);

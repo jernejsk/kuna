@@ -1625,6 +1625,8 @@ reaches the printer.
   `kuna-cli/tests/number_not_bool_cli.rs` pins it.
   Joining it with other bits by `|` or `^` and storing it are such uses too
   (`kuna-cli/tests/number_as_bool_cli.rs`).
+  A variable that holds a truth value on one path and such a number on another is declared
+  as the number (`kuna_boolbyte.rs (is_number)`, `kuna-cli/tests/number_slot_cli.rs`).
   Adding to it is enough: `kuna-cli/tests/number_added_to_cli.rs`.
   The same goes for a structure field: where one function stores a comparison and another a
   number, `bool` is the weakest claim (`kuna_structsynth.rs (committed)`,
