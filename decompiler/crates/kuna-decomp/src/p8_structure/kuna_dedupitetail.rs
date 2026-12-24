@@ -549,6 +549,17 @@ fn vn_equiv(
         if ra.get_size() != rb.get_size() {
             return false;
         }
+        // A temporary that is set elsewhere is a variable, which the other arm may not have set.
+        let elsewhere = |vn: &crate::varnode::Varnode| {
+            let block = |op: crate::context::OpId| data.obank().get(op).and_then(|op| op.get_parent());
+            let home = vn.get_def().and_then(block);
+            !vn.is_implied()
+                && (vn.descend_iter().any(|reader| block(reader) != home)
+                    || vn.get_high().and_then(|high| data.high_bank().get(high)).is_some_and(|high| high.num_instances() > 1))
+        };
+        if (elsewhere(ra) || elsewhere(rb)) && ra.get_high() != rb.get_high() {
+            return false;
+        }
         return match tmap.get(&va) {
             Some(&mapped) => mapped == vb,
             None => {

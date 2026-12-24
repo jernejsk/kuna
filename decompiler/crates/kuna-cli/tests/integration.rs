@@ -1670,14 +1670,21 @@ mod masked_parts_cli;
 
 #[path = "entry_path_cli.rs"]
 mod entry_path_cli;
+
 #[path = "wide_product_cli.rs"]
 mod wide_product_cli;
 
-#[path = "signed_result_cli.rs"]
-mod signed_result_cli;
 #[path = "unread_result_cli.rs"]
 mod unread_result_cli;
+
 #[path = "narrow_compare_cli.rs"]
 mod narrow_compare_cli;
+
 #[path = "number_slot_cli.rs"]
 mod number_slot_cli;
+
+#[path = "equal_tails_cli.rs"]
+mod equal_tails_cli;
+
+#[path = "signed_result_cli.rs"]
+mod signed_result_cli;
