@@ -9223,6 +9223,9 @@ impl PrintC {
             Some(t) => t,
             None => return self.op_func_ir(fd, arch, op),
         };
+        if strat.is_zext_cast(&outtype, &intype) && self.resigned_extension(fd, arch, op, &outtype, &intype) {
+            return;
+        }
         if strat.is_zext_cast(&outtype, &intype) {
             if self.options.hide_exts && self.is_extension_cast_implied(fd, &strat, op, read_op) {
                 self.op_hidden_func_ir(fd, arch, op);
@@ -9236,6 +9239,27 @@ impl PrintC {
         } else {
             self.op_func_ir(fd, arch, op);
         }
+    }
+
+    /// (kuna) Print the extension `op` with a cast to the type it extends from in front, where C
+    /// would extend the operand with the other sign: `(unsigned long)(unsigned int)(a3 + 1 << n)`
+    /// for an `unsigned short a3`.
+    fn resigned_extension(&mut self, fd: &Funcdata, arch: &Architecture, op: OpId, outtype: &std::rc::Rc<crate::dtype::Datatype>, intype: &std::rc::Rc<crate::dtype::Datatype>) -> bool {
+        if self.options.nocasts || !self.lang().caps.integer_promotion || self.out_lang != crate::kuna_lang::OutLang::C {
+            return false;
+        }
+        let Some(input) = fd.obank().get(op).and_then(|op| op.get_in(0)) else { return false };
+        let Some(strat) = cast_strategy_for(arch) else { return false };
+        let view = ImpliedView { pc: self, fd, arch, strat };
+        if !crate::kuna_castwiden::prints_with_other_sign(&self.cast_implied, &view, fd, input, op) {
+            return false;
+        }
+        self.push_cast_open(outtype, op);
+        self.push_cast_open(intype, op);
+        self.push_vn_ir(fd, arch, input, op);
+        self.push_cast_close(intype);
+        self.push_cast_close(outtype);
+        true
     }
 
     /// C++ `PrintC::opIntSext` (printc.cc:819): the sign-extension analogue of
@@ -9267,6 +9291,9 @@ impl PrintC {
                 self.push_cast_close(&outtype);
                 return;
             }
+        }
+        if strat.is_sext_cast(&outtype, &intype) && self.resigned_extension(fd, arch, op, &outtype, &intype) {
+            return;
         }
         if strat.is_sext_cast(&outtype, &intype) {
             if self.options.hide_exts && self.is_extension_cast_implied(fd, &strat, op, read_op) {

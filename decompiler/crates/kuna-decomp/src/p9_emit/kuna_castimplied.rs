@@ -353,6 +353,9 @@ impl ImpliedCasts {
             CType::Unknown => &ir_src,
             CType::Opaque => return false,
         };
+        if matches!(src, CType::Unknown) && crate::kuna_castwiden::prints_with_other_sign(self, p, fd, invn, op) {
+            return false;
+        }
         let keeps = preserves(from, &target);
         let exact = keeps || self.converts_exactly(code, &src, &target);
         if !exact {

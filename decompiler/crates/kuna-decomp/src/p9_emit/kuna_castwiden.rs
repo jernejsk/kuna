@@ -408,6 +408,32 @@ pub(crate) fn operand_set(ic: &ImpliedCasts, p: &dyn PrintedForms, fd: &Funcdata
     }
 }
 
+/// Would C widen `vn`, which the extension `ext` reads, with the other sign? `a3 + 0x40` of an
+/// `unsigned short` is an `int`, and so is that shifted left into the top bit.
+pub(crate) fn prints_with_other_sign(ic: &ImpliedCasts, p: &dyn PrintedForms, fd: &Funcdata, vn: VarnodeId, ext: OpId) -> bool {
+    let other = match fd.obank().get(ext).map(|op| op.code()) {
+        Some(OpCode::CPUI_INT_ZEXT) => INT,
+        Some(OpCode::CPUI_INT_SEXT) => UINT,
+        _ => return false,
+    };
+    let Some(v) = fd.vbank().get(vn) else { return false };
+    if v.get_size() != 4 || v.get_nz_mask() >> 31 & 1 == 0 {
+        return false;
+    }
+    // A shift has the type of what it shifts.
+    let (mut vn, mut reader) = (vn, ext);
+    for _ in 0..DEPTH {
+        let Some(v) = fd.vbank().get(vn).filter(|v| !v.is_explicit()) else { break };
+        let Some((def, op)) = v.get_def().and_then(|def| Some((def, fd.obank().get(def)?))) else { break };
+        if !matches!(op.code(), OpCode::CPUI_INT_LEFT | OpCode::CPUI_INT_RIGHT | OpCode::CPUI_INT_SRIGHT) {
+            break;
+        }
+        let Some(shifted) = op.get_in(0) else { break };
+        (vn, reader) = (shifted, def);
+    }
+    operand_set(ic, p, fd, vn, reader, 0).is_some_and(|set| set & other != 0)
+}
+
 /// The promoted types of the arithmetic op `def` as printed: the common types
 /// of its operands', after what [`plan`] prints differently there.
 fn expr_set(ic: &ImpliedCasts, p: &dyn PrintedForms, fd: &Funcdata, def: OpId, depth: u32) -> Option<u8> {

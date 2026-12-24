@@ -1225,3 +1225,6 @@ mod signed_sum_cli;
 
 #[path = "member_sign_cli.rs"]
 mod member_sign_cli;
+
+#[path = "extension_sign_cli.rs"]
+mod extension_sign_cli;
