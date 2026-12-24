@@ -543,7 +543,10 @@ pub fn record(arch: &mut Architecture, entry: &Address, data: &Funcdata) {
             if let Some(callee) = callee {
                 arch.kuna_custom_reg_calls.entry(callee).or_default().insert((caller, site));
             }
-            let arguments = call.num_input().saturating_sub(1) as usize;
+            // A slot the call keeps only because the callee reads it is one that a register
+            // was reloaded from as well, so it counts as lost.
+            let held = data.kuna_held_slots.get(&fc.get_op()).map_or(0, |slots| slots.len());
+            let arguments = (call.num_input().saturating_sub(1) as usize).saturating_sub(held);
             let junk = (1..call.num_input()).filter(|&k| call.get_in(k).is_some_and(|v| reserved.contains(&v))).count();
             arch.kuna_custom_reg_args.calls.insert((caller, site), PrintedCall { callee, arguments, junk });
         }

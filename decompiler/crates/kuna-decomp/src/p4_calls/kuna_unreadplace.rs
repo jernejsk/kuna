@@ -28,6 +28,7 @@ pub fn hold(fc: &mut FuncCallSpecs, data: &mut Funcdata) {
     // Each place to fill: its trial if there is one, and whether the callee reads it.
     let mut gaps: Vec<(Address, Option<int4>, bool)> = Vec::new();
     let mut taken: Vec<(Address, Option<int4>, bool)> = Vec::new();
+    let mut held_slots = std::collections::BTreeSet::new();
     for (at, size, _) in &stated.inputs {
         let found = trial_at(fc, at);
         if let Some(trial) = found.map(|i| fc.active_input().get_trial(i)) {
@@ -44,14 +45,20 @@ pub fn hold(fc: &mut FuncCallSpecs, data: &mut Funcdata) {
         // Written by the caller, and read by the callee: other uses of the value are no
         // reason against the argument.
         let written = found.map(|i| fc.active_input().get_trial(i)).filter(|trial| !trial.is_unref() && trial.get_slot() > 0).is_some_and(|trial| {
-            data.obank().get(fc.get_op()).and_then(|call| call.get_in(trial.get_slot())).and_then(|vn| data.vbank().get(vn)).is_some_and(|vn| set(data, vn, at) || passed_elsewhere(data, fc, vn, at))
+            data.obank().get(fc.get_op()).and_then(|call| call.get_in(trial.get_slot())).and_then(|vn| data.vbank().get(vn)).is_some_and(|vn| set(data, vn, at) || passed_elsewhere(data, fc, vn, at) || data.kuna_cleared_for(fc.get_op(), at))
         });
         // A list that fills the registers may be a variadic's, which stores them all.
-        let computes = stated.arity_sound || data.kuna_callee_entry_dead(&entry).is_some_and(|callee| callee.consumes_low_byte(at, *size));
-        let reads = computes && (crate::p4_calls::kuna_entryreads::callee_takes(data, &entry, at, *size, true)
-            || stated.arity_sound && crate::p4_calls::kuna_entryreads::overlaps(&stated.reads, at, *size));
+        // A slot that the caller filled and the callee computes with is an argument, however many
+        // more the callee may have.
+        let pushed = at.get_space().is_some_and(|space| space.get_type() == kuna_base::space::spacetype::IPTR_SPACEBASE) && stated.used.contains(at);
+        let computes = pushed || stated.arity_sound || data.kuna_callee_entry_dead(&entry).is_some_and(|callee| callee.consumes_low_byte(at, *size));
+        let reads = computes && (pushed || crate::p4_calls::kuna_entryreads::callee_takes(data, &entry, at, *size, true)
+            || stated.arity_sound && (stated.used.contains(at) || crate::p4_calls::kuna_entryreads::overlaps(&stated.reads, at, *size)));
         if !written || !reads {
             break;
+        }
+        if pushed {
+            held_slots.insert(at.get_offset());
         }
         taken.append(&mut gaps);
         taken.push((at.clone(), found, true));
@@ -64,6 +71,9 @@ pub fn hold(fc: &mut FuncCallSpecs, data: &mut Funcdata) {
     }
     retire_later(fc, data, stated, &entry, !taken.is_empty());
     let widths: Vec<(Address, int4)> = stated.inputs.iter().map(|(at, size, _)| (at.clone(), *size)).collect();
+    if !held_slots.is_empty() {
+        data.kuna_held_slots.entry(fc.get_op()).or_default().extend(held_slots);
+    }
     for (at, trial, reads) in taken {
         let op = fc.get_op();
         let Some(i) = trial else {

@@ -184,9 +184,11 @@ pub fn seed(arch: &mut Architecture, data: &mut Funcdata) {
     let mut reads = crate::kuna_fasthash::FxHashMap::default();
     let mut models: Vec<(&crate::fspec::ProtoModel, Vec<(int4, u64, int4)>)> = Vec::new();
     let live = live_after_calls(data);
+    let mut cleared: Vec<(OpId, Vec<(int4, u64)>)> = Vec::new();
     for i in 0..data.num_calls() {
         let fc = data.get_call_specs(i);
         let Some(entry) = local_callee(fc) else { continue };
+        cleared.push((fc.get_op(), cleared_before(data, fc.get_op())));
         let Some(w) = data.kuna_callee_ret_writes(entry) else { continue };
         if !w.is_complete() && !w.stopped_at_call() {
             continue;
@@ -263,6 +265,9 @@ pub fn seed(arch: &mut Architecture, data: &mut Funcdata) {
     for (op, regs) in owned {
         data.kuna_set_argkeep_own(op, regs);
     }
+    for (op, regs) in cleared.into_iter().filter(|(_, regs)| !regs.is_empty()) {
+        data.kuna_set_cleared(op, regs);
+    }
     for (op, regs) in carried {
         for &(_, reader) in &regs {
             data.kuna_add_argkeep_reader(reader);
@@ -295,6 +300,35 @@ pub fn seed(arch: &mut Architecture, data: &mut Funcdata) {
         let tree = crate::p4_calls::kuna_callkeep::read_register_tree(arch, &entry, &userops, r);
         data.kuna_set_argkeep_tree((sp.get_index(), entry.get_offset(), r), tree);
     }
+}
+
+/// The registers that the block sets to zero in front of `call`, and to nothing after that:
+/// `movs r1,#0` or `xor %edx,%edx`.
+fn cleared_before(data: &Funcdata, call: OpId) -> Vec<(int4, u64)> {
+    let place = |vn: VarnodeId| data.vbank().get(vn).map(|vn| (vn.get_space().get_index(), vn.get_offset(), vn.get_size()));
+    let (mut found, mut written) = (Vec::new(), Vec::new());
+    let mut at = data.op_previous_op(call);
+    for _ in 0..MAX_SCAN_OPS {
+        let Some(op) = at.and_then(|id| data.obank().get(id)).filter(|op| !op.is_call()) else { break };
+        if let Some((space, off, _)) = op.get_out().and_then(place).filter(|to| !written.contains(&(to.0, to.1))) {
+            let zero = match op.code() {
+                OpCode::CPUI_COPY => op.get_in(0).and_then(|vn| data.vbank().get(vn)).is_some_and(|vn| vn.is_constant() && vn.get_offset() == 0),
+                OpCode::CPUI_INT_XOR | OpCode::CPUI_INT_SUB => op.get_in(0).and_then(place) == op.get_in(1).and_then(place),
+                // `xor %edx,%edx` clears the rest of `rdx` too.
+                OpCode::CPUI_INT_ZEXT if op.get_in(0).and_then(place).is_some_and(|from| (from.0, from.1) == (space, off)) => {
+                    at = at.and_then(|id| data.op_previous_op(id));
+                    continue;
+                }
+                _ => false,
+            };
+            written.push((space, off));
+            if zero {
+                found.push((space, off));
+            }
+        }
+        at = at.and_then(|id| data.op_previous_op(id));
+    }
+    found
 }
 
 /// Does the body at `entry` read the register `r` only by handing it, unwritten,

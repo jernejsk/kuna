@@ -1279,3 +1279,9 @@ mod left_in_registers_cli;
 
 #[path = "kept_over_trees_cli.rs"]
 mod kept_over_trees_cli;
+
+#[path = "moved_argument_cli.rs"]
+mod moved_argument_cli;
+
+#[path = "saved_parameter_cli.rs"]
+mod saved_parameter_cli;

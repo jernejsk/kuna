@@ -197,7 +197,7 @@ fn a_target_takes_only_what_it_stated() {
         result: None,
         vararg_tail: vec![rsi],
         reads: Vec::new(),
-        passes: Vec::new(), idle: Vec::new(),
+        passes: Vec::new(), idle: Vec::new(), used: Vec::new(),
         priors: Vec::new(),
         made: Vec::new(),
     };

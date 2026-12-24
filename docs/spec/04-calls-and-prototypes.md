@@ -3157,6 +3157,16 @@ classified:
   one behind. `kuna-cli/tests/vector_leftover_cli.rs` pins it.
   And so is the entry of the jump table that the code in front of the call jumped with.
   `kuna-cli/tests/provable_arguments_cli.rs` pins these.
+  A callee can save a parameter on the stack, make a call, and read it back. The entry alone
+  shows a store, which is also how a variadic function saves its registers. So the finished
+  body decides (`kuna_protoorder.rs (is_used)`): a saved parameter counts as used where a call
+  stands between the save and the use. A stack slot that the caller filled needs no more than
+  such a use; `calleereginputs` still counts it as lost, since a register was reloaded from
+  the same slot. And a zero that the block itself puts in the register is an argument
+  (`kuna_argkeep.rs (cleared_before)`), where a value that nothing seemed to read turns into
+  zero as well. `kuna-cli/tests/saved_parameter_cli.rs` pins these.
+  The width of a parameter handed on in another register, `mov r0,r1; bl g`, is that of the
+  callee's (`kuna-cli/tests/moved_argument_cli.rs`).
 
 - **Callee-body evidence** (kuna, `decompiler/crates/kuna-decomp/src/p4_calls/kuna_calleedeadarg.rs`):
   every test above reasons on the *caller's* side of the call, and on that side
