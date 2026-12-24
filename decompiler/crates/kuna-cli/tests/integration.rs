@@ -1220,6 +1220,21 @@ mod printf_pad_cli;
 #[path = "i386_extern_call_cli.rs"]
 mod i386_extern_call_cli;
 
+#[path = "masked_use_cli.rs"]
+mod masked_use_cli;
+
+#[path = "passed_on_byte_cli.rs"]
+mod passed_on_byte_cli;
+
+#[path = "swapped_byte_cli.rs"]
+mod swapped_byte_cli;
+#[path = "whole_results_cli.rs"]
+mod whole_results_cli;
+#[path = "arith_idioms_cli.rs"]
+mod arith_idioms_cli;
+
+#[path = "printed_widths_cli.rs"]
+mod printed_widths_cli;
 #[path = "arm_aeabi_cli.rs"]
 mod arm_aeabi_cli;
 
@@ -1571,8 +1586,8 @@ mod signed_carry_cli;
 #[path = "check_before_switch_cli.rs"]
 mod check_before_switch_cli;
 
-#[path = "passed_on_byte_cli.rs"]
-mod passed_on_byte_cli;
+#[path = "returned_width_cli.rs"]
+mod returned_width_cli;
 
 #[path = "widest_demand_cli.rs"]
 mod widest_demand_cli;
@@ -1603,3 +1618,8 @@ mod left_in_registers_cli;
 
 #[path = "finished_structure_cli.rs"]
 mod finished_structure_cli;
+#[path = "unsigned_result_cli.rs"]
+mod unsigned_result_cli;
+
+#[path = "returned_word_cli.rs"]
+mod returned_word_cli;
