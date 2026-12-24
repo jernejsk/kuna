@@ -26,7 +26,7 @@ pub(crate) fn intersect(
 }
 
 /// The range that a guard on `x` gives `vn = x >> c`: `cmp $0xbfffffff,%eax; ja` in front of
-/// `shr $0x1d,%eax` leaves 0 to 5.
+/// `shr $0x1d,%eax` leaves 0 to 5. Without one the shift itself leaves 0 to 7.
 fn shifted_guard(fd: &Funcdata, guards: &[GuardRecord], vn: VarnodeId) -> Option<CircleRange> {
     let op = fd.obank().get(fd.vbank().get(vn)?.get_def()?).filter(|op| op.code() == OpCode::CPUI_INT_RIGHT)?;
     let x = op.get_in(0)?;
@@ -44,8 +44,10 @@ fn shifted_guard(fd: &Funcdata, guards: &[GuardRecord], vn: VarnodeId) -> Option
         }
     }
     let (low, high) = (range.get_min(), range.get_max());
-    if range.is_empty() || range.is_full() || low > high {
+    if range.is_empty() || count == 0 {
         return None;
     }
+    // A range that wraps around says nothing about the upper bits.
+    let (low, high) = if range.is_full() || low > high { (0, range.get_mask()) } else { (low, high) };
     Some(CircleRange::new(low >> count, (high >> count) + 1, size, 1))
 }

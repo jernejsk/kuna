@@ -2792,6 +2792,7 @@ the case targets.
    `decompiler/crates/kuna-decomp/src/p2_lift/kuna_switchguardrange.rs (intersect)`.
    A guard on `x` also bounds an index `x >> c` (`shifted_guard`): `cmp $0xbfffffff,%eax`
    leaves six rows of `x >> 29`, not eight.
+   Without a guard, the shift leaves eight.
    Two circular guard ranges whose first intersection needed two intervals may
    now intersect as one interval. This retains both bounds of a guarded A32 `ADDPL pc,pc,index,lsl #2`
    table instead of dropping its branch bodies into an unresolved interior call.
@@ -4126,6 +4127,8 @@ is never changed, only what counts as a bound.
   first value whose routing flips from `v = 0`'s. Opt-in for the same
   over-bounding reason: the guard↔index correspondence is asserted across a
   memory round-trip dataflow cannot prove.
+  (kuna) The values up to `N` must lead to the switch: `cmp $2,%dx; ja` sends 0 to 2 around it.
+  `kuna-cli/tests/guard_sense_cli.rs` pins it.
 - **(angr) `switchsharedcase`, default on (DIV-14) —**
   `jumptable.rs (JumpBasicModel::kuna_try_loop_carried_guard_table)` (option
   shell: `decompiler/crates/kuna-decomp/src/p2_lift/kuna_switchsharedcase.rs`).

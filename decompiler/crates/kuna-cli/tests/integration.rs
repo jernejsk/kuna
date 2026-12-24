@@ -1531,9 +1531,15 @@ mod guarded_tables_cli;
 
 #[path = "leftover_beside_zero_cli.rs"]
 mod leftover_beside_zero_cli;
+
 #[path = "table_label_constants_cli.rs"]
 mod table_label_constants_cli;
+
 #[path = "returned_as_passed_cli.rs"]
 mod returned_as_passed_cli;
+
 #[path = "bool_member_cli.rs"]
 mod bool_member_cli;
+
+#[path = "guard_sense_cli.rs"]
+mod guard_sense_cli;
