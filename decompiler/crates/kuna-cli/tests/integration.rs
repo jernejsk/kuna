@@ -1566,3 +1566,5 @@ mod tested_after_call_cli;
 mod late_tables_cli;
 #[path = "signed_carry_cli.rs"]
 mod signed_carry_cli;
+#[path = "check_before_switch_cli.rs"]
+mod check_before_switch_cli;
