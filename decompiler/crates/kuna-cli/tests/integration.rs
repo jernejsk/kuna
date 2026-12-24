@@ -1670,3 +1670,8 @@ mod masked_parts_cli;
 
 #[path = "entry_path_cli.rs"]
 mod entry_path_cli;
+#[path = "wide_product_cli.rs"]
+mod wide_product_cli;
+
+#[path = "signed_result_cli.rs"]
+mod signed_result_cli;
