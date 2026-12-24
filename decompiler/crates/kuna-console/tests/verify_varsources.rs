@@ -277,7 +277,7 @@ fn independent_computation_after_argument_setup_keeps_its_register_home() {
         "the first ESI write must only prepare an argument:\n{output}"
     );
     assert!(
-        output.contains("v1 = (a0[4] * 5 ^ 0x2468aceU) + 1"),
+        output.contains("v1 = (a0[4] * 5 ^ 0x2468ace) + 1"),
         "the second ESI write must compute an independent local:\n{output}"
     );
     assert_eq!(

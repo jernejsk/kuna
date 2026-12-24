@@ -1222,3 +1222,6 @@ mod char_byte_division_cli;
 
 #[path = "signed_sum_cli.rs"]
 mod signed_sum_cli;
+
+#[path = "member_sign_cli.rs"]
+mod member_sign_cli;

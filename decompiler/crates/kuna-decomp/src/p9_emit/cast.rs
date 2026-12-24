@@ -394,6 +394,19 @@ impl CastStrategyC {
         self.char_bytes = on;
         self
     }
+
+    /// The type operand `slot` of the arithmetic `op` has in C. (kuna) A member of no
+    /// known type that is as wide as an `int` is declared unsigned, and makes the result unsigned.
+    fn printed_operand(&self, ctx: &dyn CastContext, op: OpRef, slot: int4) -> KunaResult<Rc<Datatype>> {
+        let vn = ctx.op_in(op, slot);
+        let ty = ctx.vn_high_type_read_facing(vn, op);
+        let size = ty.get_size();
+        let loaded = !ctx.vn_is_explicit(vn) && ctx.vn_is_written(vn) && ctx.vn_def(vn).is_some_and(|def| ctx.op_code(def) == OpCode::CPUI_LOAD);
+        if self.char_bytes && ty.get_metatype() == type_metatype::TYPE_UNKNOWN && loaded && size >= self.promote_size && size <= 8 {
+            return self.tlst.get_base(size, type_metatype::TYPE_UINT);
+        }
+        Ok(ty)
+    }
 }
 
 impl CastStrategy for CastStrategyC {
@@ -852,7 +865,7 @@ impl CastStrategy for CastStrategyC {
         ctx: &dyn CastContext,
         op: OpRef,
     ) -> KunaResult<Rc<Datatype>> {
-        let mut res1 = ctx.vn_high_type_read_facing(ctx.op_in(op, 0), op);
+        let mut res1 = self.printed_operand(ctx, op, 0)?;
         if res1.get_metatype() == type_metatype::TYPE_BOOL {
             // Treat boolean as if it is cast to an integer
             res1 = self.tlst.get_base(res1.get_size(), type_metatype::TYPE_INT)?;
@@ -861,7 +874,7 @@ impl CastStrategy for CastStrategyC {
         let num = ctx.op_num_input(op);
         let mut i = 1;
         while i < num {
-            let res2 = ctx.vn_high_type_read_facing(ctx.op_in(op, i), op);
+            let res2 = self.printed_operand(ctx, op, i)?;
             if res2.get_metatype() == type_metatype::TYPE_BOOL {
                 i += 1;
                 continue;
