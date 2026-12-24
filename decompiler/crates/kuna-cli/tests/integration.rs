@@ -1209,3 +1209,6 @@ mod masked_table_cli;
 
 #[path = "known_states_cli.rs"]
 mod known_states_cli;
+
+#[path = "merged_index_cli.rs"]
+mod merged_index_cli;
