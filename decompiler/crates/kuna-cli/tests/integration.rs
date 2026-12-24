@@ -1587,3 +1587,5 @@ mod widest_demand_cli;
 
 #[path = "kept_in_a_loop_cli.rs"]
 mod kept_in_a_loop_cli;
+#[path = "vector_leftover_cli.rs"]
+mod vector_leftover_cli;
