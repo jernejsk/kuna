@@ -12757,6 +12757,8 @@ A model whose argument registers the callee's body settles (`calleereads`, Keil'
 that a loop updates one by one, so each always merges on its own. There the high
 byte of a pair also counts as a parameter's register, and the walk back to the
 value may go as many times deeper as the result has bytes.
+An argument that nothing touched is such a value too: `bx lr` is `return x;` where a caller reads
+the result (`returns_its_argument`, `kuna-cli/tests/returned_argument_cli.rs`).
 
 The trial is returned no wider than the callers read and than every path sets
 (`kuna_voidret.rs (defined_width)`). Heritage sizes the trial by the range the

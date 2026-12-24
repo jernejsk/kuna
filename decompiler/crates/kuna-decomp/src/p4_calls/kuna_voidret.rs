@@ -1795,13 +1795,27 @@ fn score_trial(
         data.kuna_set_forced_scoring(true);
         let only = data.ancestor_op_use(maxancestor, vn, r, active.get_trial_mut(i), 0, 0);
         data.kuna_set_forced_scoring(false);
-        only
+        only || returns_its_argument(data, vn)
     });
     if !every || (width < size && !narrow(data, active, i, live, slot, width)) {
         return false;
     }
     active.get_trial_mut(i).mark_active();
     true
+}
+
+/// Is `vn` what the function was given in a parameter register, untouched? `bx lr` is `return x;`
+/// where a caller reads the result.
+fn returns_its_argument(data: &Funcdata, vn: crate::context::VarnodeId) -> bool {
+    use kuna_num::opcodes::OpCode;
+    let mut source = vn;
+    while let Some(copy) = data.vbank().get(source).and_then(|v| v.get_def()).and_then(|def| data.obank().get(def)) {
+        match copy.get_in(0).filter(|_| copy.code() == OpCode::CPUI_COPY) {
+            Some(from) => source = from,
+            None => return false,
+        }
+    }
+    data.vbank().get(source).is_some_and(|v| v.is_input() && parameter_register(data, v))
 }
 
 /// Does a live RETURN read the trial as pieces that each merge on their own?

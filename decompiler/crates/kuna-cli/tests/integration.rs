@@ -1694,3 +1694,6 @@ mod second_register_cli;
 
 #[path = "split_result_cli.rs"]
 mod split_result_cli;
+
+#[path = "returned_argument_cli.rs"]
+mod returned_argument_cli;
