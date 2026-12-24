@@ -1498,3 +1498,6 @@ mod reused_cut_cli;
 
 #[path = "switch_temporary_cli.rs"]
 mod switch_temporary_cli;
+
+#[path = "provable_arguments_cli.rs"]
+mod provable_arguments_cli;

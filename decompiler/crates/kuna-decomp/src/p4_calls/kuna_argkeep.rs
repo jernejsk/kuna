@@ -180,6 +180,7 @@ pub fn seed(arch: &mut Architecture, data: &mut Funcdata) {
     let mut carried: Vec<(OpId, Vec<((int4, u64, int4), OpId)>)> = Vec::new();
     let mut owned: Vec<(OpId, Vec<(int4, u64, int4)>)> = Vec::new();
     let mut untaken: Vec<(Address, (int4, u64, int4))> = Vec::new();
+    let mut unread: Vec<(Address, (int4, u64, int4))> = Vec::new();
     let mut reads = crate::kuna_fasthash::FxHashMap::default();
     let mut models: Vec<(&crate::fspec::ProtoModel, Vec<(int4, u64, int4)>)> = Vec::new();
     for i in 0..data.num_calls() {
@@ -202,6 +203,14 @@ pub fn seed(arch: &mut Architecture, data: &mut Funcdata) {
                 && !untaken.iter().any(|(x, y)| x == entry && *y == hidden) && hands_on(data, entry, hidden)
             {
                 untaken.push((entry.clone(), hidden));
+            }
+        }
+        // And each parameter it states, for `kuna_unreadplace`.
+        for (at, size, _) in data.kuna_protoorder_types(entry).into_iter().flat_map(|stated| stated.inputs.iter()) {
+            let Some(space) = at.get_space().filter(|space| space.get_type() == spacetype::IPTR_PROCESSOR) else { continue };
+            let stated = (space.get_index(), at.get_offset(), *size);
+            if !unread.iter().any(|(x, y)| x == entry && *y == stated) && hands_on(data, entry, stated) {
+                unread.push((entry.clone(), stated));
             }
         }
         let own = scan_own_reads(data, fc.get_op());
@@ -260,13 +269,19 @@ pub fn seed(arch: &mut Architecture, data: &mut Funcdata) {
         let never = match arch.kuna_callkeep.reg_untaken.get(&key) {
             Some(&n) => n,
             None => {
-                let n = tree_never_takes(arch, &entry, r, 0, &mut Vec::new());
+                let n = tree_never_takes(arch, &entry, r, false, 0, &mut Vec::new());
                 arch.kuna_callkeep.reg_untaken.insert(key, n);
                 n
             }
         };
         if never {
             data.kuna_set_argkeep_untaken(key);
+        }
+    }
+    for (entry, r) in unread {
+        let Some(sp) = entry.get_space() else { continue };
+        if tree_never_takes(arch, &entry, r, true, 0, &mut Vec::new()) {
+            data.kuna_set_argkeep_unread((sp.get_index(), entry.get_offset(), r));
         }
     }
     for (entry, r) in wanted {
@@ -286,17 +301,41 @@ fn hands_on(data: &Funcdata, entry: &Address, (idx, off, size): (int4, u64, int4
     dead.answers() && dead.never_takes_but_handed(&addr, size).is_some_and(|h| !h.is_empty())
 }
 
+/// Does the recovered body filed under `key` do no more with `[addr, addr+size)` than hand it
+/// to calls?
+fn idle_after(arch: &Architecture, key: (int4, u64), addr: &Address, size: int4) -> bool {
+    arch.kuna_protoorder_types.get(&key).is_some_and(|stated| {
+        stated.inputs.iter().filter(|(at, width, _)| crate::kuna_entryreads::overlaps(&[(at.clone(), *width)], addr, size)).all(|(at, _, _)| stated.idle.contains(at))
+    })
+}
+
+/// Is the function at `entry` declared with a fixed list of integers and pointers that ends
+/// in front of the argument register `r`?
+fn declared_without(arch: &Architecture, entry: &Address, (idx, off, size): (int4, u64, int4)) -> bool {
+    use crate::dtype::type_metatype::{TYPE_BOOL, TYPE_INT, TYPE_PTR, TYPE_UINT};
+    let Some(pieces) = arch.symboltab.function_proto_pieces_across_scopes(entry) else { return false };
+    let Some(model) = arch.eval_fp_current() else { return false };
+    let regs = argument_registers(model);
+    let Some(place) = regs.iter().position(|r| r.0 == idx && r.1 <= off && off + size as u64 <= r.1 + r.2 as u64) else { return false };
+    let plain = pieces.intypes.iter().all(|ty| matches!(ty.get_metatype(), TYPE_INT | TYPE_UINT | TYPE_BOOL | TYPE_PTR));
+    // A type of two registers may skip one to start at an even one.
+    let taken: int4 = pieces.intypes.iter().map(|ty| if ty.get_size() > regs[place].2 { 3 } else { 1 }).sum();
+    pieces.first_var_arg_slot < 0 && pieces.first_var_arg_slot != crate::fspec::PrototypePieces::RECOVERED_INPUT_TAIL && plain && place as int4 >= taken
+}
+
 /// Does the body at `entry` never take the register `r` (no path reads it
 /// before writing it, and none leaves for code the walk does not read with it
 /// unwritten), where a path that hands it unwritten to a direct call is
 /// answered by that call's body in turn, at most
 /// [`crate::p4_calls::kuna_callkeep::MAX_TREE_DEPTH`] calls deep and
 /// [`crate::p4_calls::kuna_callkeep::MAX_TREE_BODIES`] bodies in all? A body
-/// already on the way (recursion) answers no.
+/// already on the way (recursion) answers no. With `recovered`, what the finished bodies and
+/// the declared prototypes say counts too.
 fn tree_never_takes(
     arch: &mut Architecture,
     entry: &Address,
     (idx, off, size): (int4, u64, int4),
+    recovered: bool,
     depth: u32,
     seen: &mut Vec<(int4, u64)>,
 ) -> bool {
@@ -305,6 +344,9 @@ fn tree_never_takes(
         return false;
     }
     seen.push(key);
+    if recovered && declared_without(arch, entry, (idx, off, size)) {
+        return true;
+    }
     let Some(space) = arch.manage().get_space(idx).cloned() else { return false };
     let addr = Address::new(space, off);
     let Some(dead) = crate::p4_calls::kuna_calleedeadarg::probe_cached(arch, entry, idx) else { return false };
@@ -312,10 +354,14 @@ fn tree_never_takes(
         return false;
     }
     let Some(handed) = dead.never_takes_but_handed(&addr, size) else { return false };
+    // The walk ended at those calls. `call f; mov 13(%rdi),%dl` reads what `f` leaves alone.
+    if recovered && !handed.is_empty() && !idle_after(arch, key, &addr, size) {
+        return false;
+    }
     if !handed.is_empty() && depth >= crate::p4_calls::kuna_callkeep::MAX_TREE_DEPTH {
         return false;
     }
-    handed.iter().all(|t| tree_never_takes(arch, t, (idx, off, size), depth + 1, seen))
+    handed.iter().all(|t| tree_never_takes(arch, t, (idx, off, size), recovered, depth + 1, seen))
 }
 
 /// The argument registers of `regs` that some path from the call `call` carries,

@@ -678,6 +678,8 @@ pub struct Funcdata {
     /// (kuna `argkeep`) The callee and register pairs whose call tree never
     /// takes the register.
     kuna_argkeep_untaken: std::collections::HashSet<crate::p4_calls::kuna_argkeep::TreeKey>,
+    /// (kuna) The parameters of callees that no body in the callee's call tree reads, by what the finished bodies say.
+    kuna_argkeep_unread: std::collections::HashSet<crate::p4_calls::kuna_argkeep::TreeKey>,
     /// (kuna) The direct callees whose call tree takes no argument register
     /// ([`crate::p4_calls::kuna_preparedreturn::seed`]).
     kuna_callee_takes_none: std::collections::HashSet<(kuna_base::types::int4, u64)>,
@@ -1143,6 +1145,7 @@ impl Funcdata {
             kuna_prologue_saves: std::collections::BTreeSet::new(),
             kuna_argkeep_own: std::collections::HashMap::new(),
             kuna_argkeep_untaken: std::collections::HashSet::new(),
+            kuna_argkeep_unread: std::collections::HashSet::new(),
             kuna_callee_takes_none: std::collections::HashSet::new(),
             kuna_argkeep_readers: std::collections::HashSet::new(),
             kuna_wide: None,
@@ -1606,6 +1609,16 @@ impl Funcdata {
 
     /// (kuna `argkeep`) Record that the call tree of a callee never takes a
     /// register.
+    pub fn kuna_set_argkeep_unread(&mut self, key: crate::p4_calls::kuna_argkeep::TreeKey) {
+        self.kuna_argkeep_unread.insert(key);
+    }
+
+    /// (kuna) Is `key` a parameter that no body in the callee's call tree reads?
+    pub fn kuna_argkeep_unread(&self, key: &crate::p4_calls::kuna_argkeep::TreeKey) -> bool {
+        self.kuna_argkeep_unread.contains(key)
+    }
+
+    /// (kuna `argkeep`) Record that the callee never takes the register of `key`.
     pub fn kuna_set_argkeep_untaken(&mut self, key: crate::p4_calls::kuna_argkeep::TreeKey) {
         self.kuna_argkeep_untaken.insert(key);
     }
