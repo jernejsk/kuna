@@ -1230,3 +1230,9 @@ mod provable_arguments_cli;
 
 #[path = "returned_as_passed_cli.rs"]
 mod returned_as_passed_cli;
+
+#[path = "pushed_over_call_cli.rs"]
+mod pushed_over_call_cli;
+
+#[path = "tested_after_call_cli.rs"]
+mod tested_after_call_cli;
