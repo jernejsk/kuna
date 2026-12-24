@@ -183,11 +183,16 @@
 //! can precede any of the calls that produce it, the register reaches each as
 //! the function's own input, and each gets a read of the whole register and its
 //! trial with the RETURN's read ([`whole_register`]), as it has when the callee
-//! returns eight bytes. The call's result is then found among its output
-//! trials wherever it stands ([`claimed_result_trial`]). Heritage does not
-//! split one byte of a four-byte register from the rest, and the RETURN is
-//! then given the call's result in place of the copy of it that is left
-//! ([`return_result_directly`]).
+//! returns eight bytes. Heritage does not split one byte of a four-byte
+//! register from the rest, and the RETURN is then given the call's result in
+//! place of the copy of it that is left ([`return_result_directly`]). Where a
+//! callee takes the register as its argument the call reads it already and is
+//! given nothing.
+//!
+//! A claimed result is found among its call's output trials wherever it stands
+//! ([`claimed_result_trial`]), and a copy of it into the same storage, which
+//! is what a RETURN reads where the register was not split, hands on the
+//! callee's return type ([`copied_result_type`]).
 
 use kuna_base::address::Address;
 use kuna_base::error::KunaResult;
@@ -575,11 +580,28 @@ fn stated_registers(data: &Funcdata, proto: &crate::fspec::FuncProto, entry: &Ad
 
 /// Does `[addr, addr+size)` hold nothing a call takes but something it gives
 /// back -- the return register on a convention that passes no argument in it?
+///
+/// A register a locked parameter lies inside carries that argument
+/// ([`holds_locked_parameter`]).
 fn return_only(proto: &crate::fspec::FuncProto, addr: &Address, size: int4) -> bool {
     is_register(addr)
         && proto.characterize_as_output(addr, size) != crate::fspec::Containment::NoContainment
         && crate::p4_calls::kuna_callsiteout::own_output(proto, addr, size)
         && !proto.possible_input_param(addr, size)
+        && !holds_locked_parameter(proto, addr, size)
+}
+
+/// Does `[addr, addr+size)` contain the storage of a parameter `proto` locks?
+///
+/// `possible_input_param` asks a locked prototype whether the range lies
+/// inside a parameter. A parameter narrower than its register is the other
+/// way round: PPC32 `mr r5,r4` reads all of `r4` to forward a `char` locked
+/// into its low byte, and `r4` is also the second register of a returned pair.
+fn holds_locked_parameter(proto: &crate::fspec::FuncProto, addr: &Address, size: int4) -> bool {
+    proto.has_store()
+        && (0..proto.num_params()).filter_map(|i| proto.get_param(i)).any(|param| {
+            param.is_type_locked() && addr.justified_contain(size, &param.get_address(), param.get_size(), false) >= 0
+        })
 }
 
 /// Did the caller set call spec `idx` up as a variadic call?
@@ -1093,21 +1115,59 @@ pub(crate) fn untouched_register(data: &Funcdata, addr: &Address, size: int4) ->
 
 /// Does any Varnode of the function share a byte with `[addr, addr+size)`?
 pub(crate) fn touched(data: &Funcdata, addr: &Address, size: int4) -> bool {
-    touched_by(data, addr, size, false)
+    register_touch(data, addr, size, |_| true)
 }
 
-/// [`touched`], with the two sides of an injected no-op ([`is_injected_noop`])
-/// not counted.
-fn touched_by(data: &Funcdata, addr: &Address, size: int4, past_noops: bool) -> bool {
+/// [`touched`], a locked parameter no op reads yet ([`locked_parameter`]) not
+/// counted: a result claimed in its register is still claimed alone
+/// ([`result_alone`]), as it is where the parameters are recovered.
+fn touched_past_parameters(data: &Funcdata, addr: &Address, size: int4) -> bool {
+    register_touch(data, addr, size, |v| !locked_parameter(data, v))
+}
+
+/// [`touched`] by the function's own code: the two sides of an injected no-op
+/// ([`is_injected_noop`]) are not counted, and nor is a parameter whose storage
+/// is locked ([`locked_parameter`]), which is in the register before any op of
+/// the function.
+fn touched_by_code(data: &Funcdata, addr: &Address, size: int4) -> bool {
     register_touch(data, addr, size, |v| {
-        !past_noops
-            || match v.get_def() {
+        !locked_parameter(data, v)
+            && match v.get_def() {
                 Some(def) => !is_injected_noop(data, def),
                 None => {
                     v.descend_iter().next().is_none()
                         || v.descend_iter().any(|op| !is_injected_noop(data, op))
                 }
             }
+    })
+}
+
+/// Is `v` a locked parameter of the function as `ActionPrototypeTypes` builds
+/// it, with no op of the body reading it: the locked input Varnode, or the
+/// register its assumed extension fills from it ([`extends_locked_input`])?
+///
+/// A `map param` storage lock, and the parameters a `type` or `name` assertion
+/// carries into its replay, are built so before the body is linked to them.
+fn locked_parameter(data: &Funcdata, v: &Varnode) -> bool {
+    let unread = |v: &Varnode| v.descend_iter().next().is_none();
+    match v.get_def() {
+        Some(def) => unread(v) && extends_locked_input(data, def),
+        None => {
+            v.is_locked_input()
+                && v.descend_iter().all(|op| {
+                    extends_locked_input(data, op)
+                        && data.obank().get(op).and_then(|o| o.get_out()).and_then(|out| data.vbank().get(out)).is_some_and(unread)
+                })
+        }
+    }
+}
+
+/// Is `op` the extension of a locked input into its register (C++
+/// `ActionPrototypeTypes::extendInput`)?
+fn extends_locked_input(data: &Funcdata, op: OpId) -> bool {
+    data.obank().get(op).is_some_and(|o| {
+        matches!(o.code(), OpCode::CPUI_INT_ZEXT | OpCode::CPUI_INT_SEXT)
+            && o.get_in(0).and_then(|v| data.vbank().get(v)).is_some_and(|v| v.is_locked_input())
     })
 }
 
@@ -1269,7 +1329,10 @@ fn claim_untouched_registers_mode(data: &mut Funcdata, pass: ClaimPass) {
         None
     } else {
         stated_tail_return(data).map(|(pieces, producers, beside_own)| {
-            let pieces = pieces.into_iter().map(|(a, s)| (touched(data, &a, s), a, s)).collect();
+            let pieces = pieces
+                .into_iter()
+                .map(|(a, s)| ((touched(data, &a, s), touched_past_parameters(data, &a, s)), a, s))
+                .collect();
             (pieces, producers, beside_own)
         })
     };
@@ -1724,8 +1787,9 @@ fn preceding_call(data: &Funcdata, ret: OpId, stops: impl Fn(&crate::op::PcodeOp
 /// the same for every such call, and those calls.
 ///
 /// Asked before any argument is claimed, so "untouched" means untouched by the
-/// function's own code. `None` unless the function's own output is recovered
-/// (not locked), every live RETURN is reached from a direct call with nothing
+/// function's own code ([`touched_by_code`]): a parameter locked into the
+/// register is the function's input, not its code. `None` unless the
+/// function's own output is recovered (not locked), every live RETURN is reached from a direct call with nothing
 /// between ([`touched_after`]), every one of those callees states a non-`void`
 /// return in the same storage (under `narrowret`, on a little-endian image, at
 /// the same register, the widest taken when it is at least four bytes and every
@@ -1812,7 +1876,7 @@ fn stated_tail_return(data: &Funcdata) -> Option<(Vec<(Address, int4)>, Vec<OpId
     let mixed = !own.is_empty();
     let free = |(a, s): &(Address, int4)| {
         proto.characterize_as_output(a, *s) != crate::fspec::Containment::NoContainment
-            && (mixed || !touched_by(data, a, *s, true) || return_only(proto, a, *s))
+            && (mixed || !touched_by_code(data, a, *s) || return_only(proto, a, *s))
     };
     if !pieces.iter().all(free) || paths.iter().any(|&(call, ret)| touched_after(data, call, ret, &pieces)) {
         return None;
@@ -1912,7 +1976,7 @@ fn claim_tail_return(
     data: &mut Funcdata,
     claims: &mut Vec<PassThroughClaim>,
     first: &[OpId],
-    ret: (Vec<(bool, Address, int4)>, Vec<OpId>, bool),
+    ret: (Vec<((bool, bool), Address, int4)>, Vec<OpId>, bool),
 ) {
     let (pieces, producers, beside_own) = ret;
     let rets: Vec<OpId> = data
@@ -1924,9 +1988,9 @@ fn claim_tail_return(
     if nins.len() != rets.len() || nins.iter().any(|&n| n != nins[0]) {
         return;
     }
-    for (k, (body_touches, addr, size)) in pieces.into_iter().enumerate() {
+    for (k, ((body_touches, past_parameters), addr, size)) in pieces.into_iter().enumerate() {
         let slot = nins[0] + k as int4;
-        let whole = whole_register(data, claims, first, &producers, (body_touches, beside_own), &addr, size);
+        let whole = whole_register(data, claims, first, &producers, (past_parameters, beside_own), &addr, size);
         for &r in &rets {
             let vn = data.new_varnode(size, &addr, None);
             if data.op_insert_input(r, vn, slot).is_err() {
@@ -2139,16 +2203,73 @@ fn is_zero(data: &Funcdata, vn: VarnodeId, depth: u32) -> bool {
 
 /// The type a tail call this pass claimed hands back: the callee's own
 /// recovered return type, offered as the CALL output's local type.
+///
+/// `bool` is handed back only where every producer of the claim states it. It
+/// is the one type that says more than the result's width, and it outranks
+/// the others when the paths meet: a function returning `_Bool same()` on one
+/// path and `unsigned char uc()` on the other would be declared `bool` and
+/// print `return (bool)uc(a0);`. A producer on a path since removed as
+/// unreachable is no longer a call of the function and has no say
+/// ([`live_producers`]).
 pub fn tail_return_type(data: &Funcdata, op: OpId, size: int4) -> Option<std::rc::Rc<crate::dtype::Datatype>> {
     if !data.get_arch().pass_through {
         return None;
     }
-    if !data.kuna_passthrough_claims().iter().any(|c| c.ret_owners.contains(&op)) {
-        return None;
+    let claims = data.kuna_passthrough_claims();
+    let mut mine = claims.iter().filter(|c| c.ret_owners.contains(&op)).peekable();
+    mine.peek()?;
+    let stated = |fc: &FuncCallSpecs| {
+        let (_, osize, ct) = data.kuna_stated_output(fc.get_entry_address())?;
+        (*osize == size && ct.get_size() == size).then(|| std::rc::Rc::clone(ct))
+    };
+    let is_bool = |t: &std::rc::Rc<crate::dtype::Datatype>| t.get_metatype() == crate::dtype::type_metatype::TYPE_BOOL;
+    let ty = stated((0..data.num_calls()).map(|i| data.get_call_specs(i)).find(|fc| fc.get_op() == op)?)?;
+    if !is_bool(&ty) {
+        return Some(ty);
     }
-    let fc = (0..data.num_calls()).map(|i| data.get_call_specs(i)).find(|fc| fc.get_op() == op)?;
-    let (_, osize, ct) = data.kuna_stated_output(fc.get_entry_address())?;
-    (*osize == size && ct.get_size() == size).then(|| std::rc::Rc::clone(ct))
+    let owners: std::collections::HashSet<OpId> = mine.flat_map(|c| c.ret_owners.iter().copied()).collect();
+    let agreed = live_producers(data, &owners).all(|fc| stated(fc).is_some_and(|t| is_bool(&t)));
+    agreed.then_some(ty)
+}
+
+/// The call specs of the `owners` that are still calls of the function, found
+/// in one pass over the function's calls.
+///
+/// A call spec outlives a CALL that dead-code removal destroyed until
+/// `delete_call_specs` prunes it (`ActionActiveParam` guards the same way), so
+/// the op itself is asked.
+fn live_producers<'a>(data: &'a Funcdata, owners: &'a std::collections::HashSet<OpId>) -> impl Iterator<Item = &'a FuncCallSpecs> {
+    (0..data.num_calls()).map(|i| data.get_call_specs(i)).filter(move |fc| {
+        owners.contains(&fc.get_op())
+            && data
+                .obank()
+                .get(fc.get_op())
+                .is_some_and(|o| !o.is_dead() && matches!(o.code(), OpCode::CPUI_CALL | OpCode::CPUI_CALLIND))
+    })
+}
+
+/// The type a COPY of a claimed tail call's result into the same storage hands
+/// on: the callee's own return type ([`tail_return_type`]), or `None` for any
+/// other op.
+///
+/// A call kills the whole register it read, and where heritage did not split
+/// the result from the rest `RulePullsubIndirect` leaves such a COPY for the
+/// RETURN to read. `bool` does not propagate across a COPY, so the function
+/// would return `char` where its callee states `bool`. The COPY stays, and the
+/// call still prints inside the `return` statement. A `bool` is handed on only
+/// where every producer of the claim states it, as for the CALL's own output.
+pub fn copied_result_type(data: &Funcdata, copy: OpId) -> Option<std::rc::Rc<crate::dtype::Datatype>> {
+    let (producer, size) = copied_producer(data, copy)?;
+    tail_return_type(data, producer, size)
+}
+
+/// The op whose output the COPY `copy` writes back to the storage it read it
+/// from, and that output's size.
+fn copied_producer(data: &Funcdata, copy: OpId) -> Option<(OpId, int4)> {
+    let o = data.obank().get(copy).filter(|o| o.code() == OpCode::CPUI_COPY)?;
+    let out = data.vbank().get(o.get_out()?)?;
+    let result = data.vbank().get(o.get_in(0)?)?;
+    (result.get_addr() == out.get_addr()).then_some((result.get_def()?, out.get_size()))
 }
 
 /// The output trial of the claimed call `call` that stands on exactly
@@ -2166,7 +2287,7 @@ pub fn claimed_result_trial(data: &Funcdata, call: OpId, active: &crate::fspec::
     if !data
         .kuna_passthrough_claims()
         .iter()
-        .any(|c| c.whole && c.addr == *addr && c.size == size && c.ret_owners.contains(&call))
+        .any(|c| c.addr == *addr && c.size == size && c.ret_owners.contains(&call))
     {
         return -1;
     }
@@ -2182,9 +2303,11 @@ pub fn claimed_result_trial(data: &Funcdata, call: OpId, active: &crate::fspec::
 /// call kills the whole register it was given a read of ([`whole_register`]),
 /// the RETURN reads the result through a SUBPIECE, and `RulePullsubIndirect`
 /// leaves a COPY of the call's output in the same storage. Copy propagation
-/// never enters a RETURN and `bool` does not propagate across a COPY, so the
-/// function would return `char` where its callee states `bool`. The COPY must
-/// be the output's only reader and write the same storage.
+/// never enters a RETURN, so the COPY would stay. Taking it away changes only
+/// how the statement is laid out: the function returns its callee's type
+/// either way, handed on by the CALL's output ([`tail_return_type`]) or by the
+/// COPY ([`copied_result_type`]). The COPY must be the output's only reader
+/// and write the same storage.
 pub fn return_result_directly(data: &mut Funcdata, call: OpId) {
     let Some(out) = data.obank().get(call).and_then(|o| o.get_out()) else { return };
     let Some((addr, size)) = data.vbank().get(out).map(|v| (v.get_addr().clone(), v.get_size())) else { return };

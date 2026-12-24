@@ -186,7 +186,7 @@ fn join(op: OpId, data: &mut Funcdata) -> Option<()> {
             if !data.vbank().get(out)?.has_no_descend() {
                 let low = data.new_constant(4, piece.at.get_offset().wrapping_sub(at.get_offset()));
                 let part = insert_before(data, piece.op, CPUI_SUBPIECE, piece.width, &[word, low]);
-                data.total_replace(out, part);
+                data.total_replace(out, part).ok()?;
             }
             data.op_destroy(piece.op);
         }

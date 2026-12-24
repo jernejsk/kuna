@@ -63,9 +63,10 @@ enum Specific {
     ArmBranch24,
     ArmThumbBranch24,
     Thumb(ThumbRelocation),
+    ArmMovAbs { movt: bool },
     ArmPrel31,
-    /// `movw`/`movt`: a half of an address in the two fields of an A32 instruction.
-    ArmMov { high: bool, pc: bool },
+    /// `movw`/`movt` with half of a distance from the instruction.
+    ArmMovPrel { high: bool },
     PcRelativeData,
     Aarch64Branch26,
     Aarch64AdrPage { checked: bool },
@@ -222,10 +223,14 @@ fn classify_info(
         }
         (Architecture::Arm, Some(elf::R_ARM_REL32)) => Some((Specific::PcRelativeData, false)),
         (Architecture::Arm, Some(elf::R_ARM_PREL31)) => Some((Specific::ArmPrel31, false)),
-        (Architecture::Arm, Some(elf::R_ARM_MOVW_ABS_NC)) => Some((Specific::ArmMov { high: false, pc: false }, false)),
-        (Architecture::Arm, Some(elf::R_ARM_MOVT_ABS)) => Some((Specific::ArmMov { high: true, pc: false }, false)),
-        (Architecture::Arm, Some(elf::R_ARM_MOVW_PREL_NC)) => Some((Specific::ArmMov { high: false, pc: true }, false)),
-        (Architecture::Arm, Some(elf::R_ARM_MOVT_PREL)) => Some((Specific::ArmMov { high: true, pc: true }, false)),
+        (Architecture::Arm, Some(elf::R_ARM_MOVW_ABS_NC)) => {
+            Some((Specific::ArmMovAbs { movt: false }, false))
+        }
+        (Architecture::Arm, Some(elf::R_ARM_MOVT_ABS)) => {
+            Some((Specific::ArmMovAbs { movt: true }, false))
+        }
+        (Architecture::Arm, Some(elf::R_ARM_MOVW_PREL_NC)) => Some((Specific::ArmMovPrel { high: false }, false)),
+        (Architecture::Arm, Some(elf::R_ARM_MOVT_PREL)) => Some((Specific::ArmMovPrel { high: true }, false)),
         (Architecture::Arm, Some(kind)) => ThumbRelocation::from_type(kind)
             .map(|kind| (Specific::Thumb(kind), false)),
 
@@ -453,8 +458,11 @@ fn apply_info(
             target_thumb,
         ),
         Specific::Thumb(kind) => kind.apply(field, little_endian, reloc, symbol, place, target_thumb),
+        Specific::ArmMovAbs { movt } => {
+            arm_mov_abs(field, little_endian, reloc, symbol, movt, target_thumb)
+        }
         Specific::ArmPrel31 => arm_prel31(field, little_endian, reloc, symbol, place),
-        Specific::ArmMov { high, pc } => arm_mov(field, little_endian, reloc, symbol, pc.then_some(place), high, target_thumb),
+        Specific::ArmMovPrel { high } => arm_mov_prel(field, little_endian, reloc, symbol, place, high, target_thumb),
         Specific::PcRelativeData => pc_relative_data(field, little_endian, reloc, symbol, place),
         Specific::Aarch64Branch26 => aarch64_branch26(field, little_endian, reloc, symbol, place),
         Specific::Aarch64AdrPage { checked } => {
@@ -551,12 +559,12 @@ fn arm_branch24(
 
 /// `((S + A) | T) - P`, one half of it, into the 4- and 12-bit fields of `movw`/`movt`.
 /// A REL addend is the sign-extended value of the field.
-fn arm_mov(
+fn arm_mov_prel(
     field: &mut [u8],
     le: bool,
     reloc: RelocationInfo,
     symbol: u64,
-    place: Option<u64>,
+    place: u64,
     high: bool,
     target_thumb: Option<bool>,
 ) -> Result<(), RelocationFailure> {
@@ -569,7 +577,7 @@ fn arm_mov(
     if !high && target_thumb == Some(true) {
         value |= 1;
     }
-    let value = (value - place.unwrap_or(0) as i128) as u32;
+    let value = (value - place as i128) as u32;
     let half = if high { value >> 16 } else { value & 0xffff };
     write_u32(field, le, (insn & 0xfff0_f000) | (half & 0xf000) << 4 | half & 0xfff);
     Ok(())
@@ -639,6 +647,37 @@ fn arm_thumb_branch24(
         | (((raw >> 1) as u16) & 0x07ff);
     write_u16(&mut field[..2], le, hi);
     write_u16(&mut field[2..], le, lo);
+    Ok(())
+}
+
+/// `R_ARM_MOVW_ABS_NC` and `R_ARM_MOVT_ABS`: one half of an absolute address
+/// in the `imm4:imm12` field of an A32 MOVW or MOVT.
+fn arm_mov_abs(
+    field: &mut [u8],
+    le: bool,
+    reloc: RelocationInfo,
+    symbol: u64,
+    movt: bool,
+    target_thumb: Option<bool>,
+) -> Result<(), RelocationFailure> {
+    let old = read_u32(field, le);
+    let opcode = if movt { 0x0340_0000 } else { 0x0300_0000 };
+    if old & 0x0ff0_0000 != opcode || old >> 28 == 0xf {
+        return Err(RelocationFailure::InvalidEncoding);
+    }
+    // ELF st_value carries a Thumb function's mode in bit 0; S is untagged
+    // and MOVW alone ORs T back in.
+    let t = u32::from(target_thumb == Some(true));
+    let imm = ((old >> 4) & 0xf000) | (old & 0xfff);
+    // Both initial immediates are signed 16-bit values, even MOVT.
+    let implicit = sign_extend(imm.into(), 16);
+    let value = (symbol as u32 & !t).wrapping_add(explicit_plus_implicit(reloc, implicit) as u32);
+    let imm = if movt { value >> 16 } else { (value | t) & 0xffff };
+    write_u32(
+        field,
+        le,
+        (old & 0xfff0_f000) | ((imm & 0xf000) << 4) | (imm & 0xfff),
+    );
     Ok(())
 }
 
@@ -1403,6 +1442,46 @@ mod tests {
         let mut bytes = [0x00, 0xf0, 0x00, 0xf8];
         apply_info(spec, r, &mut bytes, true, 0x400100, 0x400000, None, None).unwrap();
         assert_eq!(bytes, [0x00, 0xf0, 0x80, 0xf8]);
+    }
+
+    #[test]
+    fn arm_movw_movt_pair_carries_an_absolute_address_and_keeps_opcode_bits() {
+        let movw = reloc(elf::R_ARM_MOVW_ABS_NC, true);
+        let movt = reloc(elf::R_ARM_MOVT_ABS, true);
+        let movw_spec = classify_info(Architecture::Arm, movw).unwrap().unwrap();
+        let movt_spec = classify_info(Architecture::Arm, movt).unwrap().unwrap();
+        assert_eq!((movw_spec.width(), movt_spec.width()), (4, 4));
+        assert!(!movw_spec.targets_code() && !movt_spec.targets_code());
+
+        // movw r3, #0x10 ; movt r3, #0 -- a REL pair addressing symbol + 0x10.
+        let mut low = 0xe300_3010u32.to_le_bytes();
+        let mut high = 0xe340_3000u32.to_le_bytes();
+        apply_info(movw_spec, movw, &mut low, true, 0x0040_1339, 0, None, None).unwrap();
+        apply_info(movt_spec, movt, &mut high, true, 0x0040_1339, 0, None, None).unwrap();
+        assert_eq!(u32::from_le_bytes(low), 0xe301_3349);
+        assert_eq!(u32::from_le_bytes(high), 0xe340_3040);
+
+        // A Thumb function: MOVW gets the mode bit, MOVT the untagged high half.
+        let mut low = 0xe300_0000u32.to_be_bytes();
+        let mut high = 0xe340_0000u32.to_be_bytes();
+        apply_info(movw_spec, movw, &mut low, false, 0x1234_5679, 0, Some(true), None).unwrap();
+        apply_info(movt_spec, movt, &mut high, false, 0x1234_5679, 0, Some(true), None).unwrap();
+        assert_eq!(u32::from_be_bytes(low), 0xe305_0679);
+        assert_eq!(u32::from_be_bytes(high), 0xe341_0234);
+
+        // The initial immediate is signed: 0xfffc is -4, with no carry into MOVT.
+        let mut low = 0xe30f_0ffcu32.to_le_bytes();
+        apply_info(movw_spec, movw, &mut low, true, 0x0001_0000, 0, None, None).unwrap();
+        assert_eq!(u32::from_le_bytes(low), 0xe30f_0ffc);
+
+        // Not a MOVW: left untouched.
+        let original = 0xe59f_3010u32.to_le_bytes();
+        let mut field = original;
+        assert_eq!(
+            apply_info(movw_spec, movw, &mut field, true, 0x1000, 0, None, None),
+            Err(RelocationFailure::InvalidEncoding)
+        );
+        assert_eq!(field, original);
     }
 
     #[test]

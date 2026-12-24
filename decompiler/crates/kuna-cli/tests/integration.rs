@@ -314,6 +314,9 @@ mod elf_symbol_aliases;
 #[path = "elfv1_entries.rs"]
 mod elfv1_entries;
 
+#[path = "pe_without_entry.rs"]
+mod pe_without_entry;
+
 #[path = "elfv1_imports.rs"]
 mod elfv1_imports;
 
@@ -801,6 +804,8 @@ mod xrefs_got_call;
 
 #[path = "xrefs_got_slots.rs"]
 mod xrefs_got_slots;
+#[path = "xrefs_ppc64_toc.rs"]
+mod xrefs_ppc64_toc;
 
 #[path = "xrefs_low_page.rs"]
 mod xrefs_low_page;
@@ -1654,3 +1659,5 @@ mod copy_beside_wide_write_cli;
 
 #[path = "saved_parameter_cli.rs"]
 mod saved_parameter_cli;
+#[path = "thumb_plt_entry.rs"]
+mod thumb_plt_entry;

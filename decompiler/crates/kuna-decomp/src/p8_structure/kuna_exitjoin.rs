@@ -392,11 +392,12 @@ fn join_plan(fd: &Funcdata, keep: BlockId, drop: BlockId) -> Option<Vec<(OpId, V
     Some(phis)
 }
 
-/// One join: each drop's edges move to `keep`, and each COPY of `keep` that a
-/// drop lists reads one MULTIEQUAL over all of `keep`'s edges, with the drop's
-/// input on that drop's edges.
+/// One join: the edges of every block of `drops` move to `keep`, and each listed
+/// COPY of `keep` reads a MULTIEQUAL of its own input and theirs.
 struct Join {
     keep: BlockId,
+    /// Each joined block with its plan: the COPYs of `keep` whose input it
+    /// gives a different version of.
     drops: Vec<(BlockId, Vec<(OpId, VarnodeId)>)>,
 }
 
@@ -432,20 +433,19 @@ fn joins(fd: &Funcdata, loops: &Loops) -> Vec<Join> {
             if used.contains(&keep) {
                 continue;
             }
-            // Every drop joined to `keep` adds its predecessors; none may repeat.
-            let mut preds: Vec<BlockId> = (0..g.block(keep).size_in()).map(|i| g.block(keep).get_in(i)).collect();
-            let mut drops = Vec::new();
+            let mut drops: Vec<(BlockId, Vec<(OpId, VarnodeId)>)> = Vec::new();
             for &drop in &rets[a + 1..] {
                 if used.contains(&drop) {
                     continue;
                 }
+                // No predecessor in common with `keep` or a block already joined
+                // to it: all of them end up as in-edges of `keep`.
                 let db = g.block(drop);
-                let dpreds: Vec<BlockId> = (0..db.size_in()).map(|i| db.get_in(i)).collect();
-                if dpreds.iter().any(|p| preds.contains(p)) {
+                let shares = |b: BlockId| (0..db.size_in()).any(|i| g.block(b).get_in_index(db.get_in(i)) >= 0);
+                if shares(keep) || drops.iter().any(|&(b, _)| shares(b)) {
                     continue;
                 }
                 let Some(phis) = join_plan(fd, keep, drop) else { continue };
-                preds.extend(dpreds);
                 used.push(drop);
                 drops.push((drop, phis));
             }
@@ -458,16 +458,19 @@ fn joins(fd: &Funcdata, loops: &Loops) -> Vec<Join> {
     out
 }
 
-/// Move the drops' in-edges to `j.keep` and merge the COPY inputs that differ.
+/// Move the in-edges of every block of `j.drops` to `j.keep` and merge the COPY
+/// inputs that differ. One MULTIEQUAL per COPY takes an input for every in-edge
+/// `keep` ends up with, whichever joined block the edge came from.
 fn apply_join(fd: &mut Funcdata, j: &Join) -> KunaResult<()> {
+    // The predecessors that move, with the index of the block they leave.
     let mut moved: Vec<(BlockId, usize)> = Vec::new();
-    for (d, (drop, _)) in j.drops.iter().enumerate() {
-        let preds: Vec<BlockId> = {
-            let db = fd.bblocks_ref().block(*drop);
+    for (d, &(drop, _)) in j.drops.iter().enumerate() {
+        let from: Vec<BlockId> = {
+            let db = fd.bblocks_ref().block(drop);
             (0..db.size_in()).map(|i| db.get_in(i)).collect()
         };
-        for p in preds {
-            fd.bblocks_mut().switch_edge(p, *drop, j.keep);
+        for p in from {
+            fd.bblocks_mut().switch_edge(p, drop, j.keep);
             moved.push((p, d));
         }
     }
@@ -475,7 +478,6 @@ fn apply_join(fd: &mut Funcdata, j: &Join) -> KunaResult<()> {
         let kb = fd.bblocks_ref().block(j.keep);
         (0..kb.size_in()).map(|i| kb.get_in(i)).collect()
     };
-    let start = fd.bb_op_head(j.keep).and_then(|o| fd.obank().get(o)).map(|o| o.get_addr().clone());
     let mut kops: Vec<OpId> = Vec::new();
     for (_, phis) in &j.drops {
         for &(kop, _) in phis {
@@ -484,17 +486,24 @@ fn apply_join(fd: &mut Funcdata, j: &Join) -> KunaResult<()> {
             }
         }
     }
+    let start = fd.bb_op_head(j.keep).and_then(|o| fd.obank().get(o)).map(|o| o.get_addr().clone());
     for kop in kops {
         let kin = fd.obank().get(kop).and_then(|o| o.get_in(0)).ok_or_else(|| KunaError::lowlevel("exitjoin: copy input"))?;
         let (addr, size) = {
             let v = fd.vbank().get(kin).ok_or_else(|| KunaError::lowlevel("exitjoin: stale input"))?;
             (v.get_addr().clone(), v.get_size())
         };
-        let edge_input = |p: &BlockId| {
-            let &(_, d) = moved.iter().find(|(q, _)| q == p)?;
-            j.drops[d].1.iter().find(|(k, _)| *k == kop).map(|&(_, din)| din)
-        };
-        let ins: Vec<VarnodeId> = preds.iter().map(|p| edge_input(p).unwrap_or(kin)).collect();
+        // A joined block the plan does not list for this COPY gives it `kin`.
+        let ins: Vec<VarnodeId> = preds
+            .iter()
+            .map(|p| {
+                moved
+                    .iter()
+                    .find(|(m, _)| m == p)
+                    .and_then(|&(_, d)| j.drops[d].1.iter().find(|&&(k, _)| k == kop))
+                    .map_or(kin, |&(_, din)| din)
+            })
+            .collect();
         let pc = start.clone().unwrap_or_else(|| addr.clone());
         let phi = fd.new_op(ins.len() as int4, pc);
         fd.op_set_opcode(phi, crate::typeop::type_op_for(OpCode::CPUI_MULTIEQUAL));
@@ -547,7 +556,7 @@ impl Action for ActionExitJoin {
             if apply_join(data, j).is_err() {
                 break;
             }
-            joined += j.drops.len() as int4;
+            joined += j.drops.len() as i32;
         }
         data.structure_reset();
         if data.remove_unreachable_blocks(false, true).is_err() {

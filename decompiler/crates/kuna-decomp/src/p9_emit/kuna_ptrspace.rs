@@ -97,6 +97,7 @@ pub fn global_objects(fd: &Funcdata, arch: &Architecture, code: &str, known: &[G
             aggregate: matches!(ty.get_metatype(), TYPE_STRUCT | TYPE_UNION),
             elem: false,
             integer: crate::kuna_namedglobals::is_integer(ty),
+            read_as: Vec::new(),
         };
         if !out.contains(&object) {
             out.push(object);
@@ -150,6 +151,7 @@ pub fn volatile_objects(fd: &Funcdata, arch: &Architecture, code: &str, known: &
             aggregate: false,
             elem: false,
             integer: crate::kuna_namedglobals::is_integer(ty),
+            read_as: Vec::new(),
         };
         // One declaration for a location read at one type and written at another.
         if !out.iter().any(|seen| seen.name == object.name && seen.size == object.size) {

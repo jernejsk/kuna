@@ -39,7 +39,7 @@ fn a_scratch_register_the_callee_leaves_alone_keeps_its_value() {
 #[test]
 fn a_register_saved_for_alignment_is_no_fifth_argument() {
     let pad = body(&decompile(), "sub_8018");
-    assert!(pad.contains("(char a0)") && pad.contains("((int)a0,(unsigned char)a0)"), "{pad}");
+    assert!(pad.contains("(char a0)") && pad.contains("((int)(signed char)a0,(unsigned char)a0)"), "{pad}");
 }
 
 #[test]

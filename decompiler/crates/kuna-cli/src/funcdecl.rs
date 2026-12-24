@@ -148,7 +148,7 @@ pub(crate) fn apply(
         if decl.start & 1 != 0 {
             prog.declare_thumb_start(&addr, size);
         }
-        prog.declare_function(addr, decl.name.as_deref(), size)
+        prog.declare_function(addr, decl.name.as_deref(), size, kuna_console::engine::NameSource::Declared)
             .map_err(|e| {
                 format!("--define-function {:#x}: {}", decl.start, e.explain())
             })?;

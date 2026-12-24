@@ -3299,6 +3299,19 @@ and for each COPY whose input differs in any dropped block (heritage's
 versions of one storage) one MULTIEQUAL at the head of the kept block merges
 the inputs over all its in-edges, each moved edge's slot taking its dropped
 block's input, and the COPY reads it.
+same storage, and no block is a predecessor of both. The second block's
+in-edges move to the first (`BlockGraph::switch_edge`), and for each COPY
+whose input differs between the two blocks (heritage's `glob = glob` return
+copies of a global the paths last wrote differently, two versions of one
+storage) a MULTIEQUAL at the head of the kept block merges the inputs, the
+moved edges' slots taking the dropped block's input, and the COPY reads it.
+A kept block takes every other block that joins it in one step: all their
+in-edges move first, no two of them sharing a predecessor, and each MULTIEQUAL
+is then built once with an input per edge of the kept block, a joined block
+whose input does not differ giving the kept block's own. Joined pair by pair,
+the first pair's MULTIEQUAL had no input for the edges the second pair moved
+in; a path lost its store, or `ActionReturnSplit` read the missing input and
+the decompile failed (`tests/stages/kuna-exitjoin-three.xml`).
 A volatile location is never merged this way: the printed C can show the
 merged COPY as a store of the value the global already holds, which only a
 volatile (memory-mapped) location could observe.

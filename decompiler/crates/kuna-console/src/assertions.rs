@@ -558,7 +558,7 @@ pub(crate) fn apply_one_program_scoped(prog: &mut ConsoleProgram, slot: usize, b
             if start & 1 != 0 {
                 prog.declare_thumb_start(&addr, size);
             }
-            prog.declare_function(addr, name.as_deref(), size)
+            prog.declare_function(addr, name.as_deref(), size, crate::engine::NameSource::Declared)
                 .map(|_| ())
                 .map_err(|e| e.explain().to_string())
         }
@@ -574,7 +574,9 @@ pub(crate) fn apply_one_program_scoped(prog: &mut ConsoleProgram, slot: usize, b
         Body::Data { addr, space, decl } => apply_data(prog, space.as_deref(), *addr, decl),
         Body::Import { addr, name } => {
             let slot = data_addr(prog, *addr)?;
-            prog.declare_import(slot, name).map(|_| ()).map_err(|e| e.explain().to_string())
+            prog.declare_import(slot, name, crate::engine::NameSource::Declared)
+                .map(|_| ())
+                .map_err(|e| e.explain().to_string())
         }
         Body::MmioMask { addr, size, mask, name } => {
             let offset = data_addr(prog, *addr)?.get_offset();
@@ -834,6 +836,9 @@ pub(crate) fn park_prototype(
 fn apply_prototype(prog: &mut ConsoleProgram, func: &str, decl: &str, slot: usize) -> Result<(), String> {
     use std::cell::RefCell;
     let org = data_org(prog);
+    if decl.contains("KUNA_ANY_ARGS") {
+        return Err("KUNA_ANY_ARGS stands for parameters kuna does not know: state them, or `void` for none".into());
+    }
     let (decl, storage) = crate::kuna_callproto::split_storage(decl)?;
     let text = format!("extern {}", with_semicolon(&decl));
     let captured: RefCell<Option<(PrototypePieces, String)>> = RefCell::new(None);
@@ -874,7 +879,7 @@ fn declare_absent_target(prog: &mut ConsoleProgram, func: &str, name: &str) -> R
         return Ok(());
     }
     let name = Some(name).filter(|n| !n.is_empty());
-    prog.declare_function(addr, name, 0).map(|_| ()).map_err(|e| e.to_string())
+    prog.declare_function(addr, name, 0, crate::engine::NameSource::Declared).map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// The prototype-model names the loaded program's architecture has registered,
@@ -1355,7 +1360,10 @@ fn seed_one(
             let at = code_addr(prog, *addr)?;
             let arch = prog.arch_mut();
             let ctype = arch.print().instruction_comment_flags();
-            arch.commentdb.add_comment(ctype, entry, &at, text);
+            // A program that decompiles the function again seeds its
+            // directives again, into a comment database that keeps what it
+            // was given: the comment is stored once, not once per decompile.
+            arch.commentdb.add_comment_no_duplicate(ctype, entry, &at, text);
             Ok(())
         }
         Body::Flow { addr, kind, .. } => {

@@ -1457,6 +1457,8 @@ mod tests {
             object_location: None,
             provenance: EntryProvenance::Mapped,
             binding: None,
+            origin: None,
+            import: None,
             synth: None,
         }
     }
@@ -1488,6 +1490,7 @@ mod tests {
             synth: None,
             pointerargs: None,
             stdarg: false,
+            input_locked: None,
             warnings: Vec::new(),
             detail: None,
         }
@@ -1498,6 +1501,7 @@ mod tests {
         let string = |name: &str, address, size| kuna_decomp::decompile_drive::GlobalInfo {
             address, name: name.into(), declaration: format!("char {name}[{size}]"), size,
             unknown: false, direct: true, aggregate: false, elem: false, integer: false,
+            read_as: Vec::new(),
         };
         for shadowed in [false, true] {
             for reverse in [false, true] {
