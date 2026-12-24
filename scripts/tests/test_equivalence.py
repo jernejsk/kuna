@@ -92,6 +92,12 @@ class Check(unittest.TestCase):
         self.assertTrue(got["f0"].startswith("uncompilable ") and "a9" in got["f0"], got)
         self.assertTrue(got["f1"].startswith("crashed "), got)
 
+    def test_a_helper_calls_its_operand_once(self):
+        got = self.check("unsigned int f0(unsigned int a0)\n{\n  return a0 / 3;\n}",
+                         "int f1(int a0,bool a1)\n{\n  return a1 ? CARRY4(ext1(a0),0) + ext1(a0) : -1;\n}")
+        self.assertTrue(got["f1"].startswith("differs ") and " calls" in got["f1"], got)
+        self.assertEqual(compare.helpers("-m64").count("#define CARRY4(a,b) (__extension__"), 1)
+
     def test_helpers_of_sixteen_bytes(self):
         got = self.check("unsigned int f0(unsigned int a0)\n{\n"
                          "  return SUB168(ZEXT816(0xaaaaaaaaaaaaaaab) * ZEXT816((unsigned long)a0),8) >> 1;\n}",
