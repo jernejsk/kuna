@@ -1564,3 +1564,5 @@ mod tested_after_call_cli;
 
 #[path = "late_tables_cli.rs"]
 mod late_tables_cli;
+#[path = "signed_carry_cli.rs"]
+mod signed_carry_cli;

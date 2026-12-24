@@ -4623,6 +4623,8 @@ where that rule can match every reader, or where no value of `V` reaches the car
 shift is predicated.
 `imul %rdi` multiplies `rax`, so the magic number of a 64-bit division may be the first
 factor (`extended_factor`). `kuna-cli/tests/signed_long_division_cli.rs` pins `x / 100`.
+A signed `x` can lose the carry as well: `x - (-x >> 31)` of a `short` is no `x * 0x7fffffff >> 31`.
+`kuna-cli/tests/signed_carry_cli.rs` pins it.
 
 (kuna) `kuna_arithidiom.rs` reads more of what compilers make of a division and of a
 count: `((x - h >> 1) + h) >> s` for a reciprocal with one bit more than the register has
