@@ -621,39 +621,43 @@ fn scan_own_reads(data: &Funcdata, call: OpId) -> Vec<(int4, u64, int4)> {
         a.0 == b.0 && a.1 < b.1 + b.2.max(0) as u64 && b.1 < a.1 + a.2.max(0) as u64
     };
     let range = |vn: &crate::varnode::Varnode| (vn.get_space().get_index(), vn.get_offset(), vn.get_size());
-    // The op in front of `op`, also in the only block that leads here.
-    let before = |op: OpId| {
-        data.op_previous_op(op).or_else(|| {
-            let blocks = data.bblocks_ref();
-            let mut block = data.obank().get(op)?.get_parent()?;
-            for _ in 0..4 {
-                block = Some(blocks.block(block)).filter(|b| b.size_in() == 1)?.get_in(0);
-                if let Some(last) = data.bb_op_tail(block) {
-                    return Some(last);
-                }
-            }
-            None
+    // Set once for two calls in a row: `mov 4(%esp),%ecx; push %ecx; call f; push %ecx; call f`.
+    let keeps = |id: OpId, read: &(int4, u64, int4)| {
+        data.get_call_specs_index(id).map(|i| data.get_call_specs(i)).and_then(local_callee).and_then(|entry| data.kuna_callee_ret_writes(entry)).is_some_and(|w| {
+            data.get_arch().manage().get_space(read.0).is_some_and(|space| w.is_complete() && w.proves_untouched(&Address::new(std::rc::Rc::clone(space), read.1), read.2))
         })
     };
+    // Is `read` written on every path that leads to the call?
     let set_before = |read: &(int4, u64, int4)| {
-        let mut at = before(call);
-        for _ in 0..MAX_SCAN_OPS {
-            let Some(op) = at.and_then(|id| data.obank().get(id)) else { return false };
-            // Set once for two calls in a row: `mov 4(%esp),%ecx; push %ecx; call f; push %ecx; call f`.
-            let kept = |id: OpId| {
-                data.get_call_specs_index(id).map(|i| data.get_call_specs(i)).and_then(local_callee).and_then(|entry| data.kuna_callee_ret_writes(entry)).is_some_and(|w| {
-                    data.get_arch().manage().get_space(read.0).is_some_and(|space| w.is_complete() && w.proves_untouched(&Address::new(std::rc::Rc::clone(space), read.1), read.2))
-                })
-            };
-            if matches!(op.code(), OpCode::CPUI_CALLIND | OpCode::CPUI_CALLOTHER) || op.code() == OpCode::CPUI_CALL && !at.is_some_and(kept) {
+        let blocks = data.bblocks_ref();
+        let Some(home) = data.obank().get(call).and_then(|op| op.get_parent()) else { return false };
+        let (mut work, mut seen, mut budget) = (vec![(home, data.op_previous_op(call))], vec![], MAX_SCAN_OPS);
+        while let Some((block, mut at)) = work.pop() {
+            let mut set = false;
+            while let Some(op) = at.and_then(|id| data.obank().get(id)).filter(|_| !set) {
+                let keeps = || at.is_some_and(|id| keeps(id, read));
+                if budget == 0 || matches!(op.code(), OpCode::CPUI_CALLIND | OpCode::CPUI_CALLOTHER) || op.code() == OpCode::CPUI_CALL && !keeps() {
+                    return false;
+                }
+                budget -= 1;
+                set = op.get_out().and_then(|vn| data.vbank().get(vn)).is_some_and(|out| overlaps(&range(out), read));
+                at = at.and_then(|id| data.op_previous_op(id));
+            }
+            if set {
+                continue;
+            }
+            let into = blocks.block(block);
+            if into.size_in() == 0 || seen.len() >= MAX_SCAN_BLOCKS {
                 return false;
             }
-            if op.get_out().and_then(|vn| data.vbank().get(vn)).is_some_and(|out| overlaps(&range(out), read)) {
-                return true;
+            for from in (0..into.size_in()).map(|k| into.get_in(k)) {
+                if !seen.contains(&from) {
+                    seen.push(from);
+                    work.push((from, data.bb_op_tail(from)));
+                }
             }
-            at = at.and_then(before);
         }
-        false
+        true
     };
     let mut work: std::collections::VecDeque<(Option<OpId>, Vec<(int4, u64, int4)>, usize)> =
         std::collections::VecDeque::from([(next_in_block(data, call), Vec::new(), 0)]);
