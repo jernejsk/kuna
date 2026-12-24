@@ -1688,3 +1688,6 @@ mod equal_tails_cli;
 
 #[path = "signed_result_cli.rs"]
 mod signed_result_cli;
+
+#[path = "second_register_cli.rs"]
+mod second_register_cli;
