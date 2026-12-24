@@ -5462,7 +5462,7 @@ impl JumpModel for JumpBasicModel {
                 jump.set_last_as_default();
                 self.selectguards[i].clear();
                 change = true;
-            } else if Self::fold_in_one_guard(fd, &mut self.selectguards[i], jump)? {
+            } else if !self.admits_less(fd, cbranch, jump) && Self::fold_in_one_guard(fd, &mut self.selectguards[i], jump)? {
                 change = true;
             }
         }
@@ -5710,6 +5710,19 @@ impl JumpBasicModel {
         let offsets: Vec<uintb> = rows.iter().map(|row| row.get_offset()).collect();
         let cut = crate::kuna_switchrunon::own_rows(entry.get_offset(), &offsets, owner)?;
         fd.get_arch().in_section_of(entry, &rows[cut]).then_some(cut)
+    }
+
+    /// (kuna) Does the guard `cbranch` let fewer values through than the table has rows? `if (x & 7)`
+    /// in front of `switch (x & 7)` is no range check of the switch, once the real one is folded
+    /// as always true, and what it leads to is no default.
+    fn admits_less(&self, fd: &Funcdata, cbranch: OpId, jump: &JumpTable) -> bool {
+        let values = jump.num_entries() as uintb;
+        let admitted = self.selectguards.iter().filter(|guard| guard.get_branch() == Some(cbranch)).filter_map(|guard| {
+            let vn = fd.vbank().get(guard.get_vn())?;
+            let truth = vn.get_def().and_then(|def| fd.obank().get(def)).is_none_or(|op| op.is_bool_output());
+            (!truth || vn.get_size() > 1).then(|| guard.get_range().get_size())
+        }).max();
+        admitted.is_some_and(|admitted| admitted > 0 && admitted < values)
     }
 
     /// Fold a single guard CBRANCH into the switch's default destination (C++

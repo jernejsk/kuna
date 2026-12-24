@@ -4003,6 +4003,10 @@ is never changed, only what counts as a bound.
   memory round-trip dataflow cannot prove.
   (kuna) The values up to `N` must lead to the switch: `cmp $2,%dx; ja` sends 0 to 2 around it.
   `kuna-cli/tests/guard_sense_cli.rs` pins it.
+  (kuna) A check that lets fewer values through than the table has rows is not folded into the
+  switch either (`admits_less`): in `if (x & 7) h(); else switch (x & 7)` the range check is
+  always true and gone, and `h()` is no `default:`.
+  `kuna-cli/tests/check_before_switch_cli.rs` pins it.
 - **(angr) `switchsharedcase`, default on (DIV-14) —**
   `jumptable.rs (JumpBasicModel::kuna_try_loop_carried_guard_table)` (option
   shell: `decompiler/crates/kuna-decomp/src/p2_lift/kuna_switchsharedcase.rs`).

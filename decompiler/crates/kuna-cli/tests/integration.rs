@@ -1215,3 +1215,6 @@ mod guarded_tables_cli;
 
 #[path = "guard_sense_cli.rs"]
 mod guard_sense_cli;
+
+#[path = "check_before_switch_cli.rs"]
+mod check_before_switch_cli;
