@@ -205,6 +205,31 @@ fn from_entry_eax(data: &Funcdata, vn: VarnodeId) -> bool {
     whole.is_some_and(|whole| whole.is_input() && whole.get_space().get_name() == "register" && whole.get_offset() < 4)
 }
 
+/// The upper part `high` is a call's result on one path, and what `eax` held at entry on
+/// another, where it says nothing: it reads as zero there.
+fn clear_entry_paths(data: &mut Funcdata, high: VarnodeId) -> i32 {
+    if !data.get_arch().x86_32_slots {
+        return 0;
+    }
+    let def = |vn: VarnodeId| data.vbank().get(vn).and_then(|v| v.get_def()).and_then(|def| data.obank().get(def).map(|op| (def, op)));
+    let Some((_, join)) = def(high).filter(|(_, op)| op.code() == CPUI_MULTIEQUAL) else { return 0 };
+    let parts: Vec<OpId> = (0..join.num_input())
+        .filter_map(|slot| join.get_in(slot))
+        .filter(|&part| from_entry_eax(data, part) && is_garbage(data, part, &mut Vec::new()))
+        .filter_map(|part| def(part).map(|(id, _)| id))
+        .collect();
+    for &part in &parts {
+        let size = data.obank().get(part).and_then(|op| op.get_out()).and_then(|out| data.vbank().get(out)).map_or(1, |v| v.get_size());
+        let zero = data.new_constant(size, 0);
+        data.op_remove_input(part, 1);
+        data.op_set_opcode(part, crate::typeop::seam_type_op_for(CPUI_COPY));
+        if data.op_set_input(part, zero, 0).is_err() {
+            return 0;
+        }
+    }
+    i32::from(!parts.is_empty())
+}
+
 impl Rule for RuleEntryGarbage {
     fn get_op_list(&self) -> Vec<OpCode> {
         vec![CPUI_PIECE]
@@ -224,7 +249,7 @@ impl Rule for RuleEntryGarbage {
         });
         let entry = data.get_arch().x86_32_slots && is_garbage(data, high, &mut Vec::new()) && (works || from_entry_eax(data, high) || !is_returned(data, out));
         if !entry && !is_leftover(data, high) {
-            return 0;
+            return clear_entry_paths(data, high);
         }
         let size = data.vbank().get(high).map_or(1, |v| v.get_size());
         let zero = data.new_constant(size, 0);
