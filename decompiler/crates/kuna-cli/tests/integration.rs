@@ -1220,3 +1220,6 @@ mod one_record_cli;
 
 #[path = "number_field_cli.rs"]
 mod number_field_cli;
+
+#[path = "number_as_bool_cli.rs"]
+mod number_as_bool_cli;

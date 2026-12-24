@@ -214,7 +214,15 @@ fn computed_with(data: &Funcdata, start: VarnodeId) -> bool {
                 }
                 OpCode::CPUI_INT_ADD | OpCode::CPUI_INT_SUB | OpCode::CPUI_INT_MULT | OpCode::CPUI_INT_2COMP | OpCode::CPUI_INT_LEFT
                 | OpCode::CPUI_INT_SEXT | OpCode::CPUI_INT_DIV | OpCode::CPUI_INT_SDIV | OpCode::CPUI_INT_REM | OpCode::CPUI_INT_SREM
-                | OpCode::CPUI_INT_RIGHT | OpCode::CPUI_INT_SRIGHT | OpCode::CPUI_INT_NEGATE => return true,
+                | OpCode::CPUI_INT_RIGHT | OpCode::CPUI_INT_SRIGHT | OpCode::CPUI_INT_NEGATE | OpCode::CPUI_PIECE => return true,
+                // `x | y` of two unproven bytes, and what is stored, keep every bit.
+                OpCode::CPUI_INT_OR | OpCode::CPUI_INT_XOR => {
+                    let bits = |slot: i32| reader.get_in(slot).and_then(|vn| data.vbank().get(vn)).map_or(0, |vn| vn.get_nz_mask());
+                    if bits(0).max(bits(1)) > 1 {
+                        return true;
+                    }
+                }
+                OpCode::CPUI_STORE if reader.get_in(2) == Some(vn) => return true,
                 OpCode::CPUI_INT_LESS | OpCode::CPUI_INT_LESSEQUAL | OpCode::CPUI_INT_SLESS | OpCode::CPUI_INT_SLESSEQUAL => {
                     if constant.is_none_or(|value| value > 1) {
                         return true;

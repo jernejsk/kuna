@@ -1623,6 +1623,8 @@ reaches the printer.
   parameter and that the function also computes with, or works out by arithmetic, stays an
   `unsigned char` (`kuna_boolbyte.rs (number_not_bool)`): a caller would pass `x != 0`.
   `kuna-cli/tests/number_not_bool_cli.rs` pins it.
+  Joining it with other bits by `|` or `^` and storing it are such uses too
+  (`kuna-cli/tests/number_as_bool_cli.rs`).
   Adding to it is enough: `kuna-cli/tests/number_added_to_cli.rs`.
   The same goes for a structure field: where one function stores a comparison and another a
   number, `bool` is the weakest claim (`kuna_structsynth.rs (committed)`,
