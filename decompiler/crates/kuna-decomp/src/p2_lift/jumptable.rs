@@ -3920,7 +3920,11 @@ impl JumpBasicModel {
                 Some(c) => c,
                 None => continue,
             };
-            if let Some(hit) = self.scan_guard_tree(fd, cond, maxtablesize) {
+            // The value of the condition that leads to the switch.
+            let Some(branch) = fd.obank().get(br) else { continue };
+            let flipped = branch.get_parent().is_some_and(|bl| fd.bblocks_ref().block(bl).get_flip_path());
+            let toswitch = ((self.selectguards[gi].get_path() == 1) != flipped) != branch.is_boolean_flip();
+            if let Some(hit) = self.scan_guard_tree(fd, cond, toswitch, maxtablesize) {
                 found = Some(hit);
                 break;
             }
@@ -3972,6 +3976,7 @@ impl JumpBasicModel {
         &self,
         fd: &Funcdata,
         cond: VarnodeId,
+        toswitch: bool,
         maxtablesize: uint4,
     ) -> Option<(VarnodeId, int4, uintb)> {
         // Collect candidate index positions: meld common varnodes appearing as a
@@ -4060,6 +4065,9 @@ impl JumpBasicModel {
                 Some(x) => x & 1,
                 None => continue,
             };
+            if (sv == 1) != toswitch {
+                continue;
+            }
             // Scan upward for the first value whose routing flips: that is N.
             let cap = maxtablesize as uintb;
             let mut n: Option<uintb> = None;

@@ -1212,3 +1212,6 @@ mod known_states_cli;
 
 #[path = "guarded_tables_cli.rs"]
 mod guarded_tables_cli;
+
+#[path = "guard_sense_cli.rs"]
+mod guard_sense_cli;
