@@ -1637,3 +1637,5 @@ mod own_states_cli;
 
 #[path = "reordered_rows_cli.rs"]
 mod reordered_rows_cli;
+#[path = "number_as_bool_cli.rs"]
+mod number_as_bool_cli;
