@@ -4579,6 +4579,13 @@ quotient (`x / 60 - (x / 3600) * 60` is `(x / 60) % 60`), and a sum of two multi
 of one value under a constant factor. The constants decide each rewrite: a factor is
 accepted when its excess over `2^n / d` times the largest dividend stays below `2^n`,
 which is exact for every value the dividend can take.
+(kuna) `kuna_arithidiom.rs` reads more of what compilers make of a division and of a
+count: `((x - h >> 1) + h) >> s` for a reciprocal with one bit more than the register has
+(`carried_quotient`), a mask of the high half in place of a shift (`rounded_term`), the
+sign of `x` taken from its upper bytes (`extended_part`) or from its product with a
+positive constant (`product_sign`), and the eight byte counts of `cnt`; `addv` added up
+(`counted_bytes`), which print as `x % 7`, `x % 5`, `x / 2` and `POPCOUNT(x)`.
+`kuna-cli/tests/arith_shapes_cli.rs` pins them.
 
 `RuleArithIdiom` also writes an arithmetic shift by the width of the value or more, the
 ARM `asr #32`, as the shift by the width less one: both are the sign, and C leaves the

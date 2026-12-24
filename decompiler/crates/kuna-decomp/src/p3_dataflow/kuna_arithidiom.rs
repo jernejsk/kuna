@@ -6,6 +6,7 @@
 //!   ror(x * 0xcccccccd, 1) <= 0x19999999        =>  x % 10 == 0
 //!   ror(x * 0xaaaaaaab + 0x2aaaaaaa, 1) <= 0x2aaaaaaa   =>  x s% 6 == 0
 //!   (zext(x) * 0x24924924a0000000) >> 64        =>  x / 7       (clang)
+//!   ((x - h >> 1) + h) >> 2, h = x * 0x2492492492492493 >> 64   =>  x / 7
 //!   (x * 0xcd >> 10 & 0xfe) * 5                 =>  (x / 10) * 10
 //!   x / 60 + (x / 3600) * -60                   =>  (x / 60) % 60
 //!   (q * 16 - q) * -4                           =>  q * -60
@@ -257,6 +258,148 @@ fn whole_shift(op: OpId, data: &mut Funcdata) -> Option<()> {
     data.op_set_input(op, last, 1).ok()
 }
 
+/// The bytes of a value counted one by one and added, `cnt v0.8b; addv b0`, as one
+/// POPCOUNT of the value, or of the bytes that are counted.
+fn counted_bytes(op: OpId, data: &mut Funcdata) -> Option<()> {
+    let sum = data.obank().get(op)?;
+    let out = sum.get_out()?;
+    let adds = |op: &crate::op::PcodeOp| op.code() == CPUI_INT_ADD;
+    if size(data, out) != 1 {
+        return None;
+    }
+    // The last addition sees them all.
+    let partial = data
+        .vbank()
+        .get(out)?
+        .descend_iter()
+        .filter_map(|reader| data.obank().get(reader))
+        .any(|reader| adds(reader) && reader.get_out().is_some_and(|out| size(data, out) == 1));
+    if partial {
+        return None;
+    }
+    let (mut work, mut whole, mut counted) = (vec![sum.get_in(0)?, sum.get_in(1)?], None, 0u64);
+    while let Some(term) = work.pop() {
+        let op = def(data, term)?;
+        if adds(op) {
+            work.extend([op.get_in(0)?, op.get_in(1)?]);
+            continue;
+        }
+        let byte = Some(op).filter(|op| op.code() == CPUI_POPCOUNT)?.get_in(0)?;
+        if size(data, byte) != 1 {
+            return None;
+        }
+        let part = def(data, byte).filter(|op| op.code() == CPUI_SUBPIECE)?;
+        let (mut x, mut bits) = (part.get_in(0)?, 8 * constant(data, part.get_in(1)?)?);
+        if let Some(right) = def(data, x).filter(|op| op.code() == CPUI_INT_RIGHT) {
+            bits += constant(data, right.get_in(1)?)?;
+            x = right.get_in(0)?;
+        }
+        let at = 0xffu64.checked_shl(u32::try_from(bits).ok()?).filter(|_| bits % 8 == 0)?;
+        if *whole.get_or_insert(x) != x || size(data, x) > 8 || is_free(data, x) || counted & at != 0 {
+            return None;
+        }
+        counted |= at;
+    }
+    let mut x = whole?;
+    let width = size(data, x);
+    if data.vbank().get(x)?.get_nz_mask() & !counted & calc_mask(width) != 0 {
+        let mask = data.new_constant(width, counted);
+        x = insert_before(data, op, CPUI_INT_AND, width, &[x, mask]);
+    }
+    data.op_set_all_input(op, &[x]).ok()?;
+    data.op_set_opcode(op, crate::typeop::seam_type_op_for(CPUI_POPCOUNT));
+    Some(())
+}
+
+/// The sign of the high part of `x * c`, for a positive `c`, as the sign of `x`: gcc and
+/// clang read it to round a signed division.
+fn product_sign(op: OpId, data: &mut Funcdata) -> Option<()> {
+    let shift = data.obank().get(op)?;
+    let high = shift.get_in(0)?;
+    if constant(data, shift.get_in(1)?)? != 8 * size(data, high) as u64 - 1 {
+        return None;
+    }
+    let part = def(data, high).filter(|op| op.code() == CPUI_SUBPIECE)?;
+    let (whole, cut) = (part.get_in(0)?, constant(data, part.get_in(1)?)?);
+    let product = def(data, whole).filter(|op| op.code() == CPUI_INT_MULT)?;
+    if cut + size(data, high) as u64 != size(data, whole) as u64 {
+        return None;
+    }
+    let (a, b) = (product.get_in(0)?, product.get_in(1)?);
+    let (extended, factor) = [(a, b), (b, a)].into_iter().find_map(|(x, c)| Some((x, wide_constant(data, c, MAX_DEPTH)?)))?;
+    let x = def(data, extended).filter(|op| op.code() == CPUI_INT_SEXT)?.get_in(0)?;
+    let (bits, room) = (8 * size(data, x) as u32, 8 * size(data, whole) as u32);
+    // The product fits, so its top bit is the sign of `x`, or 0 with it.
+    if factor == 0 || 128 - factor.leading_zeros() + bits > room || is_free(data, x) || size(data, high) > size(data, x) {
+        return None;
+    }
+    let by = data.new_constant(4, u64::from(bits) - 1);
+    if size(data, high) == size(data, x) {
+        set_op(data, op, CPUI_INT_SRIGHT, &[x, by]);
+        return Some(());
+    }
+    let sign = insert_before(data, op, CPUI_INT_SRIGHT, size(data, x), &[x, by]);
+    let low = data.new_constant(4, 0);
+    set_op(data, op, CPUI_SUBPIECE, &[sign, low]);
+    Some(())
+}
+
+/// `SEXT(top part of x) s>> n` as `x s>> n + bits cut`: gcc's `x / 2` reads the sign of `x`
+/// this way, and a part of 6 bytes has no C type.
+fn extended_part(op: OpId, data: &mut Funcdata) -> Option<()> {
+    let shift = data.obank().get(op)?;
+    let by = constant(data, shift.get_in(1)?)?;
+    let wide = shift.get_in(0)?;
+    let part = def(data, wide).filter(|op| op.code() == CPUI_INT_SEXT)?.get_in(0)?;
+    let cut = def(data, part).filter(|op| op.code() == CPUI_SUBPIECE)?;
+    let (mut x, mut bits) = (cut.get_in(0)?, 8 * constant(data, cut.get_in(1)?)?);
+    if let Some(right) = def(data, x).filter(|op| matches!(op.code(), CPUI_INT_RIGHT | CPUI_INT_SRIGHT)) {
+        bits = bits.checked_add(constant(data, right.get_in(1)?)?)?;
+        x = right.get_in(0)?;
+    }
+    let width = size(data, x) as u64 * 8;
+    if size(data, wide) != size(data, x) || is_free(data, x) || bits + 8 * size(data, part) as u64 != width || by.checked_add(bits)? >= width {
+        return None;
+    }
+    let by = data.new_constant(4, by + bits);
+    set_op(data, op, CPUI_INT_SRIGHT, &[x, by]);
+    Some(())
+}
+
+/// The borrow of a two-word comparison with a constant below 2^32, `0 - x - b`:
+/// `x != 0 || -x < ZEXT(b)` is `x != 0 || b`, and the opposite likewise.
+fn borrow_test(op: OpId, data: &mut Funcdata) -> Option<()> {
+    let test = data.obank().get(op)?;
+    let either = test.code() == CPUI_BOOL_OR;
+    let (a, b) = (test.get_in(0)?, test.get_in(1)?);
+    let (carry, slot) = [(a, b, 1), (b, a, 0)].into_iter().find_map(|(first, second, slot)| {
+        let zero_test = def(data, first)?;
+        let x = match (zero_test.code(), either) {
+            (CPUI_INT_NOTEQUAL, true) | (CPUI_INT_EQUAL, false) if constant(data, zero_test.get_in(1)?) == Some(0) => zero_test.get_in(0)?,
+            (CPUI_INT_LESS, true) if constant(data, zero_test.get_in(0)?) == Some(0) => zero_test.get_in(1)?,
+            _ => return None,
+        };
+        let second = def(data, second)?;
+        let (low, high) = match (second.code(), either) {
+            (CPUI_INT_LESS, true) => (second.get_in(0)?, second.get_in(1)?),
+            (CPUI_INT_LESSEQUAL, false) => (second.get_in(1)?, second.get_in(0)?),
+            _ => return None,
+        };
+        let negated = def(data, low)?;
+        let of = match negated.code() {
+            CPUI_INT_2COMP => negated.get_in(0)?,
+            CPUI_INT_SUB if constant(data, negated.get_in(0)?) == Some(0) => negated.get_in(1)?,
+            CPUI_INT_MULT if constant(data, negated.get_in(1)?) == Some(calc_mask(size(data, low))) => negated.get_in(0)?,
+            _ => return None,
+        };
+        let widened = def(data, high).filter(|op| op.code() == CPUI_INT_ZEXT)?.get_in(0)?;
+        let is_bool = def(data, widened).is_some_and(|op| op.is_calculated_bool());
+        (of == x && is_bool && !is_free(data, widened)).then_some((widened, slot))
+    })?;
+    let borrow = if either { carry } else { insert_before(data, op, CPUI_BOOL_NEGATE, 1, &[carry]) };
+    data.op_set_input(op, borrow, slot).ok()
+}
+
 /// The divisor `d` with `x * factor >> shift == x / d` for every `x` of `bits`
 /// bits: `factor` exceeds `2^shift / d` by too little to reach the next quotient.
 fn reciprocal(factor: u128, shift: u32, bits: u32) -> Option<u64> {
@@ -331,6 +474,49 @@ fn division(op: OpId, data: &mut Funcdata) -> Option<()> {
     Some(())
 }
 
+/// `((x - h >> 1) + h) >> s` with `h = x * m >> n`, for `x` of `n` bits, as `x / d`.
+///
+/// The factor `2^n + m` has one bit too many for a register. `(x - h >> 1) + h` is
+/// `x + h >> 1` without the carry, so the whole is `x * (2^n + m) >> n + 1 + s`.
+fn carried_quotient(op: OpId, data: &mut Funcdata) -> Option<()> {
+    let shifted = data.obank().get(op)?;
+    let more = u32::try_from(constant(data, shifted.get_in(1)?)?).ok().filter(|&by| by < 32)?;
+    let sum = def(data, shifted.get_in(0)?).filter(|op| op.code() == CPUI_INT_ADD)?;
+    let (x, factor) = (0..2).find_map(|slot| {
+        let (half, high) = (sum.get_in(slot)?, sum.get_in(1 - slot)?);
+        let half = def(data, half).filter(|op| op.code() == CPUI_INT_RIGHT)?;
+        if constant(data, half.get_in(1)?) != Some(1) {
+            return None;
+        }
+        let rest = def(data, half.get_in(0)?)?;
+        let x = match rest.code() {
+            CPUI_INT_SUB if rest.get_in(1)? == high => rest.get_in(0)?,
+            CPUI_INT_ADD => (0..2).find_map(|slot| {
+                let minus = scaled(data, rest.get_in(slot)?);
+                (minus == (high, calc_mask(size(data, high)))).then(|| rest.get_in(1 - slot))?
+            })?,
+            _ => return None,
+        };
+        let bits = size(data, x) as u32 * 8;
+        let part = def(data, high).filter(|op| op.code() == CPUI_SUBPIECE && constant(data, op.get_in(1).unwrap_or(high)) == Some(u64::from(bits / 8)))?;
+        let product = def(data, part.get_in(0)?).filter(|op| op.code() == CPUI_INT_MULT)?;
+        let (a, b) = (product.get_in(0)?, product.get_in(1)?);
+        let factor = [(a, b), (b, a)].into_iter().find_map(|(value, factor)| {
+            let value = def(data, value).filter(|op| op.code() == CPUI_INT_ZEXT)?.get_in(0)?;
+            (value == x).then(|| wide_constant(data, factor, MAX_DEPTH))?
+        })?;
+        (size(data, part.get_in(0)?) as u32 * 8 >= 2 * bits && factor < 1 << bits).then_some((x, factor + (1 << bits)))
+    })?;
+    let width = size(data, x);
+    let bits = width as u32 * 8;
+    if width > 8 || is_free(data, x) || size(data, shifted.get_out()?) != width {
+        return None;
+    }
+    let divisor = data.new_constant(width, reciprocal(factor, bits + 1 + more, bits)?);
+    set_op(data, op, CPUI_INT_DIV, &[x, divisor]);
+    Some(())
+}
+
 /// `(q & ~(2^k - 1)) * c` for a quotient `q = x / d`, as `x / (d << k) * (c << k)`.
 fn rounded_quotient(op: OpId, data: &mut Funcdata) -> Option<()> {
     let (value, factor) = operands(data, data.obank().get(op)?)?;
@@ -367,7 +553,7 @@ fn rounded_quotient(op: OpId, data: &mut Funcdata) -> Option<()> {
 /// `(x / d & ~(2^k - 1)) + (x / (d << k)) * c`: the mask is a product too.
 fn rounded_term(op: OpId, data: &mut Funcdata) -> Option<()> {
     let add = data.obank().get(op)?;
-    let quotient = |vn: VarnodeId| {
+    let divided = |vn: VarnodeId| {
         let op = def(data, vn).filter(|op| op.code() == CPUI_INT_DIV)?;
         Some((op.get_in(0)?, constant(data, op.get_in(1)?)?))
     };
@@ -376,10 +562,13 @@ fn rounded_term(op: OpId, data: &mut Funcdata) -> Option<()> {
         let (value, kept) = def(data, masked).filter(|op| op.code() == CPUI_INT_AND).and_then(|op| operands(data, op))?;
         let kept = constant(data, kept)?;
         let cleared = kept.trailing_zeros();
-        let (x, divisor) = quotient(value)?;
         let (whole, _) = scaled(data, other);
-        let wanted = (x, divisor.checked_mul(1u64.checked_shl(cleared)?)?);
-        (cleared > 0 && kept == calc_mask(size(data, masked)) & (u64::MAX << cleared) && quotient(whole) == Some(wanted))
+        // For 5 the high half of the product is `x / 1.25`, and no division until it is shifted.
+        let wanted = match divided(value) {
+            Some((x, divisor)) => (x, divisor.checked_mul(1u64.checked_shl(cleared)?)?),
+            None => quotient(data, value, cleared)?,
+        };
+        (cleared > 0 && kept == calc_mask(size(data, masked)) & (u64::MAX << cleared) && divided(whole) == Some(wanted))
             .then_some((slot, whole, cleared))
     })?;
     let width = size(data, whole);
@@ -517,7 +706,7 @@ fn masked_test(data: &mut Funcdata, op: OpId, x: VarnodeId, mask: u64, code: OpC
 
 impl Rule for RuleArithIdiom {
     fn get_op_list(&self) -> Vec<OpCode> {
-        vec![CPUI_INT_RIGHT, CPUI_INT_SRIGHT, CPUI_SUBPIECE, CPUI_INT_MULT, CPUI_INT_ADD]
+        vec![CPUI_INT_RIGHT, CPUI_INT_SRIGHT, CPUI_SUBPIECE, CPUI_INT_MULT, CPUI_INT_ADD, CPUI_BOOL_OR, CPUI_BOOL_AND]
     }
 
     fn clone_rule(&self, groups: &ActionGroupList) -> Option<Box<dyn Rule>> {
@@ -529,10 +718,12 @@ impl Rule for RuleArithIdiom {
     fn apply_op(&mut self, op: OpId, data: &mut Funcdata) -> i32 {
         let Some(code) = data.obank().get(op).map(|op| op.code()) else { return 0 };
         let done = match code {
-            CPUI_INT_SRIGHT => whole_shift(op, data),
-            CPUI_INT_RIGHT | CPUI_SUBPIECE => division(op, data),
+            CPUI_INT_SRIGHT => whole_shift(op, data).or_else(|| extended_part(op, data)).or_else(|| product_sign(op, data)),
+            CPUI_BOOL_OR | CPUI_BOOL_AND => borrow_test(op, data),
+            CPUI_INT_RIGHT => division(op, data).or_else(|| carried_quotient(op, data)),
+            CPUI_SUBPIECE => division(op, data),
             CPUI_INT_MULT => rounded_quotient(op, data).or_else(|| one_term(op, data)),
-            CPUI_INT_ADD => nested_remainder(op, data).or_else(|| rounded_term(op, data)),
+            CPUI_INT_ADD => nested_remainder(op, data).or_else(|| rounded_term(op, data)).or_else(|| counted_bytes(op, data)),
             _ => None,
         };
         i32::from(done.is_some())

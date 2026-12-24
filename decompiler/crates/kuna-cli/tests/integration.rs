@@ -1212,3 +1212,8 @@ mod leftovers_on_a_path_cli;
 
 #[path = "entry_eax_cli.rs"]
 mod entry_eax_cli;
+#[path = "two_word_switch_cli.rs"]
+mod two_word_switch_cli;
+
+#[path = "arith_shapes_cli.rs"]
+mod arith_shapes_cli;
