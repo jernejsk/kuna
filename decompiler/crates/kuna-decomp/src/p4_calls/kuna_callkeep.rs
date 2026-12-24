@@ -266,7 +266,8 @@ fn read_tree_for(
     while let Some((at, depth)) = queue.pop_front() {
         let body = body_through_calls(arch, &at, userops, storage, per_register);
         tree.absorb(&body.0);
-        if !tree.is_complete() || !did_work(arch.manage(), &body.0) {
+        // A plain `ret` below a body that does work is what is left of a function, and no stub.
+        if !tree.is_complete() || !(per_register && depth > 0 || did_work(arch.manage(), &body.0)) {
             tree.set_incomplete();
             return tree;
         }

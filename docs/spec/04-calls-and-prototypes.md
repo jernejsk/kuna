@@ -2775,6 +2775,10 @@ classified:
   `kuna-cli/tests/kept_in_a_loop_cli.rs` pins both.
   Set means on every path that leads to the call, as in two cases of a switch.
   `kuna-cli/tests/left_in_registers_cli.rs` pins this, and the table entry that is no argument.
+  The pass also looks past callees that make calls, whose call trees are then read for just
+  those registers, and counts a parameter the callee was recovered with as read. Below a body
+  that does work, a plain `ret` in such a tree is an empty function and no stand-in for
+  another. `kuna-cli/tests/kept_over_trees_cli.rs` pins both.
   The register may be set in a block that alone leads to the one with the call.
   `kuna-cli/tests/pushed_over_call_cli.rs` pins that.
 

@@ -1276,3 +1276,6 @@ mod leftover_beside_zero_cli;
 
 #[path = "left_in_registers_cli.rs"]
 mod left_in_registers_cli;
+
+#[path = "kept_over_trees_cli.rs"]
+mod kept_over_trees_cli;
