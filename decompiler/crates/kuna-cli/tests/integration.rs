@@ -1524,3 +1524,5 @@ mod signed_sum_cli;
 mod member_sign_cli;
 #[path = "pushed_over_call_cli.rs"]
 mod pushed_over_call_cli;
+#[path = "guarded_tables_cli.rs"]
+mod guarded_tables_cli;

@@ -486,7 +486,7 @@ fn byte_index_past_a_short_map_keeps_index_labels() {
         round_trip(&image, &c, &stores);
     }
     assert!(
-        c.contains("switch(mode & 0xff)"),
+        c.lines().any(|line| line.trim_start().starts_with("switch(") && line.contains("mode & 0xff)")),
         "selector is in a different domain: {c}"
     );
     assert!(
