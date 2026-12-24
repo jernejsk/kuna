@@ -1644,3 +1644,5 @@ mod moved_argument_cli;
 
 #[path = "saved_parameter_cli.rs"]
 mod saved_parameter_cli;
+#[path = "void_callee_leftover_cli.rs"]
+mod void_callee_leftover_cli;
