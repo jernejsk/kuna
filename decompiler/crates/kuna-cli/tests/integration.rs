@@ -1501,3 +1501,6 @@ mod switch_temporary_cli;
 
 #[path = "provable_arguments_cli.rs"]
 mod provable_arguments_cli;
+
+#[path = "alignment_pads_cli.rs"]
+mod alignment_pads_cli;

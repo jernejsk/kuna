@@ -245,7 +245,7 @@ pub fn plan_from_body(
         if !is_register(&t.addr) {
             break;
         }
-        if !live.proves_input(&t.addr, t.size) {
+        if !reads_input(live, &t.addr, t.size) {
             // A register the callee does not consume is not an argument, so it
             // does not break the run.  Before the run it is different: skipping
             // a register the caller DID write would print the next argument in
@@ -270,7 +270,7 @@ pub fn plan_from_body(
         .filter(|(ea, esz)| !claimed.iter().any(|(a, sz)| overlaps(ea, *esz, a, *sz)))
         .cloned()
         .collect();
-    if left.iter().any(|(a, sz)| live.proves_input(a, *sz)) {
+    if left.iter().any(|(a, sz)| reads_input(live, a, *sz)) {
         return None;
     }
     if !left.iter().any(|(a, sz)| live.proves_dead(a, *sz))
@@ -357,6 +357,12 @@ fn recover_one(data: &mut Funcdata, p: &PendingBodyArgs) -> bool {
         .collect();
     data.get_call_specs_mut(idx).set_final_input_storage(storage);
     true
+}
+
+/// Does the body read what it was given at `[addr, addr+size)`? Thumb's `push {r3, lr}` stores
+/// `r3` to keep the stack aligned, and reads no argument.
+fn reads_input(live: &crate::kuna_calleedeadarg::CalleeEntryDead, addr: &Address, size: int4) -> bool {
+    live.proves_input(addr, size) && !(live.stores_below_another(addr, size) && !live.reads_low_byte(addr, size, false, false))
 }
 
 #[cfg(test)]
