@@ -513,7 +513,10 @@ impl<'a> Loop<'a> {
         }
         let def = v.get_def().ok_or("no def")?;
         let op = fd.obank().get(def).ok_or("stale op")?;
-        if !op.get_parent().is_some_and(|p| self.body.contains(&p)) {
+        // An aliased value may come from outside the loop: the variable that takes it over at the
+        // bottom still holds its entry value in the first test.
+        let printed_here = v.is_implied() && pure_value_op(op.code());
+        if !op.get_parent().is_some_and(|p| self.body.contains(&p)) && !printed_here && !self.alias.contains_key(&vn) {
             return Ok(());
         }
         if v.is_implied() {
