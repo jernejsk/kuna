@@ -1533,3 +1533,5 @@ mod guarded_tables_cli;
 mod leftover_beside_zero_cli;
 #[path = "table_label_constants_cli.rs"]
 mod table_label_constants_cli;
+#[path = "returned_as_passed_cli.rs"]
+mod returned_as_passed_cli;

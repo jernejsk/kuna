@@ -508,6 +508,14 @@ fn writes_return_register(
 /// function is built on.
 const MIN_BODY_INSTRUCTIONS: u32 = 2;
 
+/// Has this run printed the callee at `entry` as `void f(void) { return; }`? Then it is no
+/// stand-in for another body, and a caller that reads `r0` behind `bl f` reads what it passed:
+/// `f` is `return x;`.
+pub(crate) fn recovered_empty(data: &Funcdata, entry: &Address) -> bool {
+    data.kuna_callee_ret_writes(entry).is_some_and(|w| w.is_complete() && w.instruction_count() == 1)
+        && data.kuna_protoorder_types(entry).is_some_and(|stated| stated.output.is_none() && stated.result.is_none() && stated.inputs.is_empty())
+}
+
 /// Did the decoded body do any work at all — more than one instruction, and a
 /// write to memory or to a register the convention itself names?
 ///
@@ -529,6 +537,9 @@ fn body_is_a_body(
     w: &crate::kuna_rustabi::CalleeReturnWrites,
     addr: &Address,
 ) -> bool {
+    if recovered_empty(data, fc.get_entry_address()) {
+        return true;
+    }
     if w.instruction_count() < MIN_BODY_INSTRUCTIONS {
         return false;
     }
