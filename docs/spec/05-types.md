@@ -2135,6 +2135,8 @@ Three (kuna) escapes hook exactly here; the first two are always on:
   address has a relocation, and the first function stands at a round address: a constant
   that no relocation refers to (`Architecture::object_addresses`) stays a number.
   `kuna-cli/tests/object_constants_cli.rs` pins it.
+  A word in a data section that refers to a code section, one of a jump table, names one
+  label and not the whole section. `kuna-cli/tests/table_label_constants_cli.rs` pins it.
 
   The rejection this skips is the only guard that keeps integer flags, masks
   and round sizes out of the symbol table, so the skip is allowed only where
