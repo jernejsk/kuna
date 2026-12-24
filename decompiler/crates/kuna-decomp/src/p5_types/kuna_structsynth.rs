@@ -988,6 +988,10 @@ fn fields_for(
                 // A value type wider or narrower than the access is not this
                 // offset's field; fall back to the honest unknown of the access
                 // width, which prints `undefined<N>`.
+                // Another function may read or write another number there, and C makes that 0 or 1.
+                Some(t) if t.get_size() == *width && t.get_metatype() == type_metatype::TYPE_BOOL => {
+                    types.get_base(*width, type_metatype::TYPE_UINT).ok()?
+                }
                 Some(t) if t.get_size() == *width && spells_its_own_width(t) => Rc::clone(t),
                 _ => types.get_base(*width, type_metatype::TYPE_UNKNOWN).ok()?,
             }

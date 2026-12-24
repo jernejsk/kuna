@@ -1535,3 +1535,5 @@ mod leftover_beside_zero_cli;
 mod table_label_constants_cli;
 #[path = "returned_as_passed_cli.rs"]
 mod returned_as_passed_cli;
+#[path = "bool_member_cli.rs"]
+mod bool_member_cli;
