@@ -2761,6 +2761,12 @@ the case targets.
    An index merged, through any number of MULTIEQUALs, from masked values and
    constants less a masked value is bounded by the largest of them
    (`kuna_phibound.rs (merged_bound)`); upstream takes masked values alone.
+   A constant beside a masked value bounds itself: `and $7,%ebp` on one path and `xor %ebp,%ebp`
+   on another. `kuna-cli/tests/merged_index_cli.rs` pins it.
+   A comparison result, `setne %al` in a cleared register, is 0 or 1. And where a guard
+   contradicts one nearer to the jump, it stands on the only path known so far, behind a table
+   that is not recovered yet: the nearer one bounds the table (`kuna_switchguardrange.rs
+   (intersect)`). `kuna-cli/tests/late_tables_cli.rs` pins both.
    When no candidate proves a domain (the index takes more values than the
    budget, or the map is not read-only), the selector keeps its whole range,
    but the table still cannot run through the map: the map's bytes are

@@ -1218,3 +1218,8 @@ mod guard_sense_cli;
 
 #[path = "check_before_switch_cli.rs"]
 mod check_before_switch_cli;
+#[path = "merged_index_cli.rs"]
+mod merged_index_cli;
+
+#[path = "late_tables_cli.rs"]
+mod late_tables_cli;
