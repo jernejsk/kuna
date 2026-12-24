@@ -3316,7 +3316,7 @@ truncating the fall-through here"
         Ok(())
     }
 
-    /// (kuna) Recover a table again that the cases of others reach, once flow holds those cases.
+    /// (kuna) Recover a table again that its own cases or those of others reach, once flow holds them.
     /// The path known at first can give its index fewer values, as `v & 1` in front of a
     /// `switch (v & 7)`. Only a table that gains rows is replaced, and its new rows followed.
     /// `known` holds the number of rows, of all tables, that each one was last recovered with.
@@ -3324,7 +3324,7 @@ truncating the fall-through here"
         let tables: BTreeMap<OpId, usize> = (0..self.data.num_jump_tables())
             .filter_map(|idx| Some((self.data.get_jump_table(idx).get_indirect_op()?, idx as usize)))
             .collect();
-        if tables.len() < 2 || crate::decompile_drive::deadline_passed_in("jump-table recovery") {
+        if tables.is_empty() || crate::decompile_drive::deadline_passed_in("jump-table recovery") {
             return Ok(());
         }
         let rows = tables.values().map(|&idx| self.data.get_jump_table(idx as int4).num_entries() as usize).sum();
@@ -3347,6 +3347,17 @@ truncating the fall-through here"
             let found = crate::kuna_indirectreturn::reached(
                 &self.data, from, &wanted, &mut budget, &|to| self.target(to).ok(), &|id| self.fallthru_op(id));
             reached.extend(found.unwrap_or(wanted));
+        }
+        // The cases of a state machine set the next state of its own table.
+        for &op in stale.iter().filter(|op| !reached.contains(op)).collect::<Vec<_>>() {
+            let table = self.data.get_jump_table(tables[&op] as int4);
+            let cases: BTreeSet<OpId> = table.address_table().iter().filter_map(|row| self.target(row).ok()).collect();
+            let own = BTreeSet::from([op]);
+            if cases.into_iter().any(|case| crate::kuna_indirectreturn::reached(
+                &self.data, case, &own, &mut budget, &|to| self.target(to).ok(), &|id| self.fallthru_op(id)).is_none_or(|found| !found.is_empty()))
+            {
+                reached.insert(op);
+            }
         }
         known.extend(stale.into_iter().map(|op| (op, rows)));
         let visited = self.visited.clone();

@@ -1632,3 +1632,8 @@ mod three_byte_sign_cli;
 mod edx_leftover_cli;
 #[path = "ones_below_cli.rs"]
 mod ones_below_cli;
+#[path = "own_states_cli.rs"]
+mod own_states_cli;
+
+#[path = "reordered_rows_cli.rs"]
+mod reordered_rows_cli;

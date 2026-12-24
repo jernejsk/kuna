@@ -2690,7 +2690,11 @@ impl JumpBasicModel {
         self.calc_range(fd, index, &mut passed);
         let mask = JumpBasic::switch_nz_mask(fd, index);
         let width = Self::width_range(fd, index).0.get_size();
-        self.checked = passed.get_size() < mask.checked_add(1).map_or(width, |held| width.min(held));
+        self.checked = match crate::p2_lift::kuna_phibound::merged_constants(fd, index) {
+            // The states known so far say nothing about those that other cases set.
+            Some(states) => states.iter().any(|&state| !passed.contains_val(state)),
+            None => passed.get_size() < mask.checked_add(1).map_or(width, |held| width.min(held)),
+        };
         self.skip_masked_out(fd);
         let sz = self.jrange().get_size();
         if sz > maxtablesize as uintb && self.path_meld.num_common_varnode() == 1 {
@@ -4642,6 +4646,7 @@ impl JumpBasicModel {
         self.label_rows.as_ref().is_none_or(|rows| {
             self.reproduces_rows(fd, indop, rows) != RowMatch::Rejected
                 || self.rebuilds_rows(fd, indop, rows)
+                || self.reordered_rows(fd, indop, rows).is_some()
         })
     }
 
@@ -5126,6 +5131,22 @@ impl JumpBasicModel {
         let mut addresses = Vec::new();
         self.build_addresses_basic(fd, indop, &mut addresses, None, None).is_ok()
             && addresses == rows.addresses
+    }
+
+    /// The rows in the order of this model's own values, where they are the flow-time rows in
+    /// another order: `x & 7` was read as `(y & 7) ^ 1` first.
+    fn reordered_rows(&self, fd: &Funcdata, indop: OpId, rows: &LabelRows) -> Option<Vec<Address>> {
+        if self.jrange().get_size() != rows.addresses.len() as uintb {
+            return None;
+        }
+        let mut addresses = Vec::new();
+        self.build_addresses_basic(fd, indop, &mut addresses, None, None).ok()?;
+        let sorted = |rows: &[Address]| {
+            let mut offsets: Vec<uintb> = rows.iter().map(Address::get_offset).collect();
+            offsets.sort_unstable();
+            offsets
+        };
+        (sorted(&addresses) == sorted(&rows.addresses)).then_some(addresses)
     }
 
     /// The space of `indop`'s destinations and the function-pointer
@@ -7436,6 +7457,17 @@ impl JumpTable {
         if model.rebuilds_rows(fd, indop, rows) {
             self.origmodel = None;
             return;
+        }
+        if let Some(order) = model.reordered_rows(fd, indop, rows).filter(|_| self.block2addr.len() == self.addresstable.len()) {
+            let edge = |at: &Address| self.block2addr.iter().find(|pair| self.addresstable[pair.address_index as usize] == *at).map(|pair| pair.block_position);
+            if let Some(edges) = order.iter().map(edge).collect::<Option<Vec<int4>>>() {
+                self.last_block = edges.last().copied().unwrap_or(self.last_block);
+                self.block2addr = edges.into_iter().enumerate().map(|(row, edge)| IndexPair::new(edge, row as int4)).collect();
+                self.block2addr.sort();
+                self.addresstable = order;
+                self.origmodel = None;
+                return;
+            }
         }
         self.drop_model_for_rows(fd, warn);
     }
