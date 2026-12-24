@@ -1222,3 +1222,5 @@ mod kept_past_a_switch_cli;
 
 #[path = "kept_over_calls_cli.rs"]
 mod kept_over_calls_cli;
+#[path = "hidden_result_tree_cli.rs"]
+mod hidden_result_tree_cli;
