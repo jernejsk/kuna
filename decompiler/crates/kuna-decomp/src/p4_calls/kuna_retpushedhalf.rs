@@ -94,6 +94,11 @@ pub struct PushedRegisters {
     written_plain: Vec<RegLoc>,
     /// The fall-through addresses of the instructions that push a value.
     after_pushes: Vec<u64>,
+    /// `saved` and `written` with the address of each instruction.
+    saved_at: Vec<(RegLoc, u64)>,
+    written_at: Vec<(RegLoc, u64)>,
+    /// The fall-through addresses of calls, and of the pops right behind them.
+    after_calls: Vec<u64>,
 }
 
 /// Do two register locations overlap?
@@ -126,9 +131,64 @@ impl PushedRegisters {
             && !self.saved.iter().any(|s| overlaps(s, &probe))
     }
 
+    /// Is the last write of `addr`/`size` in front of one of `returns` a pop that frees the
+    /// stack? What one path leaves there is no result on the others. The register may be scratch before that: `-Os` ends with `pop %rdx; ret` after
+    /// a `push` that only aligned the stack. Nothing the function worked out may have been
+    /// pushed, or the pop could bring it back.
+    pub fn is_freed_last(&self, addr: &Address, size: i32, returns: &[u64]) -> bool {
+        let Some(sp) = addr.get_space() else { return false };
+        let probe: RegLoc = (sp.get_index(), addr.get_offset(), size);
+        let last = |before: u64| self.written_at.iter().filter(|(w, at)| *at < before && overlaps(w, &probe)).map(|(_, at)| *at).max();
+        // `call f; pop %edx; pop %ecx` frees what was pushed for `f`. A function that also
+        // pops `eax` there may keep a pair over the call, if it pushed this half.
+        let first = self.saved.iter().any(|s| overlaps(s, &probe)) && self.popped.iter().any(|(p, at)| self.after_calls.contains(at) && p.1 == 0);
+        if !first && returns.iter().any(|&ret| last(ret).is_some_and(|at| self.after_calls.contains(&at) && self.popped.iter().any(|(p, popped)| *popped == at && overlaps(p, &probe)))) {
+            return true;
+        }
+        returns.iter().any(|&ret| {
+            last(ret).is_some_and(|at| {
+                !self.after_pushes.contains(&at) && self.popped.iter().any(|(p, popped)| *popped == at && overlaps(p, &probe))
+            })
+        }) && self.saved_at.iter().all(|(reg, pushed)| !self.written_at.iter().any(|(w, at)| at < pushed && overlaps(w, reg)))
+    }
+
     /// Record that an instruction that pushes a value falls through to `at`.
     pub fn note_push_fallthrough(&mut self, at: u64) {
         self.after_pushes.push(at);
+    }
+}
+
+/// Does the function write `addr`/`size` in front of its returns only to free the stack?
+pub fn frees_stack(data: &Funcdata, addr: &Address, size: i32) -> bool {
+    let returns: Vec<u64> = data
+        .obank()
+        .iter_code(OpCode::CPUI_RETURN)
+        .filter_map(|id| data.obank().get(id))
+        .filter(|ret| !ret.is_dead() && ret.get_halt_type() == 0)
+        .map(|ret| ret.get_addr().get_offset())
+        .collect();
+    let pushed = data.kuna_pushed_registers();
+    pushed.is_cleanup_pop(addr, size) || pushed.is_freed_last(addr, size, &returns)
+}
+
+/// Retire a return trial after the first whose register the function writes only to free
+/// the stack: `push eax; call g; pop edx` leaves the argument of `g` in `edx`. Joined to
+/// `eax`, it was a use of that argument apart from the call, and the call lost it.
+pub fn drop_freed(data: &Funcdata, active: &mut crate::fspec::ParamActive, returns: &[OpId]) {
+    if data.get_func_proto().is_output_locked() {
+        return;
+    }
+    let trials: Vec<i32> = (0..active.get_num_trials()).filter(|&i| active.get_trial(i).is_active()).collect();
+    for &i in trials.iter().skip(1) {
+        let trial = active.get_trial(i);
+        // `edx` as the caller left it on some path is no upper half either.
+        let found = || data.get_arch().x86_32_slots && returns.iter().any(|&ret| {
+            let vn = data.obank().get(ret).filter(|op| !op.is_dead() && op.get_halt_type() == 0).and_then(|op| op.get_in(trial.get_slot()));
+            vn.is_some_and(|vn| crate::kuna_returnuncomputed::left_as_found(data, vn))
+        });
+        if frees_stack(data, trial.get_address(), trial.get_size()) || found() {
+            active.get_trial_mut(i).mark_inactive();
+        }
     }
 }
 
@@ -214,6 +274,21 @@ fn popped_register(data: &Funcdata, ops: &[OpId], sploc: &RegLoc) -> Option<RegL
     })
 }
 
+/// Record where the instruction with `ops` falls through to when it is a call, or a pop
+/// right behind one.
+pub fn note_argument_pop(data: &mut Funcdata, ops: &[OpId], next: u64) {
+    if !data.get_arch().x86_32_slots {
+        return;
+    }
+    let calls = ops.iter().filter_map(|&op| data.obank().get(op)).any(|op| matches!(op.code(), OpCode::CPUI_CALL | OpCode::CPUI_CALLIND));
+    let at = ops.first().and_then(|&op| data.obank().get(op)).map(|op| op.get_addr().get_offset());
+    let regs = data.kuna_pushed_registers_mut();
+    let pops = at.is_some_and(|at| regs.after_calls.contains(&at) && regs.popped.iter().any(|(_, popped)| *popped == at));
+    if calls || pops {
+        regs.after_calls.push(next);
+    }
+}
+
 /// Do the ops of one machine instruction push a value: store through the
 /// stack pointer and move it, without being a call (whose store is the
 /// return address)?
@@ -279,6 +354,10 @@ pub fn observe_instruction(data: &mut Funcdata, ops: &[OpId]) {
     }
 
     let regs = data.kuna_pushed_registers_mut();
+    if let Some(at) = at {
+        regs.saved_at.extend(saved.iter().map(|reg| (*reg, at)));
+        regs.written_at.extend(written.iter().map(|reg| (*reg, at)));
+    }
     regs.written.append(&mut written);
     regs.saved.append(&mut saved);
 }

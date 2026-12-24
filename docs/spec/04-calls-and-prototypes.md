@@ -2793,6 +2793,19 @@ classified:
   second register (`CalleeEntryDead::consumes_low_byte`).
   `kuna-cli/tests/known_callee_cli.rs` pins the three.
 
+
+  (kuna) A tail call's stack arguments stand where the caller's own came in,
+  outside the caller's local range, and `checkInputTrialUse` refuses what lies
+  there: `return b(a0 + 1);` on i386 printed as `a0 += 1; return b();`. At a tail
+  call whose stack pointer is back at the entry's, a slot the function wrote is an
+  argument, and one that still holds the function's own argument is where the
+  callee's code reads that far (`kuna_callsitestackargs.rs (tail_argument)`). A
+  register that nothing set does not end the list in front of a stack argument
+  there, since it still holds the caller's own. And `push eax; call g; pop edx`
+  frees the argument of `g` into a return register: such a register is retired
+  before the return is joined (`kuna_retpushedhalf.rs (drop_freed)`), where the pair
+  counted as a second use of the argument and the call lost it.
+  `kuna-cli/tests/i386_stack_arguments_cli.rs` pins both.
   (kuna) Where both bodies speak for a value, the other call that uses it does
   not count against it in `checkCallDoubleUse`
   (`decompiler/crates/kuna-decomp/src/substrate/funcdata_varnode.rs
@@ -7199,6 +7212,25 @@ the high half of a 64-bit result is the same instructions, and it loses that
 half and the parameter that fed it. No compiler output in the corpora has
 that shape, while Delphi's and GCC's 32-bit functions use it to free stack
 space, so the rule takes the common reading.
+
+A high half that on some path is what `edx` held at entry is not placed either
+(`left_as_found`): a function that takes an argument in `edx` takes one in `eax` first, so
+without that one it is the caller's leftover, and the high word of a product on the other
+paths is as little a result. `kuna-cli/tests/edx_left_as_found_cli.rs` pins it.
+`kuna_retpushedhalf.rs (drop_freed)` asks the same when the result registers are chosen, where
+`xor %eax,%eax` has not folded the pair yet and `edx` is not a parameter.
+`kuna-cli/tests/leftover_beside_zero_cli.rs` pins it.
+Nor is one that on some path is the table entry a switch jumped with (`jumped_through`):
+`ldrb r1,[r0,r1]; add pc,pc,r1,lsl #2` leaves it in `r1`.
+`kuna-cli/tests/jumped_with_register_cli.rs` pins it.
+Nor is one whose low byte alone was set last (`low_part_set`): `mov $10,%dl; div %dl` uses
+`rdx` as scratch. Nor one that a path writes last with a pop that frees the stack
+(`kuna_retpushedhalf.rs (is_freed_last)`), whatever it held before.
+Where one RETURN's upper half is worked out from the argument that another leaves in
+place, that argument is the upper half there.
+`kuna-cli/tests/freed_register_cli.rs` pins these.
+On i386 `call k; pop %eax; pop %edx` frees two arguments. It may keep a pair over the call
+instead only where the function pushed `edx`. `kuna-cli/tests/popped_argument_cli.rs` pins it.
 
 #### (kuna) The register an epilogue pops to release the frame (`kuna_epiloguepop.rs`)
 

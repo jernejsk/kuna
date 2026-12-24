@@ -2266,6 +2266,8 @@ truncating the fall-through here"
                 let fallthrough = (curaddr + step as i64).get_offset();
                 self.data.kuna_pushed_registers_mut().note_push_fallthrough(fallthrough);
             }
+            let next = (curaddr + step as i64).get_offset();
+            crate::kuna_retpushedhalf::note_argument_pop(&mut self.data, &insn_ops, next);
             if flowoverride == crate::overrides::flow_type::NONE {
                 super::kuna_atomicxadd::observe(&mut self.data, &insn_ops);
             }
@@ -4351,8 +4353,7 @@ truncating the fall-through here"
             let mut rounds = 0;
             while rounds < 2
                 && matches!(mode, Ok(None) | Err(RecoveryMode::FailNormal))
-                && retried.is_none()
-                && (self.data.kuna_extent_tables.is_none() || wanted.is_some())
+                && (wanted.is_some() || retried.is_none() && self.data.kuna_extent_tables.is_none())
                 && self.data.get_arch().switch_extent
                 && !crate::decompile_drive::deadline_passed_in("jump-table recovery")
             {
@@ -4394,6 +4395,9 @@ truncating the fall-through here"
                     bounded = true;
                 }
                 if bounded {
+                    if let Some(idx) = retried {
+                        self.data.get_jump_table_mut(idx as int4).kuna_retry_flow();
+                    }
                     mode = self.data.recover_jump_table_flow(
                         op,
                         record,

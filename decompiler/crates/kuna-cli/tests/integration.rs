@@ -1252,3 +1252,24 @@ mod alignment_pads_cli;
 
 #[path = "vector_leftover_cli.rs"]
 mod vector_leftover_cli;
+#[path = "edx_left_as_found_cli.rs"]
+mod edx_left_as_found_cli;
+#[path = "loop_switch_cli.rs"]
+mod loop_switch_cli;
+
+#[path = "table_row_labels_cli.rs"]
+mod table_row_labels_cli;
+
+#[path = "jumped_with_register_cli.rs"]
+mod jumped_with_register_cli;
+#[path = "i386_stack_arguments_cli.rs"]
+mod i386_stack_arguments_cli;
+
+#[path = "freed_register_cli.rs"]
+mod freed_register_cli;
+
+#[path = "popped_argument_cli.rs"]
+mod popped_argument_cli;
+
+#[path = "leftover_beside_zero_cli.rs"]
+mod leftover_beside_zero_cli;
