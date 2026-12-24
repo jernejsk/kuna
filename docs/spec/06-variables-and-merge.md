@@ -3641,6 +3641,10 @@ questions in full over the whole distance, for its own folds, because those are
 the ones it released; the `foldcallretphi` entry below has that half. Provenance:
 `docs/features/gh657/`.
 
+(kuna) A `LOAD` past the use does count where the callee's own body stores something or calls
+on (`callee_stores`): `p->f >> g(p)` leaves it to the C compiler which comes first.
+`kuna-cli/tests/load_beside_call_cli.rs` pins it.
+
 The second span also keeps ordinary calls ahead of separate printed statements
 that read their own INDIRECT effects. A phi-edge COPY can snapshot an updated
 out-parameter after the call but before its result's final branch condition;
