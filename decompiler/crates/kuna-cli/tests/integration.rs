@@ -1226,3 +1226,9 @@ mod late_tables_cli;
 
 #[path = "widened_table_cli.rs"]
 mod widened_table_cli;
+
+#[path = "own_states_cli.rs"]
+mod own_states_cli;
+
+#[path = "reordered_rows_cli.rs"]
+mod reordered_rows_cli;

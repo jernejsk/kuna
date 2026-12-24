@@ -2775,6 +2775,11 @@ the case targets.
    check at the end of an edge as well, as `while (++i <= 5) switch (i)`
    (`kuna_phibound.rs (checked_on_edge)`, off with `switchmultipred off`).
    `kuna-cli/tests/widened_table_cli.rs` pins both.
+   A state machine's own cases set its next state, so its table is recovered again as well,
+   and the states known so far are no check (`kuna-cli/tests/own_states_cli.rs`). Where the
+   finished function reads the table with another form of the index, `x & 7` for the
+   `(y & 7) ^ 1` of the flow, the rows are the same in another order, and the labels follow
+   it (`jumptable.rs (reordered_rows)`, `kuna-cli/tests/reordered_rows_cli.rs`).
    When no candidate proves a domain (the index takes more values than the
    budget, or the map is not read-only), the selector keeps its whole range,
    but the table still cannot run through the map: the map's bytes are
