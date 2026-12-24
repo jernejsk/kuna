@@ -825,7 +825,10 @@ marking as gotos the cross-over edges out of a region reachable only from an
 the engine errors ("Could not finish collapsing block structure"), which
 `ActionBlockStructure` degrades to "no change made" rather than aborting the
 decompilation — the printer then falls back to flat block output for the
-function. The same holds for any other error `CollapseStructure` returns, such
+function. Before that, any edge that is no goto yet is marked as one and collapsing
+goes on (`open_edge`): a loop of comparisons with several entries printed without some of
+its branches. `kuna-cli/tests/finished_structure_cli.rs` pins it.
+The same holds for any other error `CollapseStructure` returns, such
 as a block marked as a switch whose table is gone. The partly collapsed graph
 prints with conditions that lost their branches, so `blockaction.rs
 (ActionBlockStructure::apply)` adds the header warning `blockstructure:
