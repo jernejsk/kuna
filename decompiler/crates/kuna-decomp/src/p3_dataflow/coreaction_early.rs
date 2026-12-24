@@ -882,6 +882,11 @@ impl Action for ActionLateDoNothing {
             }
         }
         for bb in remove_list {
+            // (kuna) Of two such blocks in a row, only the first can go: without both, the
+            // branch in front has one target twice, and was structured as a loop.
+            if ActionLateDoNothing::removing_creates_redundancy(data, bb) {
+                continue;
+            }
             if data.remove_do_nothing_block(bb).is_ok() {
                 self.base.count += 1;
             }
