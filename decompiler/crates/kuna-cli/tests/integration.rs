@@ -1504,3 +1504,6 @@ mod provable_arguments_cli;
 
 #[path = "alignment_pads_cli.rs"]
 mod alignment_pads_cli;
+
+#[path = "popped_argument_cli.rs"]
+mod popped_argument_cli;
