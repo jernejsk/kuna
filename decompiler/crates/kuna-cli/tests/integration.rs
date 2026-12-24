@@ -1209,3 +1209,6 @@ mod masked_table_cli;
 
 #[path = "known_states_cli.rs"]
 mod known_states_cli;
+
+#[path = "guarded_tables_cli.rs"]
+mod guarded_tables_cli;

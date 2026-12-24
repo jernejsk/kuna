@@ -2547,6 +2547,9 @@ impl JumpBasicModel {
                             if self.selectguards.len() == recorded {
                                 self.check_unrolled_guard_by_edge(fd, bl, maxpullback, usenzmask);
                             }
+                            if self.selectguards.len() == recorded {
+                                self.check_low_part_by_edge(fd, bl, maxpullback, usenzmask);
+                            }
                         }
                         return;
                     }
@@ -3313,6 +3316,82 @@ impl JumpBasicModel {
                         .push(GuardRecord::new(fd, cbranch, cbranch, indpath, merged, out, true));
                     return;
                 }
+            }
+        }
+    }
+
+    /// (kuna) Bound `x & 0xff` where the predecessors of `bl` merge `x` and each bounds its low
+    /// byte: `cmp $7,%al; ja` on one path, and `and $7,%eax` on another, whose own check was
+    /// always true and is gone. Gated by `option switchmultipred`.
+    fn check_low_part_by_edge(&mut self, fd: &Funcdata, bl: BlockId, maxpullback: int4, usenzmask: bool) {
+        if !fd.get_arch().switch_multi_pred {
+            return;
+        }
+        let size_in = fd.bblocks_ref().block(bl).size_in();
+        let constant = |vn: VarnodeId| fd.vbank().get(vn).filter(|vn| vn.is_constant()).map(|vn| vn.get_offset());
+        // The low part of a value that `vn` is, with its mask.
+        let low_part = |vn: VarnodeId| -> Option<(VarnodeId, uintb)> {
+            let op = fd.obank().get(fd.vbank().get(vn)?.get_def()?)?;
+            match op.code() {
+                OpCode::CPUI_INT_AND => constant(op.get_in(1)?).filter(|mask| mask & mask.wrapping_add(1) == 0).map(|mask| Some((op.get_in(0)?, mask)))?,
+                OpCode::CPUI_SUBPIECE if constant(op.get_in(1)?) == Some(0) => Some((op.get_in(0)?, calc_mask(fd.vbank().get(vn)?.get_size()))),
+                _ => None,
+            }
+        };
+        // Where the bits of `mask` in `vn` come from.
+        let origin = |mut vn: VarnodeId, mask: uintb| {
+            let holds = |vn: VarnodeId| fd.vbank().get(vn).is_some_and(|vn| calc_mask(vn.get_size()) & mask == mask);
+            for _ in 0..8 {
+                let Some(op) = fd.vbank().get(vn).and_then(|vn| fd.obank().get(vn.get_def()?)) else { break };
+                let from = match op.code() {
+                    OpCode::CPUI_COPY | OpCode::CPUI_INT_ZEXT | OpCode::CPUI_INT_SEXT => op.get_in(0),
+                    OpCode::CPUI_PIECE => op.get_in(1),
+                    OpCode::CPUI_SUBPIECE if op.get_in(1).and_then(constant) == Some(0) => op.get_in(0),
+                    OpCode::CPUI_INT_AND if op.get_in(1).and_then(constant).is_some_and(|kept| kept & mask == mask) => op.get_in(0),
+                    _ => None,
+                };
+                let Some(from) = from.filter(|&from| holds(from)) else { break };
+                vn = from;
+            }
+            vn
+        };
+        let merges = std::iter::successors(fd.bb_op_head(bl), |&op| fd.bb_op_next(op))
+            .take_while(|&op| fd.obank().get(op).is_some_and(|op| op.code() == OpCode::CPUI_MULTIEQUAL));
+        for multi in merges {
+            let Some(op) = fd.obank().get(multi) else { continue };
+            let Some(out) = op.get_out() else { continue };
+            for part in fd.descend_snapshot(out).into_iter().filter_map(|id| fd.obank().get(id)?.get_out()) {
+                let Some((_, mask)) = low_part(part).filter(|&(whole, _)| whole == out) else { continue };
+                let mut guard0 = None;
+                let mut bound = Some((uintb::MAX, 0));
+                for edge in 0..size_in {
+                    let Some(input) = op.get_in(edge) else { return };
+                    let mut range = None;
+                    if let Some((cbranch, outslot)) = Self::guard_cbranch_for_edge(fd, bl, edge) {
+                        let Some(branch) = fd.obank().get(cbranch) else { return };
+                        let mut rng = CircleRange::new_bool((outslot == 1) != branch.is_boolean_flip());
+                        let mut vn = branch.get_in(1);
+                        for _ in 0..maxpullback {
+                            let Some(def) = vn.and_then(|vn| fd.vbank().get(vn)?.get_def()) else { break };
+                            vn = circlerange_pull_back(fd, &mut rng, def, usenzmask).filter(|_| !rng.is_empty());
+                            let whole = |vn: VarnodeId| JumpBasic::switch_nz_mask(fd, vn) & !mask == 0 && origin(vn, mask) == origin(input, mask);
+                            if vn.is_some_and(whole) && rng.get_min() <= rng.get_max() && !rng.is_full() {
+                                let parent = branch.get_parent().unwrap();
+                                let flip = fd.bblocks_ref().block(parent).get_flip_path();
+                                guard0 = guard0.or(Some((cbranch, if flip { 1 - outslot } else { outslot })));
+                                range = Some((rng.get_min(), rng.get_max()));
+                                break;
+                            }
+                        }
+                    }
+                    let known = JumpBasic::switch_nz_mask(fd, input) & mask;
+                    let range = range.or(Some((0, known)).filter(|_| known < mask));
+                    bound = bound.zip(range).map(|((low, high), (l, h)): ((uintb, uintb), (uintb, uintb))| (low.min(l), high.max(h)));
+                }
+                let (Some((low, high)), Some((cbranch, indpath))) = (bound, guard0) else { continue };
+                let size = fd.vbank().get(part).unwrap().get_size();
+                self.selectguards.push(GuardRecord::new(fd, cbranch, cbranch, indpath, CircleRange::new(low, high + 1, size, 1), part, true));
+                return;
             }
         }
     }

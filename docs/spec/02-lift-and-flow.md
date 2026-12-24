@@ -2711,6 +2711,8 @@ the case targets.
    ranges still larger than 0x10000 are assumed positive. After that existing
    domain narrowing, matching guards are intersected again by
    `decompiler/crates/kuna-decomp/src/p2_lift/kuna_switchguardrange.rs (intersect)`.
+   A guard on `x` also bounds an index `x >> c` (`shifted_guard`): `cmp $0xbfffffff,%eax`
+   leaves six rows of `x >> 29`, not eight.
    Two circular guard ranges whose first intersection needed two intervals may
    now intersect as one interval. This retains both bounds of a guarded A32 `ADDPL pc,pc,index,lsl #2`
    table instead of dropping its branch bodies into an unresolved interior call.
@@ -4035,6 +4037,9 @@ is never changed, only what counts as a bound.
   reaches the edge's input to one MULTIEQUAL of the dispatch block, and records
   the union of the per-edge ranges as an unrolled guard on the MULTIEQUAL
   output (#1028).
+  Where the checks are on the low byte of the merged value, `cmp $7,%al`, the union bounds
+  the masked index instead, and an edge without a check counts with the bits it can have set,
+  `and $7,%eax` (`check_low_part_by_edge`). `kuna-cli/tests/guarded_tables_cli.rs` pins it.
 
 **(angr) `unrolledguard`, default off** — despite the name, not a guard
 analysis: a partial-flow tolerance in `flow.rs (FlowInfo::collect_edges)` for

@@ -15,9 +15,8 @@
     41-entry table of 32-bit displacements with `x >> 8`, so the guard admits
     0x2900 values of x over 41 slots.
 
-    Fixed: the table stays a computed call (`// jump-as-call` behind
-    `if (x <= 0x28ff)`), as with every table past jumptablemax before the
-    guard bound.
+    Fixed: the guard bounds `x >> 8` to 41 rows, and the switch prints as the
+    source has it.
     Before: a switch on x with 2560 case labels, one per value of x.
 -->
 <bytechunk space="ram" offset="0x1100" readonly="true">
@@ -35,7 +34,7 @@ f30f1efa89f8c1e80881ffff2800007717488d15e80e0000486304824801d03effe0660f1f440000
   <com>print C</com>
   <com>quit</com>
 </script>
-<stringmatch name="JUMPTABLESLOTS #1: the 41-slot table indexed by x &gt;&gt; 8 stays a computed call" min="1" max="1">// jump-as-call</stringmatch>
-<stringmatch name="JUMPTABLESLOTS #2: no value of x prints as its own case label" min="0" max="0">case </stringmatch>
-<stringmatch name="JUMPTABLESLOTS #3: the guard on x still prints" min="1" max="1">x &lt;= 0x28ff</stringmatch>
+<stringmatch name="JUMPTABLESLOTS #1: the 41-slot table is a switch on x &gt;&gt; 8" min="1" max="1">switch\(x &gt;&gt; 8\)</stringmatch>
+<stringmatch name="JUMPTABLESLOTS #2: only the rows with code of their own have a label" min="10" max="10">case </stringmatch>
+<stringmatch name="JUMPTABLESLOTS #3: the guard on x still prints" min="1" max="1">0x2900 &lt;= x</stringmatch>
 </decompilertest>
