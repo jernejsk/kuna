@@ -1276,3 +1276,6 @@ mod leftover_beside_zero_cli;
 
 #[path = "left_in_registers_cli.rs"]
 mod left_in_registers_cli;
+
+#[path = "wide_argument_cli.rs"]
+mod wide_argument_cli;

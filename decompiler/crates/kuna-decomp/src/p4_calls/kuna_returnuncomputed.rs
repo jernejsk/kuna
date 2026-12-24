@@ -536,6 +536,21 @@ fn depends_on(data: &Funcdata, vn: VarnodeId, source: VarnodeId) -> bool {
     false
 }
 
+/// Is `lo`, through copies, the argument register just below the argument register `hi`?
+fn argument_in_front(data: &Funcdata, lo: VarnodeId, hi: VarnodeId) -> bool {
+    let mut vn = lo;
+    for _ in 0..8 {
+        let Some(copy) = data.vbank().get(vn).and_then(|v| v.get_def()).and_then(|def| data.obank().get(def)) else { break };
+        match copy.get_in(0).filter(|_| copy.code() == OpCode::CPUI_COPY) {
+            Some(from) => vn = from,
+            None => return false,
+        }
+    }
+    data.vbank().get(vn).zip(data.vbank().get(hi)).is_some_and(|(lo, hi)| {
+        lo.is_input() && lo.get_space().get_index() == hi.get_space().get_index() && lo.get_offset() + lo.get_size() as u64 == hi.get_offset()
+    })
+}
+
 /// Repair a RETURN whose value is a return-recovery register **pair** with an
 /// uncomputed half: rewrite it to the half that carries a value, and destroy the
 /// now-dead concatenation.
@@ -565,6 +580,8 @@ pub fn strip_uncomputed_return_piece(data: &mut Funcdata) -> bool {
     let (mut wide, mut untouched): (Vec<VarnodeId>, Vec<(OpId, VarnodeId, OpId, VarnodeId)>) = Default::default();
     let mut drops: Vec<(OpId, OpId)> = Vec::new();
     let mut zeros: Vec<(OpId, i32, OpId)> = Vec::new();
+    // A pair of which a mask was already taken: `(y:x) & 0x80000ffffffff`.
+    let mut computed = false;
     let moved = |data: &Funcdata, vn: VarnodeId, slot: &Address, size: i32| {
         crate::kuna_retinputhalf::is_moved_back(data, slot, size) && computes_from(data, vn, 0, None)
     };
@@ -607,6 +624,7 @@ pub fn strip_uncomputed_return_piece(data: &mut Funcdata) -> bool {
         // Only the two-register join return recovery builds; anything else is
         // someone else's op and stays.
         if piece.code() != OpCode::CPUI_PIECE || piece.num_input() != 2 {
+            computed |= piece.code() == OpCode::CPUI_INT_AND && spans_two_locations(data, joined);
             continue;
         }
         let (Some(hi), Some(lo), Some(whole)) = (piece.get_in(0), piece.get_in(1), piece.get_out())
@@ -687,9 +705,10 @@ pub fn strip_uncomputed_return_piece(data: &mut Funcdata) -> bool {
     }
 
     // Where another RETURN's upper half is worked out from the argument this one leaves in
-    // place (`x - popcount(y)` beside `x`), the argument is the upper half here too.
+    // place (`x - popcount(y)` beside `x`), the argument is the upper half here too. So it is
+    // where the lower half is the argument in front of it: `return x;` of 8 bytes.
     for (retop, lo, def, hi) in untouched {
-        if !wide.iter().any(|&other| depends_on(data, other, hi)) {
+        if !wide.iter().any(|&other| depends_on(data, other, hi)) && (wide.is_empty() && !computed || !argument_in_front(data, lo, hi)) {
             fixes.push((retop, lo, def));
         }
     }
