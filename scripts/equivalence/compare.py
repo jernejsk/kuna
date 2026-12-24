@@ -57,7 +57,7 @@ def helpers(host: str) -> str:
                 out.append(f"#define SEXT{b}{a}(a) (({high})({signed[holds(a)]})({signed[b]})(a))\n")
     for size in (1, 2, 4, 8):
         u, s = unsigned[size], signed[size]
-        out.append(f"#define CARRY{size}(a,b) (({u})(({u})(a)+({u})(b))<({u})(a))\n")
+        out.append(f"#define CARRY{size}(a,b) (__extension__({{{u} r_; __builtin_add_overflow(({u})(a),({u})(b),&r_);}}))\n")
         out.append(f"#define SCARRY{size}(a,b) (__extension__({{{s} r_; __builtin_add_overflow(({s})(a),({s})(b),&r_);}}))\n")
         out.append(f"#define SBORROW{size}(a,b) (__extension__({{{s} r_; __builtin_sub_overflow(({s})(a),({s})(b),&r_);}}))\n")
     for name, count in (("POPCOUNT", "__builtin_popcountll(v_)"), ("LZCOUNT", "(v_?__builtin_clzll(v_)-(64-w_):w_)")):

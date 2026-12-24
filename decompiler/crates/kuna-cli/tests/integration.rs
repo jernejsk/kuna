@@ -1507,12 +1507,15 @@ mod alignment_pads_cli;
 
 #[path = "popped_argument_cli.rs"]
 mod popped_argument_cli;
-#[path = "first_test_value_cli.rs"]
-mod first_test_value_cli;
+
 #[path = "signed_long_division_cli.rs"]
 mod signed_long_division_cli;
+
 #[path = "char_byte_division_cli.rs"]
 mod char_byte_division_cli;
+
+#[path = "first_test_value_cli.rs"]
+mod first_test_value_cli;
 
 #[path = "signed_sum_cli.rs"]
 mod signed_sum_cli;
