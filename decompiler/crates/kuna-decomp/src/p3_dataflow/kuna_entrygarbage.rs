@@ -108,7 +108,7 @@ fn is_leftover(data: &Funcdata, vn: VarnodeId) -> bool {
         seen.push(vn);
         let jumps = |op: OpId| data.obank().get(op).is_some_and(|op| !op.is_dead() && op.code() == CPUI_BRANCHIND);
         let Some(v) = data.vbank().get(vn) else { continue };
-        if v.is_written() && v.descend_iter().any(jumps) {
+        if v.is_written() && v.descend_iter().any(jumps) && is_loaded(data, vn) {
             return true;
         }
         if v.is_input() && !v.is_type_lock() && v.get_space().get_name() == "register" && v.get_offset() < SCRATCH_END {
@@ -129,6 +129,23 @@ fn is_leftover(data: &Funcdata, vn: VarnodeId) -> bool {
                 reader.is_dead() || matches!(reader.code(), CPUI_MULTIEQUAL | CPUI_COPY) && reader.get_out().is_some_and(|out| seen.contains(&out))
             })
         })
+}
+
+/// Is `vn` computed from a table entry? A switch made of comparisons jumps with the number
+/// itself, which is a value like any other.
+fn is_loaded(data: &Funcdata, vn: VarnodeId) -> bool {
+    let mut work = vec![(vn, 0)];
+    while let Some((vn, depth)) = work.pop() {
+        let Some(op) = data.vbank().get(vn).and_then(|v| v.get_def()).and_then(|def| data.obank().get(def)) else { continue };
+        match op.code() {
+            CPUI_LOAD => return true,
+            CPUI_COPY | CPUI_INT_ADD | CPUI_INT_ZEXT | CPUI_INT_SEXT | CPUI_PTRADD | CPUI_PTRSUB if depth < 5 => {
+                work.extend((0..op.num_input()).filter_map(|slot| op.get_in(slot)).map(|input| (input, depth + 1)));
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Does the INDIRECT `effect` belong to a call whose callee's recovered result leaves

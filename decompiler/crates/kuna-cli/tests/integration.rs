@@ -1627,3 +1627,11 @@ mod returned_word_cli;
 mod zero_extended_select_cli;
 #[path = "kept_over_trees_cli.rs"]
 mod kept_over_trees_cli;
+#[path = "two_word_switch_cli.rs"]
+mod two_word_switch_cli;
+
+#[path = "arith_shapes_cli.rs"]
+mod arith_shapes_cli;
+
+#[path = "selector_value_cli.rs"]
+mod selector_value_cli;
