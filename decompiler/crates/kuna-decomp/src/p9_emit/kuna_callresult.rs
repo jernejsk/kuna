@@ -67,6 +67,33 @@ fn tested(fd: &Funcdata, vn: VarnodeId) -> bool {
     })
 }
 
+/// Does eight-byte arithmetic read `vn`? `f(x) & 0xffffffff` is four bytes wide in C where `f`
+/// returns an `int`, and so is a product with it.
+fn computed_with(fd: &Funcdata, vn: VarnodeId) -> bool {
+    fd.vbank().get(vn).is_some_and(|value| {
+        value.get_size() == 8 && value.descend_iter().filter_map(|reader| fd.obank().get(reader)).any(|op| {
+            matches!(op.code(), OpCode::CPUI_INT_AND | OpCode::CPUI_INT_OR | OpCode::CPUI_INT_XOR | OpCode::CPUI_INT_ADD | OpCode::CPUI_INT_SUB
+                | OpCode::CPUI_INT_MULT | OpCode::CPUI_INT_LEFT | OpCode::CPUI_INT_RIGHT | OpCode::CPUI_INT_SRIGHT | OpCode::CPUI_INT_2COMP
+                | OpCode::CPUI_INT_NEGATE)
+        })
+    })
+}
+
+/// Does an operation that reads its operand as signed take `vn`, or what the statement computes
+/// from it? `(f(x) + y) >> 31` is no arithmetic shift where `f` returns an `unsigned int`.
+fn read_as_signed(fd: &Funcdata, vn: VarnodeId, depth: u32) -> bool {
+    use OpCode::*;
+    fd.vbank().get(vn).is_some_and(|value| {
+        value.is_implied() && value.descend_iter().filter_map(|reader| fd.obank().get(reader)).any(|op| match op.code() {
+            CPUI_INT_SRIGHT | CPUI_INT_SDIV | CPUI_INT_SREM | CPUI_INT_SLESS | CPUI_INT_SLESSEQUAL | CPUI_INT_SEXT => op.get_in(0) == Some(vn) || op.code() != CPUI_INT_SRIGHT,
+            CPUI_INT_ADD | CPUI_INT_SUB | CPUI_INT_MULT | CPUI_INT_LEFT | CPUI_INT_AND | CPUI_INT_OR | CPUI_INT_XOR | CPUI_INT_NEGATE | CPUI_INT_2COMP => {
+                depth < 8 && op.get_out().is_some_and(|out| read_as_signed(fd, out, depth + 1))
+            }
+            _ => false,
+        })
+    })
+}
+
 pub(crate) struct CallResultPlan {
     pub target: Rc<Datatype>,
     cast_type: Rc<Datatype>,
@@ -86,7 +113,7 @@ impl PrintC {
         if operation.code() != OpCode::CPUI_CALL { return None; }
         let output = operation.get_out()?;
         let node = fd.vbank().get(output)?;
-        if c && !(node.is_implied() && (passed_wider(fd, output, node.get_size()) || tested(fd, output))) {
+        if c && !(node.is_implied() && (passed_wider(fd, output, node.get_size()) || tested(fd, output) || computed_with(fd, output) || read_as_signed(fd, output, 0))) {
             return None;
         }
         let call = fd.get_call_specs(fd.get_call_specs_index(op)?);
@@ -102,8 +129,12 @@ impl PrintC {
             let (addr, size, ty) = fd.kuna_protoorder_types(entry)?.output.as_ref()?;
             (addr, *size, ty)
         };
+        let widened = c && source_size < node.get_size() && source_addr == node.get_addr() && computed_with(fd, output);
+        let resigned = c && source_size == node.get_size() && source_size >= 4 && source_addr == node.get_addr()
+            && source_type.get_metatype() != type_metatype::TYPE_INT
+            && read_as_signed(fd, output, 0);
         if !integer(source_type) || source_size != source_type.get_size()
-            || !low_storage(source_addr, source_size, node.get_addr(), node.get_size())
+            || !widened && !resigned && !low_storage(source_addr, source_size, node.get_addr(), node.get_size())
         {
             return None;
         }
@@ -115,7 +146,9 @@ impl PrintC {
                 return None;
             }
         }
-        let target = if self.out_lang == OutLang::Rust {
+        let target = if resigned {
+            arch.types().get_base(source_size, type_metatype::TYPE_INT).ok()?
+        } else if self.out_lang == OutLang::Rust {
             self.rust_integer_output_type(fd, arch, output)
         } else if node.is_implied() {
             fd.vn_type_def_facing(output)

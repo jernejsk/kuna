@@ -6577,6 +6577,10 @@ recorded with callee-first parameter recovery under `passthrough`. This includes
 untyped scalar returns that print as integers, such as an identity function's
 eight-byte result. The storage-only result record is insufficient: the return
 must have a recorded type and be computed on every live return path.
+In C a call's result is converted where the callee's declaration would change the
+arithmetic around it: `((unsigned long)f(x) & 0xffffffff) * y` where `f` returns an `int`
+(`computed_with`, `kuna-cli/tests/wide_product_cli.rs`), and `((int)f(x) + y) >> 31` where it
+returns an `unsigned int` (`read_as_signed`, `kuna-cli/tests/signed_result_cli.rs`).
 
 The source and target must be primitive integers of 1, 2, 4 or 8 bytes, with a
 strictly smaller target. The target uses its printed local type. Both types must

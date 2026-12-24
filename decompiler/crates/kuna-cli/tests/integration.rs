@@ -1667,3 +1667,9 @@ mod known_selector_cli;
 
 #[path = "masked_parts_cli.rs"]
 mod masked_parts_cli;
+
+#[path = "wide_product_cli.rs"]
+mod wide_product_cli;
+
+#[path = "signed_result_cli.rs"]
+mod signed_result_cli;
