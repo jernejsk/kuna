@@ -1212,3 +1212,6 @@ mod kept_past_a_switch_cli;
 
 #[path = "kept_over_calls_cli.rs"]
 mod kept_over_calls_cli;
+
+#[path = "pushed_over_call_cli.rs"]
+mod pushed_over_call_cli;

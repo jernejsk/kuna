@@ -420,8 +420,22 @@ fn scan_own_reads(data: &Funcdata, call: OpId) -> Vec<(int4, u64, int4)> {
         a.0 == b.0 && a.1 < b.1 + b.2.max(0) as u64 && b.1 < a.1 + a.2.max(0) as u64
     };
     let range = |vn: &crate::varnode::Varnode| (vn.get_space().get_index(), vn.get_offset(), vn.get_size());
+    // The op in front of `op`, also in the only block that leads here.
+    let before = |op: OpId| {
+        data.op_previous_op(op).or_else(|| {
+            let blocks = data.bblocks_ref();
+            let mut block = data.obank().get(op)?.get_parent()?;
+            for _ in 0..4 {
+                block = Some(blocks.block(block)).filter(|b| b.size_in() == 1)?.get_in(0);
+                if let Some(last) = data.bb_op_tail(block) {
+                    return Some(last);
+                }
+            }
+            None
+        })
+    };
     let set_before = |read: &(int4, u64, int4)| {
-        let mut at = data.op_previous_op(call);
+        let mut at = before(call);
         for _ in 0..MAX_SCAN_OPS {
             let Some(op) = at.and_then(|id| data.obank().get(id)) else { return false };
             // Set once for two calls in a row: `mov 4(%esp),%ecx; push %ecx; call f; push %ecx; call f`.
@@ -436,7 +450,7 @@ fn scan_own_reads(data: &Funcdata, call: OpId) -> Vec<(int4, u64, int4)> {
             if op.get_out().and_then(|vn| data.vbank().get(vn)).is_some_and(|out| overlaps(&range(out), read)) {
                 return true;
             }
-            at = at.and_then(|id| data.op_previous_op(id));
+            at = at.and_then(before);
         }
         false
     };
