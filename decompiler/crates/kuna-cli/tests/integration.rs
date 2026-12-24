@@ -1694,3 +1694,6 @@ mod second_register_cli;
 
 #[path = "split_result_cli.rs"]
 mod split_result_cli;
+
+#[path = "deep_tree_cli.rs"]
+mod deep_tree_cli;

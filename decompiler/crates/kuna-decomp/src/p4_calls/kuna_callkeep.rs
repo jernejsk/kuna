@@ -88,7 +88,7 @@ use crate::architecture::Architecture;
 use crate::kuna_rustabi::{CalleeReturnWrites, ProbeUserOps};
 
 /// How many calls deep a call tree is read before it proves nothing.
-pub const MAX_TREE_DEPTH: u32 = 4;
+pub const MAX_TREE_DEPTH: u32 = 8;
 
 /// How many distinct bodies a call tree may hold before it proves nothing.
 pub const MAX_TREE_BODIES: usize = 16;

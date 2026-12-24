@@ -49,7 +49,7 @@
 //!    walk; a body that calls others answers from its call tree, read as
 //!    [`crate::p4_calls::kuna_callkeep`] reads one
 //!    ([`crate::p4_calls::kuna_callkeep::read_register_tree`]): every body
-//!    reached through returning direct calls, at most four calls deep and
+//!    reached through returning direct calls, at most eight calls deep and
 //!    sixteen bodies in all, every path ending at a return or a known no-return
 //!    call, no indirect call or jump, and no body that writes any byte of the
 //!    register. Every body must also have done work no stub does (at least two
