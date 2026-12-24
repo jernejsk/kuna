@@ -1557,3 +1557,5 @@ mod extension_sign_cli;
 
 #[path = "load_beside_call_cli.rs"]
 mod load_beside_call_cli;
+#[path = "tested_after_call_cli.rs"]
+mod tested_after_call_cli;

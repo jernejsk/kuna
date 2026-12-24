@@ -2884,6 +2884,7 @@ classified:
   `muls r3,r3` wants its register, unlike `xor ecx,ecx`, and a register set once and pushed
   for several calls in a row was set before each of them.
   `kuna-cli/tests/kept_over_calls_cli.rs` pins both.
+  `test dx,dx` wants it as well. `kuna-cli/tests/tested_after_call_cli.rs` pins that.
   The register may be set in a block that alone leads to the one with the call.
   `kuna-cli/tests/pushed_over_call_cli.rs` pins that.
 
