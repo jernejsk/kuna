@@ -841,6 +841,11 @@ definition the stub is bound to (`kuna_pltlocal.rs`, chapter 04) takes no proof 
 the compiler that emitted `bl name@plt` could not rely on what one definition
 leaves alone, since the lazy resolver runs first and another may win.
 
+A bare `ret` that this run printed as `void f(void) { return; }` is no stand-in for another
+body (`recovered_empty`): `f` is `return x;`, and a caller that reads `r0` behind `bl f` reads
+what it passed. A helper of the compiler, `__aeabi_dmul`, stays a stand-in.
+`kuna-cli/tests/returned_as_passed_cli.rs` pins it.
+
 The call guard also reuses the same cached body summary to preserve caller stack
 unaliased slots across a direct helper that performs no memory writes
 (`p3_dataflow/kuna_leafmemory.rs (preserves)`). This arm requires a complete walk

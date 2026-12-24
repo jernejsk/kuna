@@ -1909,7 +1909,20 @@ pub fn park_recovered(
     if arch.symboltab.function_proto_pieces_across_scopes(entry).is_some() {
         return Err(Decline::Declared);
     }
-    let (mut pieces, mut storage) = recovered_pieces(proto, name)?;
+    let recovered = recovered_pieces(proto, name);
+    if matches!(recovered, Err(Decline::VoidVoid)) && mode.states_types_only() {
+        // That it takes and returns nothing says what a bare `ret` is
+        // (`kuna_calleeretpreserves::recovered_empty`). Any other body may have lost what it takes, and
+        // a helper of the compiler (`__aeabi_dmul`) does more than that.
+        let empty = !name.starts_with("__") && data.obank().iter_alive().filter_map(|op| data.obank().get(op)).all(|op| op.code() == kuna_num::opcodes::OpCode::CPUI_RETURN);
+        if let Some(key) = stated_key(entry).filter(|_| empty) {
+            arch.kuna_protoorder_types.insert(key, Rc::new(RecoveredTypes {
+                inputs: Vec::new(), arity_sound: false, output: None, result: None, vararg_tail: Vec::new(), reads: Vec::new(),
+                passes: Vec::new(), idle: Vec::new(), priors: Vec::new(), made: Vec::new(),
+            }));
+        }
+    }
+    let (mut pieces, mut storage) = recovered?;
     if mode.states_types_only() {
         let arity_sound = arch.pass_through && arity_claim_sound(arch, entry, &pieces, &storage);
         let output = if arch.pass_through { recovered_output(proto, data) } else { None };

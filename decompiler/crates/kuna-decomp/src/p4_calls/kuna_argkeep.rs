@@ -600,7 +600,8 @@ pub fn leaves_alone(data: &Funcdata, fc: &FuncCallSpecs, addr: &Address, size: i
     // ARM's mode switch answers as any other (`proves_untouched_for`).
     if w.is_complete() {
         return w.proves_untouched(addr, size)
-            && crate::p4_calls::kuna_callkeep::did_work(data.get_arch().manage(), w);
+            && (crate::p4_calls::kuna_callkeep::did_work(data.get_arch().manage(), w)
+                || crate::p4_calls::kuna_calleeretpreserves::recovered_empty(data, entry));
     }
     let holding = register_holding(data, fc, addr, size)
         .or_else(|| whole_word(data, fc, addr.get_space()?.get_index(), addr.get_offset(), size));
