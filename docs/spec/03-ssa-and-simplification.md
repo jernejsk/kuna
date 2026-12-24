@@ -4639,6 +4639,10 @@ positive constant (`product_sign`), and the eight byte counts of `cnt`; `addv` a
 (`counted_bytes`), which print as `x % 7`, `x % 5`, `x / 2` and `POPCOUNT(x)`.
 `kuna-cli/tests/arith_shapes_cli.rs` pins them.
 
+(kuna) **A low byte set to ones.** `or $0xff,%al` in front of a read of `eax` joins the upper
+three bytes of `x` with 0xff, and prints as `x | 0xff` (`kuna_arithidiom.rs (ones_below)`).
+`kuna-cli/tests/ones_below_cli.rs` pins it.
+
 (kuna) **What an i386 scratch register holds at entry.** gcc writes the low part of a
 register, computes with all of it, and returns a byte. The upper part of `eax`, `ecx` or
 `edx` that the caller, or a call, left there became a parameter in front of the real
@@ -4647,7 +4651,9 @@ reads as zero (`kuna_entrygarbage.rs (RuleEntryGarbage)`).
 `kuna-cli/tests/entry_garbage_cli.rs` pins it.
 On either x86 the upper part of a register that on some path still holds the address a
 switch jumped to reads as zero too (`is_leftover`): `jmp *%rax; ..; mov al,2; ret`
-returned the table's address with a 2 in its low byte. The address comes from a table
+returned the table's address with a 2 in its low byte. What stands in `edx` behind a call of
+a function recovered to return nothing is such a leftover (`returns_elsewhere`,
+`kuna-cli/tests/void_callee_leftover_cli.rs`). The address comes from a table
 entry (`is_loaded`). A switch made of comparisons jumps with the compared number, which is
 a value like any other: `kuna-cli/tests/selector_value_cli.rs`.
 `kuna-cli/tests/jump_target_garbage_cli.rs` pins it.

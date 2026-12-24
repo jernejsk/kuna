@@ -1630,3 +1630,5 @@ mod three_byte_sign_cli;
 
 #[path = "edx_leftover_cli.rs"]
 mod edx_leftover_cli;
+#[path = "ones_below_cli.rs"]
+mod ones_below_cli;
