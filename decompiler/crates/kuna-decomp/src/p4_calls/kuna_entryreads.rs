@@ -38,6 +38,9 @@ pub struct EntryReads {
     pub declared: Vec<(Address, int4)>,
     /// Registers passed untouched to a direct call, with the callee.
     pub forwarded: Vec<(Address, int4, Address)>,
+    /// Registers the body stores and does not compute with, as far as the first heritage saw,
+    /// with the address of the first store.
+    pub saved: Vec<(Address, int4, u64)>,
 }
 
 impl EntryReads {
@@ -101,6 +104,9 @@ pub fn capture(data: &mut Funcdata) {
         let mut cap = size;
         let mut passed = 0;
         let mut to: Vec<Address> = Vec::new();
+        // The callees again, with the register that each gets the value in: `mov r0,r1; bl g`.
+        let mut places: Vec<(Address, Address)> = Vec::new();
+        let mut saved: Option<u64> = None;
         let mut family = vec![vn];
         let mut i = 0;
         while i < family.len() && family.len() < 256 && width < cap {
@@ -121,6 +127,7 @@ pub fn capture(data: &mut Funcdata) {
                                 passed = passed.max(here);
                             } else if o.code() == OpCode::CPUI_CALL {
                                 if let Some(c) = callee(data, op) {
+                                    places.push((c.clone(), cur.get_addr().clone()));
                                     to.push(c);
                                 }
                             }
@@ -128,7 +135,13 @@ pub fn capture(data: &mut Funcdata) {
                         }
                     }
                     OpCode::CPUI_INDIRECT | OpCode::CPUI_RETURN => false,
-                    OpCode::CPUI_STORE => o.get_in(2) != Some(id),
+                    OpCode::CPUI_STORE => {
+                        if o.get_in(2) == Some(id) {
+                            let at = o.get_addr().get_offset();
+                            saved = Some(saved.map_or(at, |first| first.min(at)));
+                        }
+                        o.get_in(2) != Some(id)
+                    }
                     OpCode::CPUI_COPY | OpCode::CPUI_MULTIEQUAL => {
                         follow = true;
                         false
@@ -161,10 +174,12 @@ pub fn capture(data: &mut Funcdata) {
                 }
             }
         }
+        out.saved.extend(saved.filter(|_| width == 0).map(|at| (addr.clone(), size, at)));
         if width > 0 {
             // `f(x); return (short)x;` takes as much of `x` as `f` does.
-            let handed = to.iter().filter_map(|to| data.kuna_protoorder_types(to)).flat_map(|stated| stated.inputs.iter());
-            let handed = handed.filter(|(at, _, _)| *at == addr).map(|(_, size, _)| *size).max().unwrap_or(0);
+            let handed = places.iter().filter_map(|(to, place)| Some((data.kuna_protoorder_types(to)?, place)));
+            let handed = handed.flat_map(|(stated, place)| stated.inputs.iter().filter(move |(at, _, _)| at == place));
+            let handed = handed.map(|(_, size, _)| *size).max().unwrap_or(0);
             let width = width.max(passed).max(handed).min(cap);
             out.read.push((addr, width));
         } else if passed > 0 {

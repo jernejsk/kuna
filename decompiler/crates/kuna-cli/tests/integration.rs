@@ -1639,3 +1639,8 @@ mod own_states_cli;
 mod reordered_rows_cli;
 #[path = "number_as_bool_cli.rs"]
 mod number_as_bool_cli;
+#[path = "moved_argument_cli.rs"]
+mod moved_argument_cli;
+
+#[path = "saved_parameter_cli.rs"]
+mod saved_parameter_cli;

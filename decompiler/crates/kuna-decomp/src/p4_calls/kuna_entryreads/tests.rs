@@ -30,7 +30,7 @@ fn overlaps_is_byte_range_intersection() {
 #[test]
 fn takes_and_width_cover_reads_and_declared_passes() {
     let r = reg_space();
-    let e = EntryReads { read: vec![(at(&r, 0x38), 8)], declared: vec![(at(&r, 0x30), 4)], forwarded: Vec::new() };
+    let e = EntryReads { read: vec![(at(&r, 0x38), 8)], declared: vec![(at(&r, 0x30), 4)], forwarded: Vec::new(), saved: Vec::new() };
     assert!(e.takes(&at(&r, 0x38), 8));
     assert!(e.takes(&at(&r, 0x30), 8));
     assert!(!e.takes(&at(&r, 0x10), 8));
@@ -46,6 +46,7 @@ fn reads_through_adds_only_what_a_callee_takes() {
         read: vec![(at(&r, 0x38), 8)],
         declared: vec![(at(&r, 0x30), 4)],
         forwarded: vec![(at(&r, 0x10), 8, callee.clone()), (at(&r, 0x08), 8, other.clone())],
+        saved: Vec::new(),
     };
     let finals = vec![(at(&r, 0x80), 8, callee.clone()), (at(&r, 0x10), 8, callee.clone())];
     let takes = |c: &Address, a: &Address, _: int4| *c == callee && a.get_offset() != 0x08;

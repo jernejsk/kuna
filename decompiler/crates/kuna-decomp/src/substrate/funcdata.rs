@@ -673,6 +673,11 @@ pub struct Funcdata {
     /// (kuna `argkeep`) Per direct CALL op, the registers this function's own code reads
     /// after it without having written them.
     kuna_argkeep_own: std::collections::HashMap<crate::context::OpId, Vec<(int4, u64, int4)>>,
+    /// (kuna) The registers cleared in front of each call ([`Self::kuna_cleared_for`]).
+    kuna_cleared: std::collections::HashMap<crate::context::OpId, Vec<(int4, u64)>>,
+    /// (kuna) The stack slots each call was given for its callee's sake alone
+    /// (`kuna_unreadplace::hold`): the trials saw another reader of the slot.
+    pub kuna_held_slots: std::collections::HashMap<crate::context::OpId, std::collections::BTreeSet<u64>>,
     /// (kuna `argkeep`) The CALL ops some carried register reaches.
     kuna_argkeep_readers: std::collections::HashSet<crate::context::OpId>,
     /// (kuna `argkeep`) The callee and register pairs whose call tree never
@@ -1144,6 +1149,8 @@ impl Funcdata {
             kuna_argkeep_carried: std::collections::HashMap::new(),
             kuna_prologue_saves: std::collections::BTreeSet::new(),
             kuna_argkeep_own: std::collections::HashMap::new(),
+            kuna_cleared: std::collections::HashMap::new(),
+            kuna_held_slots: std::collections::HashMap::new(),
             kuna_argkeep_untaken: std::collections::HashSet::new(),
             kuna_argkeep_unread: std::collections::HashSet::new(),
             kuna_callee_takes_none: std::collections::HashSet::new(),
@@ -1662,6 +1669,17 @@ impl Funcdata {
     /// (kuna `argkeep`) Record what this function reads after `call`.
     pub fn kuna_set_argkeep_own(&mut self, call: crate::context::OpId, regs: Vec<(int4, u64, int4)>) {
         self.kuna_argkeep_own.insert(call, regs);
+    }
+
+    /// (kuna) Record the registers that the code in front of `call` sets to zero.
+    pub fn kuna_set_cleared(&mut self, call: crate::context::OpId, regs: Vec<(int4, u64)>) {
+        self.kuna_cleared.insert(call, regs);
+    }
+
+    /// (kuna) Does an instruction of the block set the register at `at` to zero for `call`? A value
+    /// that nothing seemed to read also turns into a zero.
+    pub fn kuna_cleared_for(&self, call: crate::context::OpId, at: &Address) -> bool {
+        self.kuna_cleared.get(&call).is_some_and(|regs| at.get_space().is_some_and(|sp| regs.contains(&(sp.get_index(), at.get_offset()))))
     }
 
     /// (kuna `argkeep`) The registers this function reads after `call`, unwritten since.
