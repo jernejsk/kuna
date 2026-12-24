@@ -6846,7 +6846,11 @@ callee states its result, as `protoorder` makes it do in `decompile-all` and a
 single-function run does for a callee whose result the function hands back, the
 call's output reaches the RETURN as a value upstream accepts, and the second
 register is still scored on its own. `kuna_retcallhalf::drop_stray_second` runs
-once the `passthrough` claim has settled. When exactly two trials are active, of
+once the `passthrough` claim has settled. On i386 it drops `edx` where a
+RETURN finds in it what the function was started with, which nothing reads
+(`holds_entry_value`), or what a call left there beside an `eax` that was not made from
+that call's result (`left_by_other_call`): a pair has a second half on every path.
+`kuna-cli/tests/edx_leftover_cli.rs` pins both. When exactly two trials are active, of
 one width, in little-endian registers, and the model returns one of them alone
 and not the other, the first's value at every live RETURN is a call's result (its
 output, its INDIRECT creation, or a phi of those) and the second's is not, the

@@ -607,6 +607,14 @@ pub fn drop_stray_second(data: &Funcdata, active: &mut ParamActive, return_ops: 
     let seconds: Option<Vec<(OpId, VarnodeId)>> =
         rets.iter().map(|&r| value_at(r, second_slot).map(|vn| (r, vn))).collect();
     let (Some(firsts), Some(seconds)) = (firsts, seconds) else { return };
+    // No i386 function is given anything in `edx` that it only leaves there, and a pair has a
+    // second half on every path.
+    if data.get_arch().x86_32_slots
+        && firsts.iter().zip(&seconds).any(|(&first, &(_, vn))| holds_entry_value(data, vn, active.get_trial(second).get_address()) || left_by_other_call(data, first, vn))
+    {
+        active.get_trial_mut(second).mark_inactive();
+        return;
+    }
     if !firsts.iter().all(|&vn| call_output(data, vn, MAX_DEPTH))
         || seconds.iter().all(|&(_, vn)| call_output(data, vn, MAX_DEPTH))
     {
@@ -615,6 +623,74 @@ pub fn drop_stray_second(data: &Funcdata, active: &mut ParamActive, return_ops: 
     if seconds.iter().all(|&(_, vn)| dead_multiply_word(data, vn)) {
         active.get_trial_mut(second).mark_inactive();
     }
+}
+
+/// Does `vn` hold on some path what the register `at` held when the function started, which
+/// nothing else reads?
+fn holds_entry_value(data: &Funcdata, vn: VarnodeId, at: &Address) -> bool {
+    let (mut work, mut seen, mut entry) = (vec![vn], Vec::new(), None);
+    while let Some(vn) = work.pop() {
+        if seen.contains(&vn) || seen.len() > 64 {
+            continue;
+        }
+        seen.push(vn);
+        let Some(v) = data.vbank().get(vn) else { continue };
+        if v.is_input() && !v.is_type_lock() && v.get_addr() == at {
+            entry = Some(v);
+        }
+        let Some(op) = v.get_def().and_then(|def| data.obank().get(def)) else { continue };
+        match op.code() {
+            OpCode::CPUI_COPY | OpCode::CPUI_MULTIEQUAL => work.extend((0..op.num_input()).filter_map(|slot| op.get_in(slot))),
+            OpCode::CPUI_INDIRECT if !op.is_indirect_creation() => work.extend(op.get_in(0)),
+            _ => {}
+        }
+    }
+    entry.is_some_and(|entry| {
+        entry.descend_iter().filter_map(|reader| data.obank().get(reader)).all(|reader| {
+            reader.is_dead() || matches!(reader.code(), OpCode::CPUI_RETURN | OpCode::CPUI_MULTIEQUAL | OpCode::CPUI_COPY | OpCode::CPUI_INDIRECT)
+        })
+    })
+}
+
+/// Is `second` what a call left in the register, beside a `first` that was not made from that
+/// call's result? `call __umoddi3; ..; movswl %bx,%eax; ret` returns `eax`. That helper may
+/// already read as `%`.
+fn left_by_other_call(data: &Funcdata, first: VarnodeId, second: VarnodeId) -> bool {
+    let caller = |vn: VarnodeId| {
+        let def = data.vbank().get(vn)?.get_def()?;
+        let op = data.obank().get(def)?;
+        match op.code() {
+            OpCode::CPUI_CALL | OpCode::CPUI_CALLIND | OpCode::CPUI_INT_DIV | OpCode::CPUI_INT_REM | OpCode::CPUI_INT_SDIV | OpCode::CPUI_INT_SREM => Some(def),
+            OpCode::CPUI_SUBPIECE => data.vbank().get(op.get_in(0)?)?.get_def().filter(|&whole| data.obank().get(whole).is_some_and(|op| {
+                op.is_call() || matches!(op.code(), OpCode::CPUI_INT_DIV | OpCode::CPUI_INT_REM | OpCode::CPUI_INT_SDIV | OpCode::CPUI_INT_SREM)
+            })),
+            OpCode::CPUI_INDIRECT if op.is_indirect_creation() => Some(op.get_addr().clone()).and_then(|at| {
+                data.obank().iter_at(&at).map(|(_, id)| id).find(|&id| data.obank().get(id).is_some_and(|op| op.is_call()))
+            }),
+            _ => None,
+        }
+    };
+    let Some(call) = caller(second) else { return false };
+    let spilled = data.obank().iter_code(OpCode::CPUI_STORE).filter_map(|store| data.obank().get(store)).any(|store| {
+        !store.is_dead() && store.get_in(2).is_some_and(|value| caller(value) == Some(call))
+    });
+    let (mut work, mut seen) = (vec![first], Vec::new());
+    while let Some(vn) = work.pop() {
+        if seen.contains(&vn) {
+            continue;
+        }
+        if seen.len() > 64 || caller(vn) == Some(call) {
+            return false;
+        }
+        seen.push(vn);
+        let Some(op) = data.vbank().get(vn).and_then(|v| v.get_def()).and_then(|def| data.obank().get(def)) else { continue };
+        // The result can have been spilled.
+        if op.code() == OpCode::CPUI_LOAD && spilled {
+            return false;
+        }
+        work.extend((0..op.num_input()).filter_map(|slot| op.get_in(slot)));
+    }
+    true
 }
 
 /// Is `vn` the word of a widening multiply nothing but a RETURN reads: written
