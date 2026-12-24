@@ -123,6 +123,11 @@ class Cli(unittest.TestCase):
                 self.assertEqual(cli.main(["--targets", "x64", "--functions", "1"]), status)
             self.assertTrue(re.match(r"x64 +" + result.split()[0] + " 1", out.getvalue()), out.getvalue())
 
+    def test_a_function_that_does_not_compile_takes_any_arguments(self):
+        head = "int f7(void);\nunsigned int f8(void *a0,int a1);\nstruct s { int (*f7)(void); };\n"
+        self.assertEqual(compare.open_calls(head, {"f7"}).splitlines()[:2], ["int f7(...);", "unsigned int f8(void *a0,int a1);"])
+        self.assertEqual(compare.open_calls(head, set()), head)
+
 
 if __name__ == "__main__":
     unittest.main()
