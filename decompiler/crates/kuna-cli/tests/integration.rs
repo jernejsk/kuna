@@ -1675,3 +1675,5 @@ mod wide_product_cli;
 
 #[path = "signed_result_cli.rs"]
 mod signed_result_cli;
+#[path = "unread_result_cli.rs"]
+mod unread_result_cli;
