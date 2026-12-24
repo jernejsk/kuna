@@ -1206,3 +1206,27 @@ mod passed_on_byte_cli;
 
 #[path = "swapped_byte_cli.rs"]
 mod swapped_byte_cli;
+#[path = "whole_results_cli.rs"]
+mod whole_results_cli;
+#[path = "arith_idioms_cli.rs"]
+mod arith_idioms_cli;
+
+#[path = "printed_widths_cli.rs"]
+mod printed_widths_cli;
+#[path = "arm_aeabi_cli.rs"]
+mod arm_aeabi_cli;
+
+#[path = "thumb_named_facts_cli.rs"]
+mod thumb_named_facts_cli;
+
+#[path = "arm_long_division_cli.rs"]
+mod arm_long_division_cli;
+
+#[path = "compared_widths_cli.rs"]
+mod compared_widths_cli;
+
+#[path = "char_byte_division_cli.rs"]
+mod char_byte_division_cli;
+
+#[path = "signed_sum_cli.rs"]
+mod signed_sum_cli;

@@ -899,6 +899,10 @@ and `tests/stages/kuna-rangetest-thumb.xml`, and
 clang at -O0 and -O2 and compares each function with its source at the
 boundary values.
 
+C computes a product of two shorts as an `int`. Where an expression's C value can leave
+the compared type, the merged test and its cast stay
+(`kuna_rangetest.rs (PrintC::prints_exactly)`).
+
 **Brace form (P9/`brace-form`, `option braceelide`).** A single-statement if
 body renders braceless with the statement indented on the next line (kuna
 default, DIV-38): `printc.rs (PrintC::emit_block_if)` consults
@@ -1088,6 +1092,15 @@ revisited), skipping unprinted ops and existing CASTs. Per op, in a fixed
 order: repair PTRADD/PTRSUB ops whose pointer type no longer fits (below),
 give every unresolved union edge a last chance to resolve, cast the *inputs*
 first (the output token may depend on them), then the output.
+
+(kuna) `intPromotionType` takes the negation of a sign-extended value for sign-extended
+in upstream. The negative of the least value of a type does not fit the type, so
+`-(short)-a` printed as `-(int)-a`; `INT_2COMP` is an unknown promotion here and keeps
+the cast (`cast.rs (int_promotion_type)`).
+(kuna) The output token of a PIECE read by one signed operation is unsigned, whatever
+its variable is: `CONCAT44(a,b)` is bits, and without a cast the signed remainder printed
+as the unsigned one does, `CONCAT44(a1,a0) % 12`. It prints
+`(long long)CONCAT44(a1,a0) % 12` (`coreaction_casts.rs (get_output_token_piece)`).
 
 **The decision oracle.** The per-edge question — "does this conversion need a
 visible token?" — is delegated to the language's cast strategy,
@@ -1308,13 +1321,26 @@ differed the same way whenever the top bit was set. `coreaction_casts.rs
 other sign than the compared type, unless the nonzero-bit mask of either side
 says its top bit is clear (a constant like `0x7f`, a value masked to seven
 bits): such a side promotes the same either way, and the comparison then holds
-exactly when the bytes do (`promotes_with_other_sign`). The constant
+exactly when the bytes do (`promotes_with_other_sign`). A byte of no known type
+prints as a `char` and counts as signed. The constant
 above is retyped and prints `0x80`, and a variable prints `(unsigned char)v`.
 The more ordered type can also be `bool`, and casting an integer to `bool`
 turns every nonzero value into 1: `(bool)*a0 == (a1 != 0)` held for a byte of 2
 where the binary's byte compare does not. An integer operand beside a `bool`
 of its size is the compared type instead (`integer_beside_bool`), and the
 comparison prints `*a0 == (a1 != 0)`. This is a correctness fix with no option.
+
+(kuna) A value of no known type that is longer than a byte prints unsigned, so a two-byte
+one beside a `short` gets the cast as well. A piece of a wide product, `SUB164(v1,0xc)`,
+is bits like `CONCAT44`, and an operation on a signed value casts it.
+`kuna-cli/tests/compared_widths_cli.rs` pins these.
+
+(kuna) Such a `char` extends with its sign in other operations too, so an unsigned division of
+`field ^ v` casts the byte (`CastStrategyC::with_char_bytes`).
+`kuna-cli/tests/char_byte_division_cli.rs` pins it.
+
+(kuna) A sum in place takes the sign of its terms, so `SUB168(x * m,8) + x >> 6` casts the
+piece as well (`read_signed`). `kuna-cli/tests/signed_sum_cli.rs` pins it.
 
 **Integer equality on float bits (kuna).** An `INT_EQUAL` or `INT_NOTEQUAL`
 compares bits, but when the more ordered operand type is a 4- or 8-byte float
@@ -3714,6 +3740,12 @@ every such constant vetoes. On the castbench corpus that leaves two
 declarations unsigned that would otherwise be re-signed, both beside hex
 literals: `ls` O2 `(v17 & v25) != 0xffffffffffffffff` (five casts) and `tar` O0
 `v12 != 0xffffffffffffffff`.
+
+**The variable that prints decides.** A loop's bottom test can print at the top
+(`looptest`), under the name of the variable there. Whether its cast is a no-op is asked
+of that variable (`SignPlan::drop_cast_of`, `PrintedForms::shown`): `while (v2 % 25)` over
+an `unsigned v2` had lost the `(int)` that the `int` at the bottom did not need.
+`kuna-cli/tests/printed_widths_cli.rs` pins it.
 
 **A flip must remove a cast** (`kuna_castsign.rs (drops_printed_cast)`). A high
 this option admits is re-declared only when one of its declared members is read

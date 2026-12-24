@@ -115,6 +115,11 @@ pub(crate) trait PrintedForms {
     fn global_declared_type(&self, _addr: u64) -> Option<Rc<Datatype>> {
         None
     }
+    /// The Varnode that prints in place of `vn`: a loop's bottom test that prints at the
+    /// top (`looptest`) names the variable of the top.
+    fn shown(&self, vn: VarnodeId) -> VarnodeId {
+        vn
+    }
 }
 
 /// What is known about the C type of a printed operand.
@@ -312,6 +317,7 @@ impl ImpliedCasts {
         let Some(o) = fd.obank().get(op) else { return false };
         let code = o.code();
         let (Some(invn), Some(outvn)) = (o.get_in(0), o.get_out()) else { return false };
+        let invn = p.shown(invn);
         let Some(outv) = fd.vbank().get(outvn) else { return false };
         let target = outv.get_type_def_facing().clone();
         if !is_int_target(&target) {

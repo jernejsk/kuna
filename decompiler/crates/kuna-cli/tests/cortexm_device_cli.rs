@@ -87,7 +87,7 @@ fn decompile(image: &[u8], stem: &str) -> String {
 fn a_cortexm_firmware_reads_its_peripheral_registers_as_volatile() {
     let c = decompile(&firmware(0x2000_1000), "cortexm-device");
     assert!(c.contains("dat_40023800 = dat_40023800 | 1;"), "the enable bit is written: {c}");
-    assert!(c.contains("(dat_40023800 << 0x1e)"), "the ready poll reads the register again: {c}");
+    assert!(c.contains("(dat_40023800 & 2)"), "the ready poll reads the register again: {c}");
     assert!(c.contains("dat_40023808 = 1;\n  dat_40023808 = 2;"), "both writes: {c}");
     assert!(c.contains("while ((dat_40023808 & 0xc) != 8)"), "the status poll reads the register: {c}");
     assert!(c.contains("dat_40023804 = 0;"), "the write after the poll: {c}");

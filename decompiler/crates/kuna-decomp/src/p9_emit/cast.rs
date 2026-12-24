@@ -371,6 +371,7 @@ pub struct CastStrategyC {
     tlst: Rc<dyn TypeFactory>,
     promote_size: int4,
     record_identity: bool,
+    char_bytes: bool,
 }
 
 impl CastStrategyC {
@@ -378,13 +379,19 @@ impl CastStrategyC {
     /// cast.cc:23-28): `promoteSize = tlst->getSizeOfInt()`.
     pub fn new(tlst: Rc<dyn TypeFactory>) -> CastStrategyC {
         let promote_size = tlst.get_size_of_int();
-        CastStrategyC { tlst, promote_size, record_identity: false }
+        CastStrategyC { tlst, promote_size, record_identity: false, char_bytes: false }
     }
 
     /// (kuna `calltargettype`) Treat a record's declaration and its completed
     /// definition as one type ([`same_record`](crate::kuna_calltargettype::same_record)).
     pub fn with_record_identity(mut self, on: bool) -> CastStrategyC {
         self.record_identity = on;
+        self
+    }
+
+    /// (kuna) A byte of no known type prints as a `char`, which C extends with its sign.
+    pub fn with_char_bytes(mut self, on: bool) -> CastStrategyC {
+        self.char_bytes = on;
         self
     }
 }
@@ -464,7 +471,9 @@ impl CastStrategy for CastStrategyC {
             Some(o) => ctx.vn_high_type_read_facing(vn, o).get_metatype(),
             None => ctx.vn_high_type(vn).get_metatype(),
         };
-        let natural: IntPromotionCode = if meta == type_metatype::TYPE_UINT
+        let natural: IntPromotionCode = if meta == type_metatype::TYPE_UNKNOWN && self.char_bytes && ctx.vn_size(vn) == 1 {
+            SIGNED_EXTENSION
+        } else if meta == type_metatype::TYPE_UINT
             || meta == type_metatype::TYPE_BOOL
             || meta == type_metatype::TYPE_UNKNOWN
             || meta == type_metatype::TYPE_PARTIALSTRUCT
@@ -596,7 +605,9 @@ impl CastStrategy for CastStrategyC {
                 }
                 return SIGNED_EXTENSION; // If both sides have sign extension, result has sign extension
             }
-            OpCode::CPUI_INT_NEGATE | OpCode::CPUI_INT_2COMP => {
+            // (kuna) Upstream has INT_2COMP here as well: the negative of the least value
+            // of a type does not fit it, and `(short)-x` lost its cast.
+            OpCode::CPUI_INT_NEGATE => {
                 let othervn = ctx.op_in(op, 0);
                 if (self.local_extension_type(ctx, othervn, Some(op)).as_i32()
                     & SIGNED_EXTENSION.as_i32())
@@ -607,6 +618,7 @@ impl CastStrategy for CastStrategyC {
             }
             OpCode::CPUI_INT_ADD
             | OpCode::CPUI_INT_SUB
+            | OpCode::CPUI_INT_2COMP
             | OpCode::CPUI_INT_LEFT
             | OpCode::CPUI_INT_MULT => {}
             _ => return NO_PROMOTION, // No integer promotion at all

@@ -40,7 +40,7 @@ c5fc46c862f2fd49a30cc7c5f877c390c70707000000c5fc46c862f27d49a00c
   <com>quit</com>
 </script>
 <stringmatch name="a scatter keeps its operand text" min="1" max="1">^0x0+1124: VSCATTERQPD *qword ptr \[RDI \+ ZMM0\*0x8\]\{K1\}, ZMM1$</stringmatch>
-<stringmatch name="each dword scatter stores the selected element at its own index" min="3" max="3">^      a0\[SUB644\(v\d+\._0_64_ &gt;&gt; v\d+ \* 0x20,0\)\] = SUB644\(v\d+\._0_64_ &gt;&gt; v\d+ \* 0x20,0\);$</stringmatch>
+<stringmatch name="each dword scatter stores the selected element at its own index" min="3" max="3">^      a0\[\(int4\)SUB644\(v\d+\._0_64_ &gt;&gt; v\d+ \* 0x20,0\)\] = SUB644\(v\d+\._0_64_ &gt;&gt; v\d+ \* 0x20,0\);$</stringmatch>
 <stringmatch name="the qword scatter stores the selected element at its own index" min="1" max="1">^      a0\[SUB648\(v\d+\._0_64_ &gt;&gt; v\d+ \* 0x40,0\)\] = SUB648\(v\d+\._0_64_ &gt;&gt; v\d+ \* 0x40,0\);$</stringmatch>
 <stringmatch name="the dword scatters visit 16 elements" min="3" max="3">^  while \(v\d+ &lt; 0x10\) \{$</stringmatch>
 <stringmatch name="the qword scatter visits 8 elements" min="1" max="1">^  while \(v\d+ &lt; 8\) \{$</stringmatch>

@@ -665,11 +665,15 @@ fn promotes_with_other_sign(
     reqtype: &Datatype,
 ) -> bool {
     let Some(v) = data.vbank().get(vn) else { return false };
-    let integer = |t: &Datatype| matches!(t.get_metatype(), type_metatype::TYPE_INT | type_metatype::TYPE_UINT);
-    if v.get_size() >= strat.promote_size() || !integer(slottype) || !integer(reqtype) {
-        return false;
-    }
-    if (slottype.get_metatype() == type_metatype::TYPE_INT) == (reqtype.get_metatype() == type_metatype::TYPE_INT) {
+    // A byte of no known type prints as a `char`, a longer value as an unsigned integer.
+    let signed = |t: &Datatype| match t.get_metatype() {
+        type_metatype::TYPE_INT => Some(true),
+        type_metatype::TYPE_UINT => Some(false),
+        type_metatype::TYPE_UNKNOWN if data.get_arch().unknown_byte_is_char => Some(t.get_size() == 1),
+        _ => None,
+    };
+    let (Some(from), Some(to)) = (signed(slottype), signed(reqtype)) else { return false };
+    if v.get_size() >= strat.promote_size() || from == to {
         return false;
     }
     let top_bit_clear = |vn: VarnodeId| {
@@ -1178,8 +1182,16 @@ fn get_output_token_subpiece(data: &mut Funcdata, op: OpId) -> Rc<Datatype> {
         }
     }
     let dt = data.vn_high_type_def_facing(out_vn);
-    if dt.get_metatype() != type_metatype::TYPE_UNKNOWN {
+    // (kuna) A piece of a wide product, `SUB164(v1,0xc)`, is bits as well.
+    // A member of a structure has its own type.
+    let number = !matches!(ct.get_metatype(), type_metatype::TYPE_STRUCT | type_metatype::TYPE_UNION
+        | type_metatype::TYPE_PARTIALSTRUCT | type_metatype::TYPE_PARTIALUNION);
+    let bits = number && dt.get_metatype() == type_metatype::TYPE_INT && ct.get_size() > 8 && read_signed(data, out_vn);
+    if dt.get_metatype() != type_metatype::TYPE_UNKNOWN && !bits {
         return dt;
+    }
+    if let Some(unsigned) = data.get_arch().types_rc().filter(|_| bits).and_then(|types| types.get_base(out_size, type_metatype::TYPE_UINT).ok()) {
+        return unsigned;
     }
     match data.get_arch().types_rc() {
         Some(tlst) => tlst
@@ -1187,6 +1199,28 @@ fn get_output_token_subpiece(data: &mut Funcdata, op: OpId) -> Rc<Datatype> {
             .unwrap_or_else(|_| output_type_local(data, op)),
         None => output_type_local(data, op),
     }
+}
+
+/// (kuna) Is `vn` printed in place, under an operation on a signed value? A sum takes the
+/// sign of its terms: `SUB168(x * m,8) + x >> 6` shifts signed.
+fn read_signed(data: &Funcdata, vn: VarnodeId) -> bool {
+    let mut work = vec![(vn, 0)];
+    while let Some((vn, depth)) = work.pop() {
+        if !data.vbank().get(vn).is_some_and(|vn| vn.is_implied()) {
+            continue;
+        }
+        for reader in data.descend_snapshot(vn).into_iter().filter_map(|id| data.obank().get(id)) {
+            match reader.code() {
+                OpCode::CPUI_INT_SDIV | OpCode::CPUI_INT_SREM | OpCode::CPUI_INT_SRIGHT
+                    | OpCode::CPUI_INT_SLESS | OpCode::CPUI_INT_SLESSEQUAL | OpCode::CPUI_INT_SEXT => return true,
+                OpCode::CPUI_INT_ADD | OpCode::CPUI_INT_SUB | OpCode::CPUI_INT_2COMP | OpCode::CPUI_INT_XOR | OpCode::CPUI_INT_OR if depth < 4 => {
+                    work.extend(reader.get_out().map(|out| (out, depth + 1)));
+                }
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 /// TypeOpPiece::getOutputToken (typeop.cc:2065-2074).
@@ -1198,7 +1232,11 @@ fn get_output_token_piece(data: &mut Funcdata, op: OpId) -> Rc<Datatype> {
     let out_size = data.vbank().get(outvn).map(|v| v.get_size()).unwrap_or(1);
     let dt = data.vn_high_type_def_facing(outvn);
     let meta = dt.get_metatype();
-    if meta == type_metatype::TYPE_INT || meta == type_metatype::TYPE_UINT {
+    // (kuna) `CONCAT44(a,b)` is bits, so a signed operation on it needs a cast:
+    // upstream lets the join claim the sign of its variable, and `(a:b) s% 12` printed
+    // as the remainder of an unsigned value. Assigned to that variable it needs none.
+    let signed_use = meta == type_metatype::TYPE_INT && out_size >= 4 && read_signed(data, outvn);
+    if (meta == type_metatype::TYPE_INT && !signed_use) || meta == type_metatype::TYPE_UINT {
         return dt;
     }
     match data.get_arch().types_rc() {
@@ -1322,7 +1360,7 @@ impl Funcdata {
             Some(t) => t as Rc<dyn crate::dtype::TypeFactory>,
             None => return 0,
         };
-        let strat = CastStrategyC::new(tlst).with_record_identity(self.get_arch().call_target_c);
+        let strat = CastStrategyC::new(tlst).with_record_identity(self.get_arch().call_target_c).with_char_bytes(self.get_arch().unknown_byte_is_char);
 
         let mut count: int4 = 0;
         // Follow data flow: basic blocks in dominance order, ops in block order.

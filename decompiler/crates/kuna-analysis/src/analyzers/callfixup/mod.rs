@@ -104,6 +104,11 @@ pub fn target_fixup_map(arch: &Architecture) -> Vec<(String, String)> {
         let Ok(fixup_name) = std::str::from_utf8(&cf.payload.core.name) else {
             continue;
         };
+        // (kuna) A body that names the halves of a register pair holds for one
+        // byte order, and an ARM cspec serves both.
+        if fixup_name.ends_with("_le") && arch.translate().is_big_endian() {
+            continue;
+        }
         for target in &cf.target_symbol_names {
             if let Ok(target) = std::str::from_utf8(target) {
                 map.push((target.to_string(), fixup_name.to_string()));

@@ -6411,6 +6411,12 @@ x86-64 SysV the result is `undefined16 main(…)` whose emitted body writes
 `v[8] = <uninitialized stack slot>`: output that reads memory the function never
 wrote.
 
+A half that the function did compute is still a leftover when it is the other word of
+a widening multiply (`reciprocal_low`): `x / 10` is the high word of `umull lo,hi,x,m`,
+and an ARM leaf that ends there leaves the low word in `r1`, so `x % 10` came back as
+`CONCAT44(x * -0x33333333, x % 10)`. Beside a value made of `x / d`, the product of `x`
+and the reciprocal of `d` is dropped.
+
 The rule is that a half carrying no value the function computed is not a return
 value. "Computed" is a bounded walk back through the operations that only *move* a
 value — copies, phis, indirects, piece/subpiece reshaping — stopping at the first
@@ -11748,6 +11754,18 @@ b; }` built with `gcc -m32 -O2` still prints `return a0 / a1;`. A divide that
 writes one register (AArch64 `sdiv` and `msub`) leaves no quotient beside the
 remainder, so those targets are unchanged too. The stage test
 `tests/stages/gh1883-quotientreturn-x64.xml` covers the shapes above.
+
+(kuna) **The type and the width of a returned value.** The output type is read off one
+RETURN. Where another returns a number above 1, a `bool` there would turn it into 1, and
+the output is the unsigned integer of that size (`coreaction_protos.rs
+(returns_a_number)`). A call's result is looked for in the low part of the return register,
+so `RulePullsubIndirect` leaves the INDIRECT creation of a possible result whole when only
+a higher part of it is read: `*p = (int)f(a) >> 25` cut down to a byte read the register's top
+byte, and the call lost its result. `kuna-cli/tests/whole_results_cli.rs` pins both.
+In the caller, half of a pair that the callee returns is cut to its register wherever C
+would use the rest, `(int)g(a0) == 5` for `long long g(..)`; a comparison with a constant
+and a count of bits are such places too, and a pair is found by its join
+(`kuna_voidret.rs (narrowed_call_result)`). `kuna-cli/tests/printed_widths_cli.rs` pins it.
 
 ### (kuna) A trial under heritage's lane joins (`kuna_laneglue.rs`)
 

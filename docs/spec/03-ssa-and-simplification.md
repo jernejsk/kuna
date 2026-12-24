@@ -4552,6 +4552,30 @@ shifted into the high half is followed through its 4-byte register as well, so
 the first step keeps that form when its dividend is a constant.
 `tests/stages/kuna-divnarrow.xml` pins each shape.
 
+(kuna) **More reciprocals, and bits tested in place** (always on;
+`decompiler/crates/kuna-decomp/src/p3_dataflow/kuna_arithidiom.rs`). `RuleArithIdiom`
+runs beside `divopt` and `modopt` in the repeated analysis pool and reads the shapes
+those two do not: a product whose reciprocal is wider than the dividend and whose
+high half is the quotient (clang's `movabs; mul`), a quotient rounded down with a
+mask before it is multiplied (`(x / 5 & ~1) * 5` is `(x / 10) * 10`), a remainder of a
+quotient (`x / 60 - (x / 3600) * 60` is `(x / 60) % 60`), and a sum of two multiples
+of one value under a constant factor. The constants decide each rewrite: a factor is
+accepted when its excess over `2^n / d` times the largest dividend stays below `2^n`,
+which is exact for every value the dividend can take.
+
+`RuleArithIdiom` also writes an arithmetic shift by the width of the value or more, the
+ARM `asr #32`, as the shift by the width less one: both are the sign, and C leaves the
+first undefined.
+
+`RuleTestIdiom` runs in the cleanup pool. `x * inv <= k` is `x % d == 0` when `inv` is
+the inverse of `d` modulo the word and `k` the largest quotient, also rotated for an
+even `d` and offset for a signed `x`; `x << n s< 0` and `(x >> n & 1) != 0` test a bit
+of `x` where it is. It waits for the cleanup pool because two predicated instructions
+have to test one value to be seen as opposites, and because a test in place reads all
+of `x` where the moved bit lets it be narrowed. A moved value that is read by anything
+but a comparison keeps its form. `kuna-cli/tests/arith_idioms_cli.rs` pins the shapes,
+and the unit tests run every accepted 8-bit constant over every value.
+
 **De-vectorized reductions** (`option devectorize`, default **off**) —
 `decompiler/crates/kuna-decomp/src/p3_dataflow/kuna_devectorize.rs
 (ActionDevectorize)`, in the fullloop tail beside the stack-guard and

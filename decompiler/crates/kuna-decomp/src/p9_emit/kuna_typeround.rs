@@ -370,6 +370,12 @@ impl SignPlan {
     /// was declared - so removing the token leaves an expression of exactly the
     /// same C type.
     pub fn drop_cast(&self, fd: &Funcdata, op: OpId) -> bool {
+        self.drop_cast_of(fd, op, None)
+    }
+
+    /// [`Self::drop_cast`] where the operand prints as the variable of `shown`: a loop's
+    /// bottom test that prints at the top names the variable of the top.
+    pub fn drop_cast_of(&self, fd: &Funcdata, op: OpId, shown: Option<VarnodeId>) -> bool {
         if self.applied.is_empty() {
             return false;
         }
@@ -377,7 +383,7 @@ impl SignPlan {
         if o.code() != OpCode::CPUI_CAST {
             return false;
         }
-        let Some(invn) = o.get_in(0) else { return false };
+        let Some(invn) = shown.or(o.get_in(0)) else { return false };
         let Some(outvn) = o.get_out() else { return false };
         let Some(inv) = fd.vbank().get(invn) else { return false };
         if !inv.is_explicit() {

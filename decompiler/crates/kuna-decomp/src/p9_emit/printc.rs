@@ -8925,7 +8925,8 @@ impl PrintC {
         // (kuna `signedness`) A `(int)`/`(unsigned int)` whose operand is now
         // declared at that very type is a no-op token: dropping it leaves an
         // expression of exactly the same C type.
-        let cast_ty = if self.options.nocasts || implied || self.sign_plan.drop_cast(fd, op) {
+        let shown = fd.obank().get(op).and_then(|o| o.get_in(0)).and_then(|vn| self.loop_tests.printed_as(vn));
+        let cast_ty = if self.options.nocasts || implied || self.sign_plan.drop_cast_of(fd, op, shown) {
             None
         } else {
             fd.obank()
@@ -15720,7 +15721,8 @@ impl IntegerLiteral {
 fn cast_strategy_for(arch: &Architecture) -> Option<CastStrategyC> {
     let tlst = arch.types_rc() as std::rc::Rc<dyn crate::dtype::TypeFactory>;
     let c = arch.call_target_type && arch.ctypes && arch.print().out_lang() == crate::kuna_lang::OutLang::C;
-    Some(CastStrategyC::new(tlst).with_record_identity(c))
+    let char_bytes = arch.realtypes && arch.print().out_lang() == crate::kuna_lang::OutLang::C;
+    Some(CastStrategyC::new(tlst).with_record_identity(c).with_char_bytes(char_bytes))
 }
 
 struct PointerView<'a> {
@@ -15796,8 +15798,13 @@ impl crate::kuna_castimplied::PrintedForms for ImpliedView<'_> {
             && self.pc.is_extension_cast_implied(self.fd, &self.strat, op, read_op)
     }
 
+    fn shown(&self, vn: VarnodeId) -> VarnodeId {
+        self.pc.loop_tests.leaf(vn)
+    }
+
     fn sign_dropped(&self, op: OpId) -> bool {
-        self.pc.sign_plan.drop_cast(self.fd, op)
+        let shown = self.fd.obank().get(op).and_then(|o| o.get_in(0)).and_then(|vn| self.pc.loop_tests.printed_as(vn));
+        self.pc.sign_plan.drop_cast_of(self.fd, op, shown)
     }
 
     fn truncation_is_cast(&self, op: OpId) -> bool {
