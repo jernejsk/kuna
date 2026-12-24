@@ -4561,6 +4561,10 @@ positive constant (`product_sign`), and the eight byte counts of `cnt`; `addv` a
 (`counted_bytes`), which print as `x % 7`, `x % 5`, `x / 2` and `POPCOUNT(x)`.
 `kuna-cli/tests/arith_shapes_cli.rs` pins them.
 
+(kuna) **A low byte set to ones.** `or $0xff,%al` in front of a read of `eax` joins the upper
+three bytes of `x` with 0xff, and prints as `x | 0xff` (`kuna_arithidiom.rs (ones_below)`).
+`kuna-cli/tests/ones_below_cli.rs` pins it.
+
 `RuleArithIdiom` also writes an arithmetic shift by the width of the value or more, the
 ARM `asr #32`, as the shift by the width less one: both are the sign, and C leaves the
 first undefined.

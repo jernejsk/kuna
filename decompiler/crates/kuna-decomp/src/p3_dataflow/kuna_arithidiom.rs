@@ -311,6 +311,38 @@ fn counted_bytes(op: OpId, data: &mut Funcdata) -> Option<()> {
     Some(())
 }
 
+/// `or $0xff,%al` in front of a read of `eax`: the upper bytes of `x` joined with ones are
+/// `x | 0xff`, where C has no 3 or 7 bytes to join.
+fn ones_below(op: OpId, data: &mut Funcdata) -> Option<()> {
+    let piece = data.obank().get(op)?;
+    let (mut high, low, out) = (piece.get_in(0)?, piece.get_in(1)?, piece.get_out()?);
+    let (low_size, width) = (size(data, low), size(data, out));
+    if width > 8 || constant(data, low)? != calc_mask(low_size) {
+        return None;
+    }
+    // `eax` zero-extends to `rax`.
+    match def(data, high).map(|op| (op.code(), op.get_in(0), op.get_in(1))) {
+        Some((CPUI_INT_ZEXT, Some(from), _)) => high = from,
+        Some((CPUI_PIECE, Some(zero), Some(from))) if constant(data, zero) == Some(0) => high = from,
+        _ => {}
+    }
+    let part = def(data, high).filter(|op| op.code() == CPUI_SUBPIECE)?;
+    let (x, cut) = (part.get_in(0)?, constant(data, part.get_in(1)?)?);
+    let whole = size(data, x);
+    if cut != low_size as u64 || whole != low_size + size(data, high) || whole > width || whole.count_ones() != 1 || is_free(data, x) {
+        return None;
+    }
+    let ones = data.new_constant(whole, calc_mask(low_size));
+    if whole == width {
+        set_op(data, op, CPUI_INT_OR, &[x, ones]);
+    } else {
+        let set = insert_before(data, op, CPUI_INT_OR, whole, &[x, ones]);
+        data.op_set_all_input(op, &[set]).ok()?;
+        data.op_set_opcode(op, crate::typeop::seam_type_op_for(CPUI_INT_ZEXT));
+    }
+    Some(())
+}
+
 /// The sign of the high part of `x * c`, for a positive `c`, as the sign of `x`: gcc and
 /// clang read it to round a signed division.
 fn product_sign(op: OpId, data: &mut Funcdata) -> Option<()> {
@@ -706,7 +738,7 @@ fn masked_test(data: &mut Funcdata, op: OpId, x: VarnodeId, mask: u64, code: OpC
 
 impl Rule for RuleArithIdiom {
     fn get_op_list(&self) -> Vec<OpCode> {
-        vec![CPUI_INT_RIGHT, CPUI_INT_SRIGHT, CPUI_SUBPIECE, CPUI_INT_MULT, CPUI_INT_ADD, CPUI_BOOL_OR, CPUI_BOOL_AND]
+        vec![CPUI_INT_RIGHT, CPUI_INT_SRIGHT, CPUI_SUBPIECE, CPUI_INT_MULT, CPUI_INT_ADD, CPUI_BOOL_OR, CPUI_BOOL_AND, CPUI_PIECE]
     }
 
     fn clone_rule(&self, groups: &ActionGroupList) -> Option<Box<dyn Rule>> {
@@ -722,6 +754,7 @@ impl Rule for RuleArithIdiom {
             CPUI_BOOL_OR | CPUI_BOOL_AND => borrow_test(op, data),
             CPUI_INT_RIGHT => division(op, data).or_else(|| carried_quotient(op, data)),
             CPUI_SUBPIECE => division(op, data),
+            CPUI_PIECE => ones_below(op, data),
             CPUI_INT_MULT => rounded_quotient(op, data).or_else(|| one_term(op, data)),
             CPUI_INT_ADD => nested_remainder(op, data).or_else(|| rounded_term(op, data)).or_else(|| counted_bytes(op, data)),
             _ => None,

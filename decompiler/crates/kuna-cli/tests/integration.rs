@@ -1206,3 +1206,6 @@ mod two_word_switch_cli;
 
 #[path = "arith_shapes_cli.rs"]
 mod arith_shapes_cli;
+
+#[path = "ones_below_cli.rs"]
+mod ones_below_cli;
