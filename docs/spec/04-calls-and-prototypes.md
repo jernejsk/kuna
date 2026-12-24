@@ -7404,7 +7404,9 @@ Nor is one whose low byte alone was set last (`low_part_set`): `mov $10,%dl; div
 `rdx` as scratch. Nor one that a path writes last with a pop that frees the stack
 (`kuna_retpushedhalf.rs (is_freed_last)`), whatever it held before.
 Where one RETURN's upper half is worked out from the argument that another leaves in
-place, that argument is the upper half there.
+place, that argument is the upper half there. So it is where this RETURN leaves the argument
+in front of it in place as well, which is `return x;` of 8 bytes beside a computed pair
+(`argument_in_front`, `kuna-cli/tests/wide_argument_cli.rs`).
 `kuna-cli/tests/freed_register_cli.rs` pins these.
 On i386 `call k; pop %eax; pop %edx` frees two arguments. It may keep a pair over the call
 instead only where the function pushed `edx`. `kuna-cli/tests/popped_argument_cli.rs` pins it.

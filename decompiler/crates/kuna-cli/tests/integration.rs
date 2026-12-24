@@ -1635,3 +1635,5 @@ mod arith_shapes_cli;
 
 #[path = "selector_value_cli.rs"]
 mod selector_value_cli;
+#[path = "wide_argument_cli.rs"]
+mod wide_argument_cli;
