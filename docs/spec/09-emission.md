@@ -1373,6 +1373,11 @@ A loaded value of no known type that is as wide as an `int` is declared unsigned
 the arithmetic on it unsigned (`printed_operand`), so a signed comparison of
 `p->field_0x4 * 0x10000` casts it. `kuna-cli/tests/member_sign_cli.rs` pins it.
 
+(kuna) The sum of an `unsigned short` and a constant is an `int` in C. Where such a value may
+have its top bit set, a widening prints the type it extends from as well,
+`(unsigned long)(unsigned int)(a3 + 0x40 << n)` (`kuna_castwiden.rs (prints_with_other_sign)`).
+`kuna-cli/tests/extension_sign_cli.rs` pins it.
+
 (kuna) A sum in place takes the sign of its terms, so `SUB168(x * m,8) + x >> 6` casts the
 piece as well (`read_signed`). `kuna-cli/tests/signed_sum_cli.rs` pins it.
 
