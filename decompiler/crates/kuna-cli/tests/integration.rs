@@ -1543,3 +1543,6 @@ mod bool_member_cli;
 
 #[path = "guard_sense_cli.rs"]
 mod guard_sense_cli;
+
+#[path = "pool_number_cli.rs"]
+mod pool_number_cli;
