@@ -4614,6 +4614,8 @@ has. It is right as a step to the division `RuleDivOpt` makes of it, so it is fo
 where that rule can match every reader, or where no value of `V` reaches the carry
 (`loses_carry`). `kuna-cli/tests/reciprocal_carry_cli.rs` pins an ARM division whose last
 shift is predicated.
+`imul %rdi` multiplies `rax`, so the magic number of a 64-bit division may be the first
+factor (`extended_factor`). `kuna-cli/tests/signed_long_division_cli.rs` pins `x / 100`.
 
 (kuna) `kuna_arithidiom.rs` reads more of what compilers make of a division and of a
 count: `((x - h >> 1) + h) >> s` for a reciprocal with one bit more than the register has
