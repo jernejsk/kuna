@@ -4046,6 +4046,11 @@ scaffolding INDIRECTs. Documented seam: the multi-register call-return join
 rather than building the concat — the shipped models recover single-register
 call outputs; only the *function's own* return supports the join below.
 
+(kuna) Where the caller writes `al` and `ax` elsewhere, heritage cuts the result into `al`, `ah`
+and an upper half, and that step takes one piece or two. `kuna_splitresult.rs (join_pieces)`
+puts three or more pieces of the result register back into one result first and cuts them out of
+it. `kuna-cli/tests/split_result_cli.rs` pins it.
+
 That collection walks *backwards* from the CALL and stops at the first op that
 is not a `CPUI_INDIRECT`, so it is exact only while the guard INDIRECTs form one
 unbroken run immediately before the CALL. Upstream keeps that run whole from both

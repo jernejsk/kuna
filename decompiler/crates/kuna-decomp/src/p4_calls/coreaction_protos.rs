@@ -1660,6 +1660,7 @@ impl Action for ActionActiveReturn {
             if !op_ok {
                 continue;
             }
+            crate::p4_calls::kuna_splitresult::join_pieces(fc, data);
             let trialvn = check_output_trial_use(fc, data);
             let _ = fc.derive_output_map_self(&manager_rc);
             build_output_from_trials(fc, data, &trialvn);
