@@ -1600,3 +1600,6 @@ mod callee_words_cli;
 
 #[path = "left_in_registers_cli.rs"]
 mod left_in_registers_cli;
+
+#[path = "finished_structure_cli.rs"]
+mod finished_structure_cli;

@@ -2202,9 +2202,24 @@ impl<'a> CollapseStructure<'a> {
             }
         }
         if !self.clip_extra_roots()? {
-            return Err(KunaError::lowlevel("Could not finish collapsing block structure"));
+            // (kuna) Neither a loop nor the trace offers an edge. Any goto finishes the function;
+            // stopping here lost branches.
+            let Some((from, edge)) = self.open_edge() else {
+                return Err(KunaError::lowlevel("Could not finish collapsing block structure"));
+            };
+            self.graph.set_goto_branch(from, edge)?;
+            return Ok(Some(from));
         }
         Ok(None)
+    }
+
+    /// (kuna) An edge that is no goto yet, first one into a block that others lead to as well.
+    fn open_edge(&self) -> Option<(BlockId, int4)> {
+        let edges = || {
+            (0..self.size()).map(|i| self.block_at(i)).flat_map(|bl| (0..self.graph.block(bl).size_out()).map(move |edge| (bl, edge)))
+                .filter(|&(bl, edge)| !self.graph.block(bl).is_goto_out(edge))
+        };
+        edges().find(|&(bl, edge)| self.graph.block(self.graph.block(bl).get_out(edge)).size_in() > 1).or_else(|| edges().next())
     }
 
     /// Attempt to apply a BlockList structure (C++ `CollapseStructure::ruleBlockCat`,
