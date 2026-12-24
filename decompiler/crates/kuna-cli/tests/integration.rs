@@ -1200,3 +1200,6 @@ mod varhomes_cli;
 
 #[path = "pool_number_cli.rs"]
 mod pool_number_cli;
+
+#[path = "narrowed_parameter_cli.rs"]
+mod narrowed_parameter_cli;
