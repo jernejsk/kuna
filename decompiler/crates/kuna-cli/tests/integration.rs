@@ -1209,3 +1209,6 @@ mod joined_constant_switch_cli;
 
 #[path = "settled_table_cli.rs"]
 mod settled_table_cli;
+
+#[path = "two_empty_blocks_cli.rs"]
+mod two_empty_blocks_cli;

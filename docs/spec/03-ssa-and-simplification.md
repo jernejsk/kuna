@@ -5446,10 +5446,16 @@ include those a processor specification declares (MSP430, AVR, 8051, PIC and
 others), so default output changes on those processors; loads from any other
 address keep the existing removal rules.
 
+`RuleSLess2Zero` tests the sign of a joined value on its upper part, but not where that part
+has three bytes: C has no such integer, and `undefined3` is unsigned.
+`kuna-cli/tests/three_byte_sign_cli.rs` pins it.
+
 **Block-graph cleanup** (mainloop tail): `ActionUnreachable` deletes blocks
 flow cannot reach (`Funcdata::remove_unreachable_blocks`); `ActionDoNothing`
 (repeat-apply) and `ActionLateDoNothing` splice out empty do-nothing blocks
-early and late; `ActionRedundBranch` removes a branch whose target join adds
+early and late (of two in a row the late one keeps the second, where a branch would get
+the same target twice and read as a loop, `kuna-cli/tests/two_empty_blocks_cli.rs`);
+`ActionRedundBranch` removes a branch whose target join adds
 nothing (the redundant-join splice); and `ActionDeterminedBranch` converts a
 CBRANCH whose condition has simplified to a constant into an unconditional
 branch, severing the dead edge
