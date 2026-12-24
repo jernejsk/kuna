@@ -106,7 +106,7 @@ const MAX_SCAN_OPS: usize = 160;
 /// The same two for the reads of the function's own code: predicated instructions make
 /// many blocks, and a value kept in a scratch register is often read at the end.
 const MAX_OWN_BLOCKS: usize = 48;
-const MAX_OWN_OPS: usize = 800;
+const MAX_OWN_OPS: usize = 6000;
 
 /// How many direct calls a path of the forward scan crosses before it ends.
 const MAX_SCAN_CALLS: usize = 4;
@@ -183,6 +183,7 @@ pub fn seed(arch: &mut Architecture, data: &mut Funcdata) {
     let mut unread: Vec<(Address, (int4, u64, int4))> = Vec::new();
     let mut reads = crate::kuna_fasthash::FxHashMap::default();
     let mut models: Vec<(&crate::fspec::ProtoModel, Vec<(int4, u64, int4)>)> = Vec::new();
+    let live = live_after_calls(data);
     for i in 0..data.num_calls() {
         let fc = data.get_call_specs(i);
         let Some(entry) = local_callee(fc) else { continue };
@@ -213,7 +214,12 @@ pub fn seed(arch: &mut Architecture, data: &mut Funcdata) {
                 unread.push((entry.clone(), stated));
             }
         }
-        let own = scan_own_reads(data, fc.get_op());
+        let mut own = scan_own_reads(data, fc.get_op());
+        for &reg in live.get(&fc.get_op()).into_iter().flatten() {
+            if !own.iter().any(|r| r.0 == reg.0 && r.1 < reg.1 + reg.2.max(0) as u64 && reg.1 < r.1 + r.2.max(0) as u64) {
+                own.push(reg);
+            }
+        }
         if !w.is_complete() {
             for &(idx, off, size) in &own {
                 let within = |r: &&(int4, u64, int4)| r.0 == idx && r.1 < off + size as u64 && off < r.1 + r.2 as u64;
@@ -454,6 +460,146 @@ fn scan_forward(
         }
     }
     found
+}
+
+/// The argument and result registers that are read after each call whose callee leaves them
+/// alone, over any number of such calls: a liveness pass over the whole function, where
+/// [`scan_own_reads`] looks a few calls ahead. gcc keeps a value in `rdx` over a long row of
+/// calls, and the ones too far in front of its read lost their own result beside it.
+fn live_after_calls(data: &Funcdata) -> crate::kuna_fasthash::FxHashMap<OpId, Vec<(int4, u64, int4)>> {
+    let mut out = crate::kuna_fasthash::FxHashMap::default();
+    let direct: Vec<_> = (0..data.num_calls()).map(|i| data.get_call_specs(i)).filter(|fc| local_callee(fc).is_some()).collect();
+    let Some(model) = direct.iter().find_map(|fc| model_of(data, fc)) else { return out };
+    let mut regs = argument_registers(model);
+    for entry in model.output().get_entry().iter().filter(|e| e.get_join_record().is_none() && e.get_space().get_type() == spacetype::IPTR_PROCESSOR) {
+        let reg = (entry.get_space().get_index(), entry.get_base(), entry.get_size());
+        if entry.get_type() == crate::dtype::type_class::TYPECLASS_GENERAL && !regs.iter().any(|r| r.0 == reg.0 && r.1 == reg.1) {
+            regs.push(reg);
+        }
+    }
+    // Two bits each: the low byte, and the rest. `mov mem,%dl; xor $1,%dl` reads no old `edx`.
+    regs.truncate(32);
+    let bits = |k: usize| 3u64 << (2 * k);
+    // Per call, the registers that its callee provably leaves alone, and those it takes.
+    let mut kept = crate::kuna_fasthash::FxHashMap::default();
+    let mut takes = crate::kuna_fasthash::FxHashMap::default();
+    let mut known: Vec<(&Address, (u64, u64))> = Vec::new();
+    for fc in &direct {
+        let Some(entry) = local_callee(fc) else { continue };
+        let mask = match known.iter().find(|(e, _)| *e == entry) {
+            Some(&(_, masks)) => masks,
+            None => {
+                let writes = data.kuna_callee_ret_writes(entry)
+                    .filter(|w| w.is_complete() && crate::p4_calls::kuna_callkeep::did_work(data.get_arch().manage(), w));
+                let mask = writes.map_or(0, |w| regs.iter().enumerate().filter(|(_, r)| {
+                    data.get_arch().manage().get_space(r.0).is_some_and(|sp| w.proves_untouched(&Address::new(std::rc::Rc::clone(sp), r.1), r.2))
+                }).fold(0u64, |mask, (k, _)| mask | bits(k)));
+                let read = data.kuna_callee_entry_dead(entry).map_or(0, |dead| regs.iter().enumerate().filter(|(_, r)| {
+                    data.get_arch().manage().get_space(r.0).is_some_and(|sp| dead.prefix_reads_low_byte(&Address::new(std::rc::Rc::clone(sp), r.1), r.2))
+                }).fold(0u64, |mask, (k, _)| mask | bits(k)));
+                known.push((entry, (mask, read)));
+                (mask, read)
+            }
+        };
+        kept.insert(fc.get_op(), mask.0);
+        takes.insert(fc.get_op(), mask.1);
+    }
+    if kept.values().all(|&mask| mask == 0) {
+        return out;
+    }
+    // The parts that `vn` overlaps, and those that a write of it sets whole.
+    let holding = |vn: VarnodeId| {
+        let Some(vn) = data.vbank().get(vn) else { return (0u64, 0u64) };
+        let (idx, off, size) = (vn.get_space().get_index(), vn.get_offset(), vn.get_size().max(0) as u64);
+        let mut parts = (0, 0);
+        for (k, r) in regs.iter().enumerate().filter(|(_, r)| r.0 == idx && off < r.1 + r.2 as u64 && r.1 < off + size) {
+            let low = if vn.get_space().is_big_endian() { r.1 + r.2 as u64 - 1 } else { r.1 };
+            let (has_low, has_rest) = (off <= low && low < off + size, size > 1 || off != low);
+            parts.0 |= (u64::from(has_low) | u64::from(has_rest) << 1) << (2 * k);
+            parts.1 |= (u64::from(has_low) | u64::from(size >= 4) << 1) << (2 * k);
+        }
+        parts
+    };
+    let stack = data.get_arch().manage().get_stack_space().and_then(|sp| sp.get_spacebase(0).ok());
+    let moves_stack = |vn: VarnodeId| data.vbank().get(vn).zip(stack.as_ref()).is_some_and(|(vn, sp)| {
+        sp.space.as_ref().is_some_and(|space| space.get_index() == vn.get_space().get_index()) && vn.get_offset() == sp.offset
+    });
+    let mut blocks: Vec<crate::context::BlockId> = Vec::new();
+    let mut pushes = std::collections::HashSet::new();
+    let mut set = 0u64;
+    let mut seen = std::collections::HashSet::new();
+    for op in data.obank().iter_alive().filter_map(|op| data.obank().get(op)) {
+        if let Some(block) = op.get_parent().filter(|&block| seen.insert(block)) {
+            blocks.push(block);
+        }
+        if op.get_out().is_some_and(moves_stack) {
+            pushes.insert(op.get_addr().get_offset());
+        }
+        if let Some((_, whole)) = op.get_out().filter(|_| !op.is_call()).map(holding) {
+            set |= whole;
+        }
+    }
+    // Each block backwards, as what an op reads, what stays live over it, and the call it is.
+    let place = |vn: VarnodeId| data.vbank().get(vn).map(|vn| (vn.get_space().get_index(), vn.get_offset(), vn.get_size()));
+    let steps: crate::kuna_fasthash::FxHashMap<crate::context::BlockId, Vec<(u64, u64, Option<OpId>)>> = blocks.iter().map(|&block| {
+        let mut steps = Vec::new();
+        let mut at = data.bb_op_tail(block);
+        while let Some(id) = at {
+            at = data.op_previous_op(id);
+            let Some(op) = data.obank().get(id) else { break };
+            if op.is_call() {
+                steps.push((takes.get(&id).copied().unwrap_or(0), kept.get(&id).copied().unwrap_or(0), Some(id)));
+                continue;
+            }
+            let over = op.get_out().map(holding).map_or(u64::MAX, |(_, whole)| !whole);
+            let same = op.num_input() == 2 && op.get_in(0).and_then(place) == op.get_in(1).and_then(place)
+                && !matches!(op.code(), OpCode::CPUI_INT_MULT | OpCode::CPUI_INT_ADD | OpCode::CPUI_INT_AND | OpCode::CPUI_INT_OR);
+            let read = if same || op.code() == OpCode::CPUI_RETURN {
+                0
+            } else {
+                (0..op.num_input()).filter_map(|slot| op.get_in(slot)).fold(0, |mask, vn| mask | holding(vn).0)
+            };
+            // A pushed register that the function never sets only makes a slot.
+            let read = if pushes.contains(&op.get_addr().get_offset()) { read & set } else { read };
+            if read != 0 || over != u64::MAX {
+                steps.push((read, over, None));
+            }
+        }
+        (block, steps)
+    }).collect();
+    let walk = |block: crate::context::BlockId, mut live: u64, note: &mut dyn FnMut(OpId, u64)| {
+        for &(read, over, call) in steps.get(&block).into_iter().flatten() {
+            if let Some(call) = call {
+                note(call, live);
+            }
+            live = live & over | read;
+        }
+        live
+    };
+    let mut entry_live: crate::kuna_fasthash::FxHashMap<crate::context::BlockId, u64> = Default::default();
+    let end_live = |block: crate::context::BlockId, entry_live: &crate::kuna_fasthash::FxHashMap<crate::context::BlockId, u64>| {
+        let node = data.bblocks_ref().block(block);
+        (0..node.size_out()).fold(0, |mask, k| mask | entry_live.get(&node.get_out(k)).copied().unwrap_or(0))
+    };
+    for _ in 0..32 {
+        let mut changed = false;
+        for &block in blocks.iter().rev() {
+            let live = walk(block, end_live(block, &entry_live), &mut |_, _| {});
+            changed |= entry_live.insert(block, live) != Some(live);
+        }
+        if !changed {
+            break;
+        }
+    }
+    for &block in &blocks {
+        walk(block, end_live(block, &entry_live), &mut |call, live| {
+            let held = live & kept.get(&call).copied().unwrap_or(0);
+            if held != 0 {
+                out.insert(call, regs.iter().enumerate().filter(|(k, _)| held & bits(*k) != 0).map(|(_, &r)| r).collect());
+            }
+        });
+    }
+    out
 }
 
 /// The registers that this function's own code reads after `call` on some path that has

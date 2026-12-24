@@ -150,8 +150,7 @@ pub fn capture(data: &mut Funcdata) {
                     _ => true,
                 };
                 if real {
-                    let mut budget = DEMAND_BUDGET;
-                    width = width.max(need(data, o, id, here, &mut Vec::new(), &mut budget));
+                    width = width.max(settled_need(data, o, id, here));
                 }
                 if follow {
                     if let Some(out) = o.get_out() {
@@ -254,11 +253,35 @@ fn low_bits_only(data: &Funcdata, op: &crate::op::PcodeOp, vn: VarnodeId) -> boo
     }
 }
 
+/// What the walks of [`need`] found so far, by Varnode: its width, and the walk that found it.
+#[derive(Default)]
+struct Demands {
+    found: std::collections::HashMap<VarnodeId, (int4, u32)>,
+    walk: u32,
+    changed: bool,
+    budget: u32,
+}
+
+/// [`need`], walked again while it finds more: a value met again, or in a loop, answers with
+/// what the walk before found, and `shr %cl` may have met it first for one byte.
+fn settled_need(data: &Funcdata, o: &crate::op::PcodeOp, vn: VarnodeId, size: int4) -> int4 {
+    let mut seen = Demands::default();
+    let mut width = 0;
+    for walk in 1..=4 {
+        (seen.walk, seen.changed, seen.budget) = (walk, false, DEMAND_BUDGET);
+        width = need(data, o, vn, size, &mut seen);
+        if !seen.changed || width >= size {
+            break;
+        }
+    }
+    width
+}
+
 /// How many low bytes of `vn` (of `size` bytes) the op `o` reading it
 /// depends on: all of them at a sink, none when the op's output reaches
 /// nothing, and for an op whose low output bytes need only the low input bytes,
 /// as many as its output's uses need.
-fn need(data: &Funcdata, o: &crate::op::PcodeOp, vn: VarnodeId, size: int4, seen: &mut Vec<VarnodeId>, budget: &mut u32) -> int4 {
+fn need(data: &Funcdata, o: &crate::op::PcodeOp, vn: VarnodeId, size: int4, seen: &mut Demands) -> int4 {
     let sink = matches!(
         o.code(),
         OpCode::CPUI_CALL | OpCode::CPUI_CALLIND | OpCode::CPUI_CALLOTHER | OpCode::CPUI_STORE | OpCode::CPUI_RETURN
@@ -267,7 +290,7 @@ fn need(data: &Funcdata, o: &crate::op::PcodeOp, vn: VarnodeId, size: int4, seen
         return 0;
     }
     let Some(out) = o.get_out().filter(|_| !sink) else { return size };
-    let d = low_demand(data, out, seen, budget);
+    let d = low_demand(data, out, seen);
     if low_bits_only(data, o, vn) {
         d.min(size)
     } else if d > 0 {
@@ -279,24 +302,30 @@ fn need(data: &Funcdata, o: &crate::op::PcodeOp, vn: VarnodeId, size: int4, seen
 
 /// How many low bytes of `vn` some use depends on: 0 for none, its size once
 /// the walk meets a use that may take more, or runs out of `budget`.
-fn low_demand(data: &Funcdata, vn: VarnodeId, seen: &mut Vec<VarnodeId>, budget: &mut u32) -> int4 {
+fn low_demand(data: &Funcdata, vn: VarnodeId, seen: &mut Demands) -> int4 {
     let Some(v) = data.vbank().get(vn) else { return 0 };
     let size = v.get_size();
-    if seen.contains(&vn) {
-        return 0;
-    }
-    if *budget == 0 {
+    let before = match seen.found.get(&vn) {
+        Some(&(width, walk)) if walk == seen.walk => return width,
+        Some(&(width, _)) => width,
+        None => 0,
+    };
+    if seen.budget == 0 {
         return size;
     }
-    *budget -= 1;
-    seen.push(vn);
-    let mut width = 0;
+    seen.budget -= 1;
+    seen.found.insert(vn, (before, seen.walk));
+    let mut width = before;
     for op in v.descend_iter() {
         let Some(o) = data.obank().get(op) else { continue };
-        width = width.max(need(data, o, vn, size, seen, budget));
+        width = width.max(need(data, o, vn, size, seen)).min(size);
         if width >= size {
-            return size;
+            break;
         }
+    }
+    if width != before {
+        seen.changed = true;
+        seen.found.insert(vn, (width, seen.walk));
     }
     width
 }

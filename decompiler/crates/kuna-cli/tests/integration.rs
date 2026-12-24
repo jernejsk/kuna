@@ -1238,3 +1238,12 @@ mod pushed_over_call_cli;
 mod tested_after_call_cli;
 #[path = "wider_use_cli.rs"]
 mod wider_use_cli;
+
+#[path = "kept_over_a_row_cli.rs"]
+mod kept_over_a_row_cli;
+
+#[path = "widest_demand_cli.rs"]
+mod widest_demand_cli;
+
+#[path = "kept_in_a_loop_cli.rs"]
+mod kept_in_a_loop_cli;
