@@ -1217,3 +1217,8 @@ mod unread_past_a_pad_cli;
 
 #[path = "moved_result_cli.rs"]
 mod moved_result_cli;
+#[path = "kept_past_a_switch_cli.rs"]
+mod kept_past_a_switch_cli;
+
+#[path = "kept_over_calls_cli.rs"]
+mod kept_over_calls_cli;

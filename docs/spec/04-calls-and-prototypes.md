@@ -2756,6 +2756,11 @@ classified:
   `v` in `r3`, and the product read a variable nothing assigns. The first return
   register stays with the return-storage proof of chapter 03. With a reader shown,
   the proof answers on ARM too, where every walk reads through a mode switch.
+  A path goes on through a jump table into its cases.
+  `kuna-cli/tests/kept_past_a_switch_cli.rs` pins it.
+  `muls r3,r3` wants its register, unlike `xor ecx,ecx`, and a register set once and pushed
+  for several calls in a row was set before each of them.
+  `kuna-cli/tests/kept_over_calls_cli.rs` pins both.
 
   The scan goes on until every path has written the register, up to 48 blocks and 800
   operations, and visits a block again when a path comes to it that has written less. It
