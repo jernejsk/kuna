@@ -1640,6 +1640,8 @@ reaches the printer.
   is why this is a judgment call behind an option rather than a fix.
 * **A `(bool)` cast can appear** where the cast tail has to reconcile the new
   declaration with an op that wants an integer (two over the sixteen binaries).
+  No member is declared `bool` at all (`fields_for`): another function may read the byte as a
+  number, and C reads a `bool` as 0 or 1. `kuna-cli/tests/bool_member_cli.rs` pins it.
 
 The option is on by default. With the default flipped none of the 675 datatest
 assertions moves and the stage corpus is PARITY OK; over the decbench type
