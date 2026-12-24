@@ -6412,7 +6412,29 @@ impl Funcdata {
             }
             Some(self.full_varnode_cover(vn))
         });
-        let b_cover = Cover::from_rebuilt(members);
+        // (kuna) A write of the variable around this one, or of a part, ends it as well: two bytes
+        // of `v` were set once in front of a `v = ext(..)` for a path behind it.
+        let bank = &self.high_bank;
+        let around = bank.high_piece_id(high).into_iter().flat_map(|piece| {
+            (0..bank.piece_num_intersection(piece)).filter_map(move |i| bank.piece_high(bank.piece_get_intersection(piece, i)?))
+        });
+        let around = around.filter_map(|other| bank.get(other)).flat_map(|other| (0..other.num_instances()).map(|i| other.get_instance(i)));
+        // Not where that write is the same value extended.
+        let extends = |mut vn: VarnodeId| {
+            for _ in 0..6 {
+                if self.varnode_copy_shadow(vn, root_vn) {
+                    return true;
+                }
+                let op = self.vbank.get(vn).and_then(|v| v.get_def()).and_then(|def| self.obank.get(def));
+                match op.filter(|op| matches!(op.code(), OpCode::CPUI_COPY | OpCode::CPUI_INT_SEXT | OpCode::CPUI_INT_ZEXT)).and_then(|op| op.get_in(0)) {
+                    Some(from) => vn = from,
+                    None => return false,
+                }
+            }
+            false
+        };
+        let around = around.filter(|&vn| self.vbank.get(vn).is_some_and(|v| v.is_written()) && !extends(vn)).map(|vn| self.full_varnode_cover(vn));
+        let b_cover = Cover::from_rebuilt(members.chain(around));
 
         // For each non-dominant COPY, build the hypothetical aCover (def at domVn,
         // refs at outVn's reads); if it intersects bCover by >1 the redirect would
