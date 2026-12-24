@@ -7472,6 +7472,12 @@ in front of it in place as well, which is `return x;` of 8 bytes beside a comput
 On i386 `call k; pop %eax; pop %edx` frees two arguments. It may keep a pair over the call
 instead only where the function pushed `edx`. `kuna-cli/tests/popped_argument_cli.rs` pins it.
 
+On x86-64 a scratch register pushed and popped into another one (`push %rax; call g;
+pop %rdx; ret`) aligned the stack, also where the function had computed something in it: a
+value that has to survive a call goes to `rbx` and the like (`is_scratch`). And the byte that
+divided last, `mov $60,%dl; div %dl`, is no ninth byte of the result (`is_divisor`).
+`kuna-cli/tests/second_register_cli.rs` pins both.
+
 #### (kuna) The register an epilogue pops to release the frame (`kuna_epiloguepop.rs`)
 
 `float f(void *p, unsigned i) { double d = *(double *)((char *)p + 0x108);

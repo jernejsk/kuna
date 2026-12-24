@@ -99,11 +99,25 @@ pub struct PushedRegisters {
     written_at: Vec<(RegLoc, u64)>,
     /// The fall-through addresses of calls, and of the pops right behind them.
     after_calls: Vec<u64>,
+    /// The byte registers that divisions read, with the address of each.
+    divisors: Vec<(RegLoc, u64)>,
 }
 
 /// Do two register locations overlap?
 fn overlaps(a: &RegLoc, b: &RegLoc) -> bool {
     a.0 == b.0 && a.1 < b.1 + b.2 as u64 && b.1 < a.1 + a.2 as u64
+}
+
+/// Is the stack pointer `rsp`?
+fn has_rsp(data: &Funcdata) -> bool {
+    data.get_arch().manage().get_stack_space().and_then(|stack| stack.get_spacebase(0).ok()).is_some_and(|sp| {
+        sp.offset == 0x20 && sp.size == 8 && sp.space.as_ref().is_some_and(|space| space.get_name() == "register")
+    })
+}
+
+/// `rax`, `rcx`, `rdx`, `rsi`, `rdi` and `r8` to `r11`, which a call does not keep.
+fn is_scratch(reg: &RegLoc) -> bool {
+    matches!(reg.1, 0x0 | 0x8 | 0x10 | 0x30 | 0x38 | 0x80 | 0x88 | 0x90 | 0x98)
 }
 
 impl PushedRegisters {
@@ -135,7 +149,9 @@ impl PushedRegisters {
     /// stack? What one path leaves there is no result on the others. The register may be scratch before that: `-Os` ends with `pop %rdx; ret` after
     /// a `push` that only aligned the stack. Nothing the function worked out may have been
     /// pushed, or the pop could bring it back.
-    pub fn is_freed_last(&self, addr: &Address, size: i32, returns: &[u64]) -> bool {
+    /// With `scratch`, x86-64, a scratch register that comes back in another one aligned the
+    /// stack: what has to survive a call goes to `rbx` and the like.
+    pub fn is_freed_last(&self, addr: &Address, size: i32, returns: &[u64], scratch: bool) -> bool {
         let Some(sp) = addr.get_space() else { return false };
         let probe: RegLoc = (sp.get_index(), addr.get_offset(), size);
         let last = |before: u64| self.written_at.iter().filter(|(w, at)| *at < before && overlaps(w, &probe)).map(|(_, at)| *at).max();
@@ -149,7 +165,18 @@ impl PushedRegisters {
             last(ret).is_some_and(|at| {
                 !self.after_pushes.contains(&at) && self.popped.iter().any(|(p, popped)| *popped == at && overlaps(p, &probe))
             })
-        }) && self.saved_at.iter().all(|(reg, pushed)| !self.written_at.iter().any(|(w, at)| at < pushed && overlaps(w, reg)))
+        }) && self.saved_at.iter().all(|(reg, pushed)| scratch && is_scratch(reg) && !overlaps(reg, &probe) || !self.written_at.iter().any(|(w, at)| at < pushed && overlaps(w, reg)))
+    }
+
+    /// Is the last write of the byte `addr` in front of one of `returns` the divisor of a
+    /// division behind it? `mov $60,%dl; div %dl` returns no ninth byte.
+    fn is_divisor(&self, addr: &Address, size: i32, returns: &[u64]) -> bool {
+        let Some(sp) = addr.get_space() else { return false };
+        let probe: RegLoc = (sp.get_index(), addr.get_offset(), size);
+        size == 1 && returns.iter().any(|&ret| {
+            let last = self.written_at.iter().filter(|(w, at)| *at < ret && overlaps(w, &probe)).map(|(_, at)| *at).max();
+            last.is_some_and(|last| self.divisors.iter().any(|(reg, at)| *reg == probe && last < *at && *at < ret))
+        })
     }
 
     /// Record that an instruction that pushes a value falls through to `at`.
@@ -168,7 +195,7 @@ pub fn frees_stack(data: &Funcdata, addr: &Address, size: i32) -> bool {
         .map(|ret| ret.get_addr().get_offset())
         .collect();
     let pushed = data.kuna_pushed_registers();
-    pushed.is_cleanup_pop(addr, size) || pushed.is_freed_last(addr, size, &returns)
+    pushed.is_cleanup_pop(addr, size) || pushed.is_divisor(addr, size, &returns) || pushed.is_freed_last(addr, size, &returns, has_rsp(data))
 }
 
 /// Retire a return trial after the first whose register the function writes only to free
@@ -328,6 +355,12 @@ pub fn observe_instruction(data: &mut Funcdata, ops: &[OpId]) {
         written.push(loc);
     }
     let popped = popped_register(data, ops, &sploc);
+    let divides = ops.iter().filter_map(|&op| data.obank().get(op)).any(|op| {
+        matches!(op.code(), OpCode::CPUI_INT_DIV | OpCode::CPUI_INT_REM | OpCode::CPUI_INT_SDIV | OpCode::CPUI_INT_SREM)
+    });
+    let divisors: Vec<RegLoc> = ops.iter().filter(|_| divides).filter_map(|&op| data.obank().get(op))
+        .flat_map(|op| (0..op.num_input()).filter_map(|slot| op.get_in(slot)))
+        .filter_map(|vn| reg_loc(data, vn)).filter(|reg| reg.2 == 1).collect();
     let at = ops.first().and_then(|&o| data.obank().get(o)).map(|o| o.get_addr().get_offset());
     let regs = data.kuna_pushed_registers_mut();
     for w in written.iter().filter(|w| !overlaps(w, &sploc)) {
@@ -355,6 +388,7 @@ pub fn observe_instruction(data: &mut Funcdata, ops: &[OpId]) {
 
     let regs = data.kuna_pushed_registers_mut();
     if let Some(at) = at {
+        regs.divisors.extend(divisors.iter().map(|reg| (*reg, at)));
         regs.saved_at.extend(saved.iter().map(|reg| (*reg, at)));
         regs.written_at.extend(written.iter().map(|reg| (*reg, at)));
     }
