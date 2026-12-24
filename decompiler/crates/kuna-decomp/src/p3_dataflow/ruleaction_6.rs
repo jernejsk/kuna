@@ -1742,9 +1742,16 @@ impl RuleDivTermAdd {
 /// step to the division that replaces it: `RuleDivOpt` matches the shift by a constant
 /// that reads `out`. A reader it cannot match, a phi or a predicated shift, would print
 /// the product itself.
-fn loses_carry(data: &Funcdata, x: VarnodeId, width: int4, factor: &[u64; 2], n: int4, out: VarnodeId) -> bool {
-    let factor = u128::from(factor[1]) << 64 | u128::from(factor[0]);
-    let largest = nz_mask(data, x);
+fn loses_carry(data: &Funcdata, x: VarnodeId, width: int4, factor: &[u64; 2], n: int4, out: VarnodeId, signed: bool) -> bool {
+    let mut factor = u128::from(factor[1]) << 64 | u128::from(factor[0]);
+    let mut largest = nz_mask(data, x);
+    if signed {
+        // Twice the largest magnitude, so that the sign bit of the product stays free.
+        largest = calc_mask(size(data, x));
+        if width < 16 {
+            factor &= (1u128 << (8 * width)) - 1;
+        }
+    }
     if width > 16 || factor.checked_mul(u128::from(largest)).is_some_and(|v| width == 16 || v >> (8 * width) == 0) {
         return false;
     }
@@ -1829,7 +1836,9 @@ impl Rule for RuleDivTermAdd {
             if in_vn(data, addop, 0) != x && in_vn(data, addop, 1) != x {
                 continue;
             }
-            if opc == OpCode::CPUI_INT_ZEXT && loses_carry(data, x, size(data, extvn), &mult_const, n, out_vn(data, addop)) {
+            // A signed `x` has half the magnitude, and its factor is that of the product's width.
+            let signed = opc == OpCode::CPUI_INT_SEXT;
+            if (signed || opc == OpCode::CPUI_INT_ZEXT) && loses_carry(data, x, size(data, extvn), &mult_const, n, out_vn(data, addop), signed) {
                 continue;
             }
 
@@ -1992,7 +2001,7 @@ impl Rule for RuleDivTermAdd2 {
             leftshift128(&pow, &mut shifted, n); // Calculate 2^n
             let mut sum = [0u64; 2];
             add128(&mult_const, &shifted, &mut sum); // multConst = multConst + 2^n
-            if loses_carry(data, x, size(data, zextvn), &sum, n + 1, out_vn(data, addop)) {
+            if loses_carry(data, x, size(data, zextvn), &sum, n + 1, out_vn(data, addop), false) {
                 continue;
             }
             mult_const = sum;

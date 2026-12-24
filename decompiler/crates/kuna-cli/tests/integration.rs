@@ -1203,3 +1203,6 @@ mod reciprocal_carry_cli;
 
 #[path = "signed_long_division_cli.rs"]
 mod signed_long_division_cli;
+
+#[path = "signed_carry_cli.rs"]
+mod signed_carry_cli;
