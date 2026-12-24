@@ -1220,3 +1220,6 @@ mod arith_shapes_cli;
 
 #[path = "selector_value_cli.rs"]
 mod selector_value_cli;
+
+#[path = "void_callee_leftover_cli.rs"]
+mod void_callee_leftover_cli;

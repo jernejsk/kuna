@@ -149,16 +149,19 @@ fn is_loaded(data: &Funcdata, vn: VarnodeId) -> bool {
 }
 
 /// Does the INDIRECT `effect` belong to a call whose callee's recovered result leaves
-/// `register` out?
+/// `register` out, or that was recovered to return nothing?
 fn returns_elsewhere(data: &Funcdata, effect: &crate::op::PcodeOp, register: &crate::varnode::Varnode) -> bool {
     let call = effect
         .get_in(1)
         .and_then(|cause| data.vbank().get(cause))
         .filter(|cause| cause.get_space().get_type() == spacetype::IPTR_IOP)
         .map(|cause| OpId::from(slotmap::KeyData::from_ffi(cause.get_offset())));
-    let stated = call
-        .and_then(|call| data.get_call_specs_index(call))
-        .and_then(|at| data.kuna_protoorder_types(data.get_call_specs(at).get_entry_address()));
+    let Some(entry) = call.and_then(|call| data.get_call_specs_index(call)).map(|at| data.get_call_specs(at).get_entry_address()) else { return false };
+    let key = entry.get_space().map(|space| (space.get_index(), entry.get_offset()));
+    if key.is_some_and(|key| data.kuna_callee_returns(key) == Some(crate::p4_calls::kuna_voidret::Returns::Void)) {
+        return true;
+    }
+    let stated = data.kuna_protoorder_types(entry);
     stated.and_then(|stated| stated.result.as_ref()).is_some_and(|(at, size)| {
         at.get_space().is_some_and(|space| space.get_index() == register.get_space().get_index())
             && (register.get_offset() >= at.get_offset() + *size as u64 || register.get_offset() + register.get_size() as u64 <= at.get_offset())

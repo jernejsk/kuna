@@ -4561,7 +4561,9 @@ reads as zero (`kuna_entrygarbage.rs (RuleEntryGarbage)`).
 `kuna-cli/tests/entry_garbage_cli.rs` pins it.
 On either x86 the upper part of a register that on some path still holds the address a
 switch jumped to reads as zero too (`is_leftover`): `jmp *%rax; ..; mov al,2; ret`
-returned the table's address with a 2 in its low byte. The address comes from a table
+returned the table's address with a 2 in its low byte. What stands in `edx` behind a call of
+a function recovered to return nothing is such a leftover (`returns_elsewhere`,
+`kuna-cli/tests/void_callee_leftover_cli.rs`). The address comes from a table
 entry (`is_loaded`). A switch made of comparisons jumps with the compared number, which is
 a value like any other: `kuna-cli/tests/selector_value_cli.rs`.
 `kuna-cli/tests/jump_target_garbage_cli.rs` pins it.
