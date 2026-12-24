@@ -1623,3 +1623,5 @@ mod unsigned_result_cli;
 
 #[path = "returned_word_cli.rs"]
 mod returned_word_cli;
+#[path = "zero_extended_select_cli.rs"]
+mod zero_extended_select_cli;
