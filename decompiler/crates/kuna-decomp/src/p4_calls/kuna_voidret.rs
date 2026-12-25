@@ -939,7 +939,8 @@ fn operated_bits(data: &Funcdata, out: crate::context::VarnodeId, size: int4) ->
         let Some(node) = data.vbank().get(v) else { continue };
         for r in node.descend_iter() {
             let Some(o) = data.obank().get(r).filter(|o| !o.is_dead()) else { continue };
-            if shift == 0 && takes_whole(data, r, v) {
+            // `popcount((unsigned)f(x))` passes four bytes in an eight-byte parameter.
+            if shift == 0 && takes_whole(data, r, v, valid) {
                 bits |= valid;
             }
             let Some(next) = o.get_out() else {
@@ -1024,9 +1025,9 @@ fn returned_as_word(data: &Funcdata, ret: crate::context::OpId, vn: crate::conte
 
 /// Is `vn` an argument of the call `op` for a declared parameter of its own width, up to an
 /// `int`? What `k` returns zero-extended reaches `unsigned g(unsigned)` whole.
-fn takes_whole(data: &Funcdata, op: crate::context::OpId, vn: crate::context::VarnodeId) -> bool {
+fn takes_whole(data: &Funcdata, op: crate::context::OpId, vn: crate::context::VarnodeId, valid: u64) -> bool {
     let Some(fc) = data.get_call_specs_index(op).map(|i| data.get_call_specs(i)).filter(|fc| fc.is_input_locked()) else { return false };
-    let Some(size) = data.vbank().get(vn).map(|vn| vn.get_size()).filter(|&size| size <= 4) else { return false };
+    let Some(size) = data.vbank().get(vn).map(|vn| vn.get_size()).filter(|&size| size <= 4 || size == 8 && valid >> 32 == 0) else { return false };
     let call = data.obank().get(op);
     call.is_some_and(|call| (1..call.num_input()).any(|slot| {
         call.get_in(slot) == Some(vn) && fc.proto().num_params() >= slot

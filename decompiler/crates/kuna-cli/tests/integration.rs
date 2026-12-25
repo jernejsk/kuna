@@ -1730,3 +1730,5 @@ mod sign_of_product_cli;
 mod byte_beside_bool_cli;
 #[path = "five_or_nothing_cli.rs"]
 mod five_or_nothing_cli;
+#[path = "library_word_cli.rs"]
+mod library_word_cli;
