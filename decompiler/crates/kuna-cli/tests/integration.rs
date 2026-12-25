@@ -1709,3 +1709,5 @@ mod two_returns_cli;
 
 #[path = "merged_parts_cli.rs"]
 mod merged_parts_cli;
+#[path = "unsigned_product_cli.rs"]
+mod unsigned_product_cli;

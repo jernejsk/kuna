@@ -7782,6 +7782,9 @@ impl PrintC {
     /// the operator then resolves both operand Varnodes.  The negate-token flip
     /// (the `negatetoken` mod) is honoured.
     fn op_binary_ir(&mut self, fd: &Funcdata, arch: &Architecture, tok: &'static OpToken, op: OpId) {
+        if tok.print1 == ">>" && self.op_resigned_shift(fd, arch, tok, op) {
+            return;
+        }
         if self.out_lang == crate::kuna_lang::OutLang::C
             && !self.context.is_set(modifiers::NEGATETOKEN)
         {
@@ -9407,6 +9410,31 @@ impl PrintC {
         } else {
             self.op_func_ir(fd, arch, op);
         }
+    }
+
+    /// (kuna) Print the arithmetic shift `op` with a cast in front of a product or a sum that C
+    /// computes unsigned: `(int)(a * (b | 0xff00)) >> 7`.
+    fn op_resigned_shift(&mut self, fd: &Funcdata, arch: &Architecture, tok: &'static OpToken, op: OpId) -> bool {
+        if self.options.nocasts || !self.lang().caps.integer_promotion || self.out_lang != crate::kuna_lang::OutLang::C {
+            return false;
+        }
+        let Some(shift) = fd.obank().get(op).filter(|shift| shift.code() == OpCode::CPUI_INT_SRIGHT) else { return false };
+        let (Some(input), Some(count)) = (shift.get_in(0), shift.get_in(1)) else { return false };
+        let arithmetic = fd.vbank().get(input).filter(|v| v.is_implied()).and_then(|v| v.get_def()).and_then(|def| fd.obank().get(def)).is_some_and(|def| {
+            matches!(def.code(), OpCode::CPUI_INT_ADD | OpCode::CPUI_INT_SUB | OpCode::CPUI_INT_MULT | OpCode::CPUI_INT_AND | OpCode::CPUI_INT_OR | OpCode::CPUI_INT_XOR)
+        });
+        let Some(strat) = cast_strategy_for(arch).filter(|_| arithmetic) else { return false };
+        let view = ImpliedView { pc: self, fd, arch, strat };
+        if !crate::kuna_castwiden::prints_with_other_sign(&self.cast_implied, &view, fd, input, op) {
+            return false;
+        }
+        let Ok(int) = arch.types().get_base(4, crate::dtype::type_metatype::TYPE_INT) else { return false };
+        self.push_op(tok, Some(op_key(op)));
+        self.push_cast_open(&int, op);
+        self.push_vn_ir(fd, arch, input, op);
+        self.push_cast_close(&int);
+        self.push_vn_ir(fd, arch, count, op);
+        true
     }
 
     /// (kuna) Print the extension `op` with a cast to the type it extends from in front, where C
