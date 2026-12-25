@@ -3096,6 +3096,11 @@ chapter 06 keeps the copy as its own variable, so
 `r = gi; *pp2 = p + 1; return r[1];` keeps `r` where the binary loads it rather
 than reading `gi` after the second store.
 
+(kuna) Where `RulePushMulti` finds an existing merge of the same values, that merge gets a new
+reader, and the bits recorded as read no longer hold: `x % 10` read a value of which only the
+low five bits had been used so far, and those are zero. All its bits count as read until the next
+dead-code pass (`kuna-cli/tests/new_reader_cli.rs`).
+
 These questions are asked again every time the rule pool visits a reader
 (issue #818). One search for an earlier value read after the store first sets
 aside every value of the global written at or after the store. Each of those

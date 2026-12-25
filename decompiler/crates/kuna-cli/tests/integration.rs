@@ -1748,3 +1748,6 @@ mod pair_in_place_cli;
 
 #[path = "tested_and_passed_cli.rs"]
 mod tested_and_passed_cli;
+
+#[path = "new_reader_cli.rs"]
+mod new_reader_cli;
