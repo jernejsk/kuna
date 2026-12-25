@@ -2380,7 +2380,8 @@ impl JumpBasicModel {
 
     /// Calculate the range of values in `vn` that direct control-flow to the
     /// switch (C++ `JumpBasic::calcRange`, `jumptable.cc:1136`).
-    fn calc_range(&self, fd: &Funcdata, vn: VarnodeId, rng: &mut CircleRange) {
+    /// (kuna) Returns whether the range leaves out negative values that a signed check lets pass.
+    fn calc_range(&self, fd: &Funcdata, vn: VarnodeId, rng: &mut CircleRange) -> bool {
         let stride;
         (*rng, stride) = Self::width_range(fd, vn);
 
@@ -2395,8 +2396,10 @@ impl JumpBasicModel {
             if !positive.is_empty() {
                 *rng = positive;
                 crate::kuna_switchguardrange::intersect(fd, &self.selectguards, vn, rng);
+                return true;
             }
         }
+        false
     }
 
     /// The range `vn` can hold given only its size and known-zero bits, and
@@ -2450,7 +2453,9 @@ impl JumpBasicModel {
                 return;
             }
             let vni = self.path_meld.get_varnode(i as int4);
-            self.calc_range(fd, vni, &mut rng);
+            let assumed = self.calc_range(fd, vni, &mut rng);
+            // (kuna) `x & 7` is known to have 8 rows, and `x <= 5` lets -1 pass, which is row 7.
+            let masked = assumed && JumpBasic::get_max_value(fd, self.path_meld.get_varnode(self.varnode_index)) != 0;
             // (kuna) Constants that select a row bound the table. One that is jumped to does not.
             if rng.get_size() > maxsize.min(0xffff) && self.path_meld.is_load_in_path(fd, i as int4) {
                 if let Some(top) = crate::p2_lift::kuna_phibound::merged_constants(fd, vni).and_then(|values| values.last().copied()) {
@@ -2460,7 +2465,7 @@ impl JumpBasicModel {
                 }
             }
             let sz = rng.get_size();
-            if sz < maxsize {
+            if sz < maxsize && !masked {
                 // Don't accept a 1-byte switch var unless there is an explicit
                 // guard or table lookup between the byte and the indirect jump.
                 let vsize = fd.vbank().get(vni).unwrap().get_size();
