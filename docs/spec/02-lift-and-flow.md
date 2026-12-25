@@ -2882,7 +2882,11 @@ the case targets.
    (`kuna-cli/tests/known_selector_cli.rs`). Where no later stage did, the model says which value
    leads to the one row (`jumptable.rs (values_of)`, `kuna-cli/tests/one_row_cli.rs`). A bounds
    check that is gone by then ends the table only where some row lies outside it: `x & 7` is
-   never above 7 (`passes_checks_of`, `kuna-cli/tests/dropped_check_cli.rs`).
+   never above 7 (`passes_checks_of`, `kuna-cli/tests/dropped_check_cli.rs`). A row that no value
+   of the selector reaches has no label (`kuna-cli/tests/unlabelled_row_cli.rs`).
+   Upstream takes an index behind a signed check for positive. Where the index is masked, the
+   mask gives the rows: for `x <= 5`, `x & 7` has 8, and -1 takes the last
+   (`find_smallest_normal`, `kuna-cli/tests/negative_index_cli.rs`).
    When no candidate proves a domain (the index takes more values than the
    budget, or the map is not read-only), the selector keeps its whole range,
    but the table still cannot run through the map: the map's bytes are

@@ -7638,6 +7638,10 @@ impl JumpTable {
                 self.label = std::mem::take(&mut self.known_labels);
                 return Ok(());
             }
+            if res.is_err() && self.label.is_empty() {
+                // A row behind the bounds check of a selector that is always 7: nothing jumps there.
+                self.label = vec![NO_LABEL; self.addresstable.len()];
+            }
             res?;
         } else {
             // Trivial fallback (jumptable.cc:2878): the model could not be

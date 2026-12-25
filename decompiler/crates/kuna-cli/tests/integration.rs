@@ -1748,3 +1748,6 @@ mod pair_in_place_cli;
 
 #[path = "tested_and_passed_cli.rs"]
 mod tested_and_passed_cli;
+
+#[path = "unlabelled_row_cli.rs"]
+mod unlabelled_row_cli;
