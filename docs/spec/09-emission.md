@@ -2943,6 +2943,8 @@ integer `T` would make C convert the value where the binary moves its bits
 on a target with 8-byte pointers reads through `unsigned __int128`, the GCC
 and Clang 16-byte integer (`return *(unsigned __int128 *)v1;`), which is local
 to this rendering: the variable keeps the declaration it had.
+A byte of a variable that also holds a number is accessed as `unsigned char`, not `bool`
+(`kuna-cli/tests/number_piece_cli.rs`).
 
 C has no scalar of 3, 5, 6, 7 or 9 to 15 bytes, and no form may compile to a
 different meaning, so those widths are handled by what the statement does.
