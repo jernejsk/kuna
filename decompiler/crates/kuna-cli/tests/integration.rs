@@ -1769,3 +1769,6 @@ mod default_value_cli;
 
 #[path = "import_argument_cli.rs"]
 mod import_argument_cli;
+
+#[path = "narrow_result_shift_cli.rs"]
+mod narrow_result_shift_cli;

@@ -404,8 +404,35 @@ pub(crate) fn operand_set(ic: &ImpliedCasts, p: &dyn PrintedForms, fd: &Funcdata
             CType::Known(k) if plain_int(&k) => promote(&k),
             _ => load_type(ic, p, fd, def).filter(|k| plain_int(k) && k.get_size() == t.get_size()).and_then(|k| promote(&k)),
         },
+        OpCode::CPUI_CALL => call_set(fd, def),
         OpCode::CPUI_INT_2COMP | OpCode::CPUI_INT_NEGATE => inner(d),
         c if is_arith(c) => expr_set(ic, p, fd, def, depth + 1),
+        _ => None,
+    }
+}
+
+/// The promoted type of what the recovered callee of `call` is declared to return: the `int` of
+/// an `unsigned char f(..)`, whatever the register was typed as here.
+fn call_set(fd: &Funcdata, call: OpId) -> Option<u8> {
+    let fc = fd.get_call_specs(fd.get_call_specs_index(call)?);
+    if fc.proto().is_output_locked() {
+        return None;
+    }
+    let entry = fc.get_entry_address();
+    let space = entry.get_space()?.get_index();
+    let types = fd.kuna_protoorder_types(entry);
+    let ty = match fd.kuna_callret_stated((space, entry.get_offset())) {
+        Some(stated) => &stated.ct,
+        None => match types?.output.as_ref() {
+            Some((_, _, ty)) => ty,
+            // Only the width is known, and less than four bytes is an `int` with either sign.
+            None => return types?.result.as_ref().filter(|(_, size)| *size < 4).map(|_| INT),
+        },
+    };
+    match (ty.get_metatype(), ty.get_size()) {
+        // An unknown type prints as the unsigned one of its size.
+        (type_metatype::TYPE_INT | type_metatype::TYPE_UINT | type_metatype::TYPE_UNKNOWN, 1 | 2) | (type_metatype::TYPE_INT, 4) => Some(INT),
+        (type_metatype::TYPE_UINT | type_metatype::TYPE_UNKNOWN, 4) => Some(UINT),
         _ => None,
     }
 }
