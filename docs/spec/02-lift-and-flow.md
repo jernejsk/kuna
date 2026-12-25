@@ -4181,6 +4181,10 @@ is never changed, only what counts as a bound.
   switch either (`admits_less`): in `if (x & 7) h(); else switch (x & 7)` the range check is
   always true and gone, and `h()` is no `default:`.
   `kuna-cli/tests/check_before_switch_cli.rs` pins it.
+  (kuna) Nor is a check whose way out brings a value of its own to the block that a row leads
+  to as well (`merges_apart`). Upstream drops the edge and the value with it: `v = 0; if
+  (x <= 5) { v = y; switch (x) ...` read `v = y` throughout. A table base left in a register
+  is no such value. `kuna-cli/tests/default_value_cli.rs` pins it.
 - **(angr) `switchsharedcase`, default on (DIV-14) —**
   `jumptable.rs (JumpBasicModel::kuna_try_loop_carried_guard_table)` (option
   shell: `decompiler/crates/kuna-decomp/src/p2_lift/kuna_switchsharedcase.rs`).

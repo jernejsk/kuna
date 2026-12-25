@@ -1762,3 +1762,5 @@ mod unlabelled_row_cli;
 mod loop_counter_switch_cli;
 #[path = "lost_carry_cli.rs"]
 mod lost_carry_cli;
+#[path = "default_value_cli.rs"]
+mod default_value_cli;
