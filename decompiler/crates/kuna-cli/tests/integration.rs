@@ -1751,3 +1751,5 @@ mod tested_and_passed_cli;
 
 #[path = "new_reader_cli.rs"]
 mod new_reader_cli;
+#[path = "negative_index_cli.rs"]
+mod negative_index_cli;
