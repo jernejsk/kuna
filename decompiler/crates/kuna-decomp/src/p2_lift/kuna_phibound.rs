@@ -12,6 +12,7 @@ use kuna_num::opcodes::OpCode;
 
 use crate::context::{BlockId, VarnodeId};
 use crate::funcdata::Funcdata;
+use crate::jumptable::JumpBasic;
 use crate::jumptable::JumpBasicModel;
 
 /// A bound above this is no table's.
@@ -66,7 +67,7 @@ pub(crate) fn merged_bound(fd: &Funcdata, vn: VarnodeId) -> Option<uintb> {
                 return None;
             }
         } else {
-            top = top.max(Some(masked(fd, vn).or_else(|| constant_less_masked(fd, vn))?));
+            top = top.max(Some(masked(fd, vn).or_else(|| constant_less_masked(fd, vn)).or_else(|| JumpBasic::masked_parts(fd, vn))?));
         }
     }
     top.map(|top: uintb| top.max(fixed)).filter(|&top| top <= MAX_BOUND)
