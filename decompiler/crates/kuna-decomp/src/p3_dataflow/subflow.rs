@@ -1322,6 +1322,12 @@ impl SubvariableFlow {
                         }
                         return Ok(false);
                     }
+                    // (kuna) A flag beside other bits that are read is not the whole byte:
+                    // `strb w3` of `c ? 5 : 0` merged with a `cset`.
+                    let read = data.read_vn(outvn.expect("outvn")).map_or(0, |v| v.get_consume() & v.get_nz_mask());
+                    if self.bitsize < 8 && read & !newmask != 0 {
+                        return Ok(false);
+                    }
                     if ((newmask & 1) != 0) && (outsize == self.flowsize) {
                         self.add_terminal_patch(op, rvn);
                         hcount += 1;

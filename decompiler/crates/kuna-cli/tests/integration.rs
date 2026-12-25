@@ -1721,3 +1721,6 @@ mod one_row_cli;
 
 #[path = "leftover_remainder_cli.rs"]
 mod leftover_remainder_cli;
+
+#[path = "five_or_nothing_cli.rs"]
+mod five_or_nothing_cli;

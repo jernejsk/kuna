@@ -4295,6 +4295,9 @@ When the compared value is at least four bytes wide (`tested_at_full_width`),
 `RuleSubvarCompZero` traces the flow as before and declines it
 (`subflow.rs (run_subflow_keeping_webs)`) only when the traced web is one the
 program handles only as a four-byte value (`keeps_int`):
+(kuna) The trace of a flag ends at a byte only where no other bit of the byte is read:
+`c ? 5 : 0` merged with a flag was cut to one bit (`subflow.rs (SubvariableFlow)`,
+`kuna-cli/tests/five_or_nothing_cli.rs`).
 
 1. no member is narrower than four bytes: a flag written a byte at a time
    (`mov $1,%sil`) or produced as a byte (a `setcc`, a `movzbl` load) is a byte
