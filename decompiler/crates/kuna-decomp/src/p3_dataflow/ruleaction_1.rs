@@ -2277,6 +2277,8 @@ impl Rule for RulePushMulti {
                 .expect("RulePushMulti: stale substitute")
                 .get_out()
                 .expect("RulePushMulti: substitute has no output");
+            // (kuna) An existing merge gets new readers, and may have been read in part so far.
+            data.vbank_mut().get_mut(subout).expect("RulePushMulti: stale subout").set_consume(uintb::MAX);
             data.total_replace(outvn, subout).expect("RulePushMulti: totalReplace (COPY case)");
             data.op_destroy(op);
             return 1;
@@ -2339,6 +2341,7 @@ impl Rule for RulePushMulti {
                 .expect("RulePushMulti: stale substitute")
                 .get_out()
                 .expect("RulePushMulti: substitute has no output");
+            data.vbank_mut().get_mut(subout).expect("RulePushMulti: stale subout").set_consume(uintb::MAX);
             data.op_set_input(op1, subout, slot1).expect("RulePushMulti: op1 slot1 input");
             // Complete move of unified op into merge block
             data.op_insert_after(op1, substitute);
