@@ -1709,3 +1709,6 @@ mod two_returns_cli;
 
 #[path = "unsigned_product_cli.rs"]
 mod unsigned_product_cli;
+
+#[path = "odd_sign_extension_cli.rs"]
+mod odd_sign_extension_cli;
