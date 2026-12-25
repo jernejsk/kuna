@@ -7479,6 +7479,8 @@ in front of it in place as well, which is `return x;` of 8 bytes beside a comput
 `kuna-cli/tests/freed_register_cli.rs` pins these.
 On i386 `call k; pop %eax; pop %edx` frees two arguments. It may keep a pair over the call
 instead only where the function pushed `edx`. `kuna-cli/tests/popped_argument_cli.rs` pins it.
+A return that leaves both halves in place is `return x;` as well, where another return works its
+upper half out from the same argument (`kuna-cli/tests/pair_in_place_cli.rs`).
 
 On x86-64 a scratch register pushed and popped into another one (`push %rax; call g;
 pop %rdx; ret`) aligned the stack, also where the function had computed something in it: a

@@ -649,6 +649,7 @@ pub fn strip_uncomputed_return_piece(data: &mut Funcdata) -> bool {
     let mut fixes: Vec<(OpId, VarnodeId, OpId)> = Vec::new();
     let mut own_pairs: Vec<(OpId, VarnodeId, OpId)> = Vec::new();
     let (mut wide, mut untouched): (Vec<VarnodeId>, Vec<(OpId, VarnodeId, OpId, VarnodeId)>) = Default::default();
+    let mut left_in_place: Vec<(OpId, VarnodeId, OpId, VarnodeId)> = Vec::new();
     let mut drops: Vec<(OpId, OpId)> = Vec::new();
     let mut zeros: Vec<(OpId, i32, OpId)> = Vec::new();
     // A pair of which a mask was already taken: `(y:x) & 0x80000ffffffff`.
@@ -771,7 +772,15 @@ pub fn strip_uncomputed_return_piece(data: &mut Funcdata) -> bool {
             // the function's output storage has to agree across every RETURN, so
             // keep the low (first-in-class) register — what the model would have
             // picked had the join never formed.
-            (false, false) => lo,
+            (false, false) => {
+                // `return x;` of 8 bytes: both halves are arguments left in place.
+                let own = |vn: VarnodeId, slot: &Address| data.vbank().get(vn).is_some_and(|v| v.is_input() && v.get_addr() == slot);
+                if own(hi, &hi_slot) && own(lo, &lo_slot) && !found && !hi_slot.is_big_endian() && spans_two_locations(data, whole) {
+                    left_in_place.push((retop, lo, def, hi));
+                    continue;
+                }
+                lo
+            }
         };
         fixes.push((retop, keep, def));
     }
@@ -781,6 +790,11 @@ pub fn strip_uncomputed_return_piece(data: &mut Funcdata) -> bool {
     // where the lower half is the argument in front of it: `return x;` of 8 bytes.
     for (retop, lo, def, hi) in untouched {
         if !wide.iter().any(|&other| depends_on(data, other, hi)) && (wide.is_empty() && !computed || !argument_in_front(data, lo, hi)) {
+            fixes.push((retop, lo, def));
+        }
+    }
+    for (retop, lo, def, hi) in left_in_place {
+        if !wide.iter().any(|&other| depends_on(data, other, hi)) {
             fixes.push((retop, lo, def));
         }
     }

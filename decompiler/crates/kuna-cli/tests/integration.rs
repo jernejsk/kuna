@@ -1742,3 +1742,6 @@ mod number_piece_cli;
 
 #[path = "dropped_check_cli.rs"]
 mod dropped_check_cli;
+
+#[path = "pair_in_place_cli.rs"]
+mod pair_in_place_cli;
