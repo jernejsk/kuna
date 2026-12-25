@@ -1745,3 +1745,6 @@ mod dropped_check_cli;
 
 #[path = "pair_in_place_cli.rs"]
 mod pair_in_place_cli;
+
+#[path = "tested_and_passed_cli.rs"]
+mod tested_and_passed_cli;

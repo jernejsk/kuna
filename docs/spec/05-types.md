@@ -1627,6 +1627,8 @@ reaches the printer.
   (`kuna-cli/tests/number_as_bool_cli.rs`).
   A variable that holds a truth value on one path and such a number on another is declared
   as the number (`kuna_boolbyte.rs (is_number)`, `kuna-cli/tests/number_slot_cli.rs`).
+  So is a byte that one callee only tests and another takes as a number (`passed_as_number`,
+  `kuna-cli/tests/tested_and_passed_cli.rs`).
   Adding to it is enough: `kuna-cli/tests/number_added_to_cli.rs`.
   The same goes for a structure field: where one function stores a comparison and another a
   number, `bool` is the weakest claim (`kuna_structsynth.rs (committed)`,
