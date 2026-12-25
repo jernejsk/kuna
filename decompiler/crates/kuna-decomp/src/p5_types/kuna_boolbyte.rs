@@ -198,6 +198,16 @@ fn worked_out(data: &Funcdata, vn: VarnodeId) -> bool {
     false
 }
 
+/// Does the callee of `call` declare the parameter that gets `vn` as a number?
+fn passed_as_number(data: &Funcdata, id: OpId, vn: VarnodeId) -> bool {
+    let (Some(call), specs) = (data.obank().get(id), data.get_call_specs_index(id)) else { return false };
+    let Some(entry) = specs.map(|at| data.get_call_specs(at).get_entry_address().clone()) else { return false };
+    let Some(stated) = data.kuna_protoorder_types(&entry) else { return false };
+    (1..call.num_input()).filter(|&slot| call.get_in(slot) == Some(vn)).any(|slot| {
+        stated.inputs.get(slot as usize - 1).is_some_and(|(_, _, ty)| matches!(ty.get_metatype(), type_metatype::TYPE_INT | type_metatype::TYPE_UINT))
+    })
+}
+
 /// Does an operation read more of `start`, or of a copy, than whether it is zero?
 fn computed_with(data: &Funcdata, start: VarnodeId) -> bool {
     let mut seen: Vec<VarnodeId> = vec![start];
@@ -206,7 +216,7 @@ fn computed_with(data: &Funcdata, start: VarnodeId) -> bool {
         let vn = seen[at];
         at += 1;
         let Some(value) = data.vbank().get(vn) else { continue };
-        for reader in value.descend_iter().filter_map(|id| data.obank().get(id)).filter(|op| !op.is_dead()) {
+        for (id, reader) in value.descend_iter().filter_map(|id| Some((id, data.obank().get(id)?))).filter(|(_, op)| !op.is_dead()) {
             let constant = (0..reader.num_input()).filter_map(|slot| reader.get_in(slot)).filter_map(|other| data.vbank().get(other)).find(|other| other.is_constant()).map(|other| other.get_offset());
             match reader.code() {
                 OpCode::CPUI_COPY | OpCode::CPUI_INT_ZEXT | OpCode::CPUI_MULTIEQUAL => {
@@ -230,6 +240,7 @@ fn computed_with(data: &Funcdata, start: VarnodeId) -> bool {
                     }
                 }
                 OpCode::CPUI_STORE if reader.get_in(2) == Some(vn) => return true,
+                OpCode::CPUI_CALL if passed_as_number(data, id, vn) => return true,
                 OpCode::CPUI_INT_LESS | OpCode::CPUI_INT_LESSEQUAL | OpCode::CPUI_INT_SLESS | OpCode::CPUI_INT_SLESSEQUAL => {
                     if constant.is_none_or(|value| value > 1) {
                         return true;

@@ -1742,3 +1742,6 @@ mod number_piece_cli;
 
 #[path = "dropped_check_cli.rs"]
 mod dropped_check_cli;
+
+#[path = "tested_and_passed_cli.rs"]
+mod tested_and_passed_cli;
