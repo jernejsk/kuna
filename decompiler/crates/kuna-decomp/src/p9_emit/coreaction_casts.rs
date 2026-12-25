@@ -655,7 +655,7 @@ fn integer_beside_bool(reqtype: &Rc<Datatype>, types: [&Rc<Datatype>; 2]) -> Opt
     types
         .into_iter()
         .find(|t| {
-            matches!(t.get_metatype(), type_metatype::TYPE_INT | type_metatype::TYPE_UINT)
+            matches!(t.get_metatype(), type_metatype::TYPE_INT | type_metatype::TYPE_UINT | type_metatype::TYPE_UNKNOWN)
                 && t.get_size() == reqtype.get_size()
         })
         .cloned()

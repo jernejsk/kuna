@@ -1365,6 +1365,7 @@ turns every nonzero value into 1: `(bool)*a0 == (a1 != 0)` held for a byte of 2
 where the binary's byte compare does not. An integer operand beside a `bool`
 of its size is the compared type instead (`integer_beside_bool`), and the
 comparison prints `*a0 == (a1 != 0)`. This is a correctness fix with no option.
+A byte of unknown type counts as an integer there (`kuna-cli/tests/byte_beside_bool_cli.rs`).
 
 (kuna) A value of no known type that is longer than a byte prints unsigned, so a two-byte
 one beside a `short` gets the cast as well. A piece of a wide product, `SUB164(v1,0xc)`,
