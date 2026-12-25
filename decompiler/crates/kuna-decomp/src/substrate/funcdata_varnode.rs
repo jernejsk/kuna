@@ -2218,16 +2218,13 @@ impl Funcdata {
                 if curtrial.is_active() {
                     // (kuna) `argkeep`: the value survives this call to reach
                     // `opmatch`, whose callee reads it, so both calls take it.
-                    if crate::p4_calls::kuna_argkeep::carried(
-                        self,
-                        op,
-                        vn,
-                        curtrial.get_address(),
-                        curtrial.get_size(),
-                        Some(opmatch),
-                    )
-                    .is_some()
-                    {
+                    // `f(x, x)` takes it in two registers, and either may be the one that survives.
+                    let slots = self.obank().get(op).map_or(0, |o| o.num_input());
+                    let survives = (j..slots).filter(|&k| self.obank().get(op).and_then(|o| o.get_in(k)) == Some(vn)).any(|k| {
+                        let taken = fc.active_input().get_trial_for_input_varnode(k);
+                        crate::p4_calls::kuna_argkeep::carried(self, op, vn, taken.get_address(), taken.get_size(), Some(opmatch)).is_some()
+                    });
+                    if survives {
                         return true;
                     }
                     // (kuna) `varargsharedfloat`: see

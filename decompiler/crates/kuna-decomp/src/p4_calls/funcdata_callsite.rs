@@ -383,6 +383,7 @@ pub fn check_input_trial_use(
             if realistic || solid {
                 let mut trial = data.get_call_specs(idx).active_input().get_trial(i).clone();
                 let only = data.ancestor_op_use(maxancestor, vn, op, &mut trial, 0, 0)
+                    || crate::p4_calls::kuna_argkeep::kept_for_import(data, op, trial.get_address(), trial.get_size())
                     || crate::p4_calls::kuna_varargsharedfloat::feeds_earlier_argument(
                         data,
                         idx,
