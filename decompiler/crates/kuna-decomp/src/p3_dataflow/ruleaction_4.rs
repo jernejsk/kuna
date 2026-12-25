@@ -1399,6 +1399,18 @@ impl RuleSubZext {
     }
 }
 
+/// (kuna) Does floating-point code read the low `size` bytes of `base`? AArch64 `fmov w1,s0`
+/// beside `fcvt d1,s0`: with the mask, all of `d0` is read, and a `float` parameter prints as
+/// an `unsigned long`.
+fn low_part_is_float(data: &Funcdata, base: VarnodeId, size: int4) -> bool {
+    let readers = |vn: VarnodeId| data.vbank().get(vn).into_iter().flat_map(|v| v.descend_iter()).filter_map(|op| data.obank().get(op));
+    readers(base)
+        .filter(|cut| cut.code() == OpCode::CPUI_SUBPIECE && cut.get_in(1).is_some_and(|at| offset_of(data, at) == 0))
+        .filter_map(|cut| cut.get_out())
+        .filter(|&low| size_of(data, low) == size)
+        .any(|low| readers(low).any(|op| crate::p5_types::kuna_ptrfromuse::is_float_op(op.code())))
+}
+
 impl Default for RuleSubZext {
     fn default() -> Self {
         RuleSubZext::new()
@@ -1435,6 +1447,9 @@ impl Rule for RuleSubZext {
                 return 0;
             }
             if size_of(data, basevn) as usize > std::mem::size_of::<uintb>() {
+                return 0;
+            }
+            if low_part_is_float(data, basevn, size_of(data, subvn)) {
                 return 0;
             }
             let sub_in1 = in_vn(data, subop, 1);

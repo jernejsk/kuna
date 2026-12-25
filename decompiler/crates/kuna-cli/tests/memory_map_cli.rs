@@ -598,14 +598,15 @@ fn a_register_jump_to_a_constant_reaches_code_in_the_mode_the_constant_states() 
     };
     // A32 to A32 (an even constant) and A32 to Thumb in a Thumb map; Thumb to
     // A32 (0x10054, reached by a Thumb `bx r1`) in an A32 one. Read-only code
-    // folds the literals, so the stub runs through its A32 continuation.
+    // folds the literals, so the stub names its A32 continuation.
     for head in ["isa thumb\nentry 0x10000=stub arm\n", "isa arm\nentry 0x10000=stub\n"] {
         let path = dir.path().join("stub.map");
         std::fs::write(&path, format!("target ARM:LE:32:v7:default\nregion 0x10000 r-x file=stub.bin\n{head}")).unwrap();
         let doc = json(&["decompile-all", path.to_str().unwrap(), "--memory-map", "--json"]);
         check(&doc, &starts);
-        let stub = rows(&doc)[0].1.to_owned();
-        assert!(stub.contains("sub_10028") && stub.contains("sub_10034") && stub.contains("sub_10040"), "{stub}");
+        let (stub, next) = (rows(&doc)[0].1.to_owned(), rows(&doc)[1].1.to_owned());
+        assert!(stub.contains("sub_1000c()"), "{stub}");
+        assert!(next.contains("sub_10028") && next.contains("sub_10034") && next.contains("sub_10040"), "{next}");
     }
     // A raw image of the same bytes lists the same functions.
     let raw = dir.path().join("stub.bin");

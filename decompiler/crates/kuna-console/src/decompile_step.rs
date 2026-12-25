@@ -246,6 +246,13 @@ fn decompile_one_prefollowed_once(
     };
     let proto_overrides: &[(Address, PrototypePieces)] = &first_overrides;
     arch.format_override_callpoints = parked.iter().map(|s| s.callpoint).collect();
+    // A nested callee drive inside this one installs the callee's parked sites
+    // too, and withdraws what this step's audit finds contradicted.
+    arch.format_site_audit = Some(audit_parked_format_sites);
+    // ... and runs the loop over its own drive, as this step does below.
+    arch.format_site_discovery = formatstring_mode
+        .loop_pass()
+        .then_some((|arch, fd| extract_format_string_overrides(arch, fd, false)) as kuna_decomp::architecture::FormatSiteDiscovery);
     // A RET-call chain beginning at the function entry is safe to recognize
     // without an assertion: every link stored its own fall-through before the
     // RETURN, which distinguishes it from the incoming return address and from
@@ -276,20 +283,7 @@ fn decompile_one_prefollowed_once(
             flow_overrides.push((site.clone(), kuna_decomp::overrides::flow_type::BRANCH));
         }
     }
-    flow_overrides.extend(seed.flow_overrides.iter().filter_map(|(site, kind)| {
-        // RETURN on a raw RETURN link is the original instruction semantics,
-        // not an override the engine can apply. Treat it as a clean veto.
-        if *kind == kuna_decomp::overrides::flow_type::RETURN
-            && (entry_chain.iter().any(|derived| derived == site)
-                || push_immediate_ret
-                    .as_ref()
-                    .is_some_and(|(derived, _)| derived == site))
-        {
-            None
-        } else {
-            Some((site.clone(), *kind))
-        }
-    }));
+    flow_overrides.extend(seed.flow_overrides.iter().cloned());
     // `load function` followed the entry before automatic recognition ran.
     // Rebuild only this uncommon shape; every ordinary function still adopts
     // the already-followed IR. A parked format-string override is the same
@@ -517,6 +511,8 @@ fn decompile_one_prefollowed_once(
         }
     }
     arch.format_override_callpoints.clear();
+    arch.format_site_audit = None;
+    arch.format_site_discovery = None;
     arch.readonlypropagate = saved_readonlypropagate;
     DecompileStep { result, discovered }
 }

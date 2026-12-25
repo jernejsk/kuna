@@ -12,7 +12,10 @@
 //! `(*dat_20000)((int)p)`. Once the trials are mapped, a used trial at a
 //! non-variadic call that is such a piece of a parameter the caller's locked
 //! prototype states in exactly that register is widened to the register, so
-//! the call passes `p`. Which trials are arguments is left as it was. A
+//! the call passes `p`. A parameter stated with its size alone (`undefined8`) is
+//! a word in that register like any other and is passed whole too:
+//! `runtime.chanrecv2(c,v1)` in a Go function returning `bool`, not
+//! `runtime.chanrecv2(byte(c),v1)`. Which trials are arguments is left as it was. A
 //! variadic call keeps the width its format gave, a recovered, narrower or
 //! aggregate parameter keeps the piece, and so does a callee whose own
 //! recovered prototype reads less of the register.
@@ -186,6 +189,10 @@ pub fn split_to_callee(data: &mut Funcdata) -> int4 {
             if first.get_space()?.get_type() != spacetype::IPTR_SPACEBASE || first.is_big_endian() || (size, trial.get_size()) != (8, 8) {
                 return None;
             }
+            // x86-64 gives each argument a slot of 8 bytes.
+            if trial.get_entry().and_then(|entry| fc.proto().model().input().get_entry().get(entry)).is_none_or(|entry| entry.get_align() > 4) {
+                return None;
+            }
             let half = stated.inputs.iter().any(|(at, width, _)| at == first && *width == 4);
             let after = stated.inputs.iter().any(|(at, _, _)| at.get_space().map(|s| s.get_index()) == first.get_space().map(|s| s.get_index()) && at.get_offset() >= first.get_offset() + 4);
             (half && after).then_some(slot)
@@ -225,9 +232,10 @@ fn part(data: &mut Funcdata, all: VarnodeId, skip: u64, width: int4, call: OpId)
 }
 
 /// The piece trial `i` of `fc` reads and the incoming register it is the low
-/// piece of, with that register's storage, when the register holds a pointer or
-/// integer parameter the caller states, is exactly the general-purpose entry of
-/// the trial, and the callee states no narrower parameter there.
+/// piece of, with that register's storage, when the register holds a pointer,
+/// an integer or a word of stated size alone that the caller states as its
+/// parameter, is exactly the general-purpose entry of the trial, and the callee
+/// states no narrower parameter there.
 fn incoming_whole(fc: &FuncCallSpecs, data: &Funcdata, i: int4) -> Option<(VarnodeId, VarnodeId, Address, int4)> {
     let trial = fc.active_input().get_trial(i);
     let call = data.obank().get(fc.get_op())?;
@@ -255,7 +263,10 @@ fn incoming_whole(fc: &FuncCallSpecs, data: &Funcdata, i: int4) -> Option<(Varno
             &p.get_address() == whole.get_addr()
                 && p.get_size() == whole.get_size()
                 && p.get_type().is_some_and(|t| {
-                    matches!(t.get_metatype(), type_metatype::TYPE_PTR | type_metatype::TYPE_INT | type_metatype::TYPE_UINT)
+                    matches!(t.get_metatype(), type_metatype::TYPE_PTR
+                        | type_metatype::TYPE_INT
+                        | type_metatype::TYPE_UINT
+                        | type_metatype::TYPE_UNKNOWN)
                 })
         });
     if !stated || callee_reads_narrower(fc, data, whole) {

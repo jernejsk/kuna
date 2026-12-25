@@ -2965,7 +2965,7 @@ impl Translate for Sleigh {
     ) -> KunaResult<i32> {
         self.one_instruction_with_map(pcode, baseaddr, None, Some(assembly), Some(context))
     }
-    fn one_instruction_certified(
+    fn one_instruction_keyed(
         &self, pcode: &mut dyn PcodeEmit, baseaddr: &Address, context: &mut Option<Vec<u32>>,
     ) -> KunaResult<i32> {
         self.one_instruction_with_map(pcode, baseaddr, None, None, Some(context))

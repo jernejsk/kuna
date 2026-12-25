@@ -1466,9 +1466,9 @@ fn decompile_all(args: &mut Args, filters: &Filters) -> Result<AllRun, String> {
         if callee_first {
             eprintln!(
                 "note: --jobs decompiles without the callee-first order (option protoorder, on by \
-                 default), so call-argument types, and which globals and tables are arrays, can \
-                 differ from a serial run; add --option protoorder off to make the two \
-                 byte-identical"
+                 default), so call-argument types, which globals and tables are arrays, and \
+                 what a PLT stub passes on can differ from a serial run; add --option \
+                 protoorder off to make the two byte-identical"
             );
         }
         let inventory = prog.function_entries_canonical();
@@ -3016,6 +3016,7 @@ mod provenance_json_tests {
             object_location: None,
             callee_hints: Vec::new(),
             ranges: Vec::new(),
+            flow: None,
             synth: None,
             pointerargs: None,
             stdarg: false,

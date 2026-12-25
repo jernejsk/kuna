@@ -53,13 +53,22 @@ fn a_single_precision_split_value_bootstraps_through_its_piece() {
 }
 
 #[test]
-fn a_pure_integer_call_is_inert() {
-    // The body touches a `q` register, but the callee reads `x0` alone, which holds `a1 + 1`.
+fn a_pure_integer_call_bootstraps_nothing_and_passes_only_what_its_callee_reads() {
+    // The body touches a `q` register but passes only integers, so no callee is
+    // bootstrapped, with the option on or off. `ccw_intshelper` is
+    // `ldr w0,[x0]; ret`: with its recovered prototype stated, the q0 that
+    // `ccw_ints` loads is no argument of the call, which passes the pointer
+    // alone (it printed `ccw_intshelper(*a0,a1 + 1)`, the q0 load bound to the
+    // pointer parameter).
     let path = fixture();
-    let (out, err, code) = run(&["decompile", &path, "ccw_ints"]);
+    let (on, err, code) = run(&["decompile", &path, "ccw_ints"]);
     assert_eq!(code, 0, "{err}");
-    assert!(out.contains("ccw_intshelper((unsigned int *)(a1 + 1));"), "{out}");
-    assert!(!out.contains("double"), "{out}");
+    assert!(on.contains("ccw_intshelper((unsigned int *)(a1 + 1));"), "{on}");
+    let (off, err, code) = run(&["decompile", &path, "ccw_ints", "--option", "protoorder", "off"]);
+    assert_eq!(code, 0, "{err}");
+    for out in [&on, &off] {
+        assert!(!out.contains("double"), "{out}");
+    }
 }
 
 #[test]

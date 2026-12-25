@@ -409,7 +409,7 @@ fn reusable_lifts_require_local_reads_and_no_context_commits() {
         let mut ops = Ops::default();
         let mut certified = Some(vec![u32::MAX]);
         let actual = (&plain as &dyn Translate)
-            .one_instruction_certified(&mut ops, &addr(&plain, 0), &mut certified)
+            .one_instruction_keyed(&mut ops, &addr(&plain, 0), &mut certified)
             .unwrap();
         assert_eq!((actual, ops, &certified), (len, expected_ops, &key), "{spec}: {bytes:x?}");
         if let Some(key) = key {

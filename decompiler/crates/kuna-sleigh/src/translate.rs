@@ -569,8 +569,8 @@ pub trait Translate: RegisterLookup {
         self.one_instruction_with_assembly(pcode, assembly, baseaddr)
     }
 
-    /// The lift of `one_instruction_reusable` without assembly text.
-    fn one_instruction_certified(
+    /// The same certified lift without the assembly text.
+    fn one_instruction_keyed(
         &self,
         pcode: &mut dyn PcodeEmit,
         baseaddr: &Address,

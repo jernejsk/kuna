@@ -30,7 +30,16 @@ pub fn hold(fc: &mut FuncCallSpecs, data: &mut Funcdata) {
     let mut gaps: Vec<(Address, Option<int4>, bool)> = Vec::new();
     let mut taken: Vec<(Address, Option<int4>, bool)> = Vec::new();
     let mut held_slots = std::collections::BTreeSet::new();
+    // What a variadic function saves is a parameter only by the format it was called with.
+    let saves = data.kuna_callee_entry_dead(&entry).is_some_and(|callee| {
+        let registers = if fc.proto().has_model() { crate::p4_calls::kuna_passthrough::general_arg_registers(fc.proto().model()) } else { Vec::new() };
+        crate::p4_calls::kuna_calleereadarg::saves_the_rest(callee, &registers)
+    });
+    let on_stack = |at: &Address| at.get_space().is_some_and(|space| space.get_type() == kuna_base::space::spacetype::IPTR_SPACEBASE);
     for (at, size, _) in &stated.inputs {
+        if saves && on_stack(at) || !stated.arity_sound && stated.spilled.contains(at) {
+            break;
+        }
         let found = trial_at(fc, at);
         if let Some(trial) = found.map(|i| fc.active_input().get_trial(i)) {
             if trial.is_active() || trial.is_forwarded() {
@@ -62,13 +71,17 @@ pub fn hold(fc: &mut FuncCallSpecs, data: &mut Funcdata) {
         });
         // A list that fills the registers may be a variadic's, which stores them all.
         // A slot that the caller filled and the callee computes with is an argument, however many
-        // more the callee may have.
-        let pushed = at.get_space().is_some_and(|space| space.get_type() == kuna_base::space::spacetype::IPTR_SPACEBASE) && stated.used.contains(at);
+        // more the callee may have. One that it did not fill holds what an earlier call was handed.
+        let own = || found.and_then(given).is_some_and(|vn| vn.is_input());
+        if on_stack(at) && !data.kuna_stack_arg_stores().covers(fc.get_op(), at.get_offset() as i64, *size) && !own() {
+            break;
+        }
+        let pushed = on_stack(at) && stated.computed.contains(at);
         // gcc -Os reserves stack with `push {r0, r1, r4, lr}`, whatever `r1` holds.
         let stacked = data.kuna_callee_entry_dead(&entry).is_some_and(|callee| callee.stores_below_another(at, *size));
-        let computes = pushed || stated.arity_sound || stated.used.contains(at) || data.kuna_callee_entry_dead(&entry).is_some_and(|callee| callee.consumes_low_byte(at, *size));
+        let computes = pushed || stated.arity_sound || stated.computed.contains(at) || data.kuna_callee_entry_dead(&entry).is_some_and(|callee| callee.consumes_low_byte(at, *size));
         let reads = computes && (pushed || crate::p4_calls::kuna_entryreads::callee_takes(data, &entry, at, *size, true)
-            || stated.used.contains(at) || stated.arity_sound && (stated.idle.contains(at) && !stacked || crate::p4_calls::kuna_entryreads::overlaps(&stated.reads, at, *size)));
+            || stated.computed.contains(at) || stated.arity_sound && (stated.idle.contains(at) && !stacked || crate::p4_calls::kuna_entryreads::overlaps(&stated.reads, at, *size)));
         if !written || !reads {
             break;
         }

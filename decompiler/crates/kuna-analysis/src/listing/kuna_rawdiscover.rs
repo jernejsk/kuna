@@ -254,7 +254,7 @@ pub(super) fn endless_functions(arch: &Architecture, listing: &Listing) -> Vec<c
     if !arch.analysis_noreturn_propagate || !arch.analysis_noreturn_reach || kuna_dosexit::is_real_mode(&arch.archid) {
         return Vec::new();
     }
-    crate::analyzers::noreturn_propagate::propagate_endless_loops(listing)
+    crate::analyzers::noreturn_propagate::propagate_exits(listing, &[], true)
 }
 
 /// Measure the extents of mapped ARM32 `assertion_roots` that the partition
@@ -289,6 +289,8 @@ pub(super) fn measure_declared_roots(
         refs: Vec::new(),
         funcs: listing.funcs,
         stack_callback_refs: BTreeMap::new(),
+        pushed_code: BTreeMap::new(),
+        past_pushes: BTreeSet::new(),
         mode_runs: Vec::new(),
     };
     let evidence = Listing::build_raw_resuming(
