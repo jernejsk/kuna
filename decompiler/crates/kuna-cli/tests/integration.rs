@@ -1769,3 +1769,9 @@ mod default_value_cli;
 
 #[path = "import_argument_cli.rs"]
 mod import_argument_cli;
+
+#[path = "part_beside_whole_cli.rs"]
+mod part_beside_whole_cli;
+
+#[path = "own_register_cli.rs"]
+mod own_register_cli;
