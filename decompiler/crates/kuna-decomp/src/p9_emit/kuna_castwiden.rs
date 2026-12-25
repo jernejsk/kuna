@@ -397,6 +397,8 @@ pub(crate) fn operand_set(ic: &ImpliedCasts, p: &dyn PrintedForms, fd: &Funcdata
             promote(&t)
         }
         OpCode::CPUI_SUBPIECE if plain_int(&t) && p.truncation_is_cast(def) => promote(&t),
+        // `CONCAT22(a,b)` is unsigned, however it is spelled.
+        OpCode::CPUI_PIECE if t.get_size() == 4 => Some(UINT),
         OpCode::CPUI_COPY => inner(d),
         OpCode::CPUI_LOAD => match ic.def_type(p, fd, def, t.clone(), Some(reader)) {
             CType::Known(k) if plain_int(&k) => promote(&k),
@@ -413,7 +415,7 @@ pub(crate) fn operand_set(ic: &ImpliedCasts, p: &dyn PrintedForms, fd: &Funcdata
 pub(crate) fn prints_with_other_sign(ic: &ImpliedCasts, p: &dyn PrintedForms, fd: &Funcdata, vn: VarnodeId, ext: OpId) -> bool {
     let other = match fd.obank().get(ext).map(|op| op.code()) {
         Some(OpCode::CPUI_INT_ZEXT) => INT,
-        Some(OpCode::CPUI_INT_SEXT) => UINT,
+        Some(OpCode::CPUI_INT_SEXT | OpCode::CPUI_INT_SRIGHT) => UINT,
         _ => return false,
     };
     let Some(v) = fd.vbank().get(vn) else { return false };

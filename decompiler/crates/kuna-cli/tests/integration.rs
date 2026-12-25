@@ -1706,3 +1706,6 @@ mod returned_whole_cli;
 
 #[path = "two_returns_cli.rs"]
 mod two_returns_cli;
+
+#[path = "unsigned_product_cli.rs"]
+mod unsigned_product_cli;
