@@ -2810,6 +2810,8 @@ that quotient. `RuleDivOpt` substitutes `(x / 3) * 2` only when the same
 `x / 3` node precedes it in the same basic block; the ordinary term collection
 and `RuleModOpt` rules can then recover `x % 3`. Other masks, reciprocals, widths, wide divisions, and
 multiply-without-a-matching-quotient forms are declined.
+(kuna) A divisor that the signed type of `x` cannot hold is refused: the sign of
+`x * 0xc22e4507` is no quotient (`kuna-cli/tests/sign_of_product_cli.rs`).
 
 A signed division by a power of two rounds toward zero by adding `2^n - 1` to
 a negative dividend before the arithmetic shift. When the compiler makes that

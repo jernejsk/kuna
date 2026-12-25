@@ -1724,3 +1724,5 @@ mod leftover_remainder_cli;
 
 #[path = "shifted_index_cli.rs"]
 mod shifted_index_cli;
+#[path = "sign_of_product_cli.rs"]
+mod sign_of_product_cli;
