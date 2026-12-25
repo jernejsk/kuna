@@ -5147,6 +5147,19 @@ impl JumpBasicModel {
         self.builds(fd, indop, &rows.addresses)
     }
 
+    /// The first of this model's values that leads to each of `rows`.
+    fn values_of(&self, fd: &Funcdata, indop: OpId, rows: &[Address]) -> Option<Vec<uintb>> {
+        let mut addresses = Vec::new();
+        self.build_addresses_basic(fd, indop, &mut addresses, None, None).ok()?;
+        let mut range = self.jrange().clone_box();
+        let (mut values, mut more) = (Vec::new(), range.initialize_for_reading());
+        while more && values.len() < addresses.len() {
+            values.push(range.get_value());
+            more = range.next().ok()?;
+        }
+        rows.iter().map(|row| addresses.iter().position(|at| at == row).and_then(|at| values.get(at).copied())).collect()
+    }
+
     /// Whether this model's own values give the table `rows`.
     fn builds(&self, fd: &Funcdata, indop: OpId, rows: &[Address]) -> bool {
         let mut addresses = Vec::new();
@@ -6153,6 +6166,8 @@ pub struct JumpTable {
     kuna_guard_count: int4,
     /// Block out-edge corresponding to last entry in the address table.
     last_block: int4,
+    /// (kuna) The value of a selector that is always the same, which the first stage left out.
+    known_labels: Vec<uintb>,
     /// Number of times recovery attempted on \b this table (C++ `recoverCount`).
     recover_count: int4,
     /// Display format for integer \e case values (C++ `displayFormat`).
@@ -6229,6 +6244,7 @@ impl JumpTable {
             default_block: -1,
             kuna_guard_count: 0,
             last_block: -1,
+            known_labels: Vec::new(),
             recover_count: 0,
             display_format: 0,
             partial_table: false,
@@ -6278,6 +6294,7 @@ impl JumpTable {
             default_block: -1,
             kuna_guard_count: 0,
             last_block: op2.last_block,
+            known_labels: op2.known_labels.clone(),
             recover_count: op2.recover_count,
             display_format: op2.display_format,
             partial_table: op2.partial_table,
@@ -7379,6 +7396,15 @@ impl JumpTable {
         }
         // A selector that is always 6 leaves the flow one address and no variable. Where a later
         // stage filled in the rest of the table, the current model labels it.
+        // Where no stage did, it says which value leads to the one row.
+        let known = self.jmodel.as_ref().zip(self.indirect).filter(|_| rows.is_none() && self.addresstable.len() == 1).and_then(|(model, indop)| {
+            let model = model.as_any().downcast_ref::<JumpBasicModel>()?;
+            self.origmodel.as_ref().filter(|orig| orig.as_any().downcast_ref::<JumpBasicModel>().is_none())?;
+            model.values_of(fd, indop, &self.addresstable)
+        });
+        if let Some(known) = known {
+            self.known_labels = known;
+        }
         if rows.is_none()
             && self.origmodel.as_ref().is_some_and(|model| model.get_table_size() != self.addresstable.len() as int4)
             && self.jmodel.as_ref().zip(self.indirect).and_then(|(m, op)| Some((m.as_any().downcast_ref::<JumpBasicModel>()?, op)))
@@ -7578,6 +7604,10 @@ impl JumpTable {
                 r
             };
             self.jmodel = Some(model);
+            if res.is_err() && self.label.is_empty() && self.known_labels.len() == self.addresstable.len() {
+                self.label = std::mem::take(&mut self.known_labels);
+                return Ok(());
+            }
             res?;
         } else {
             // Trivial fallback (jumptable.cc:2878): the model could not be

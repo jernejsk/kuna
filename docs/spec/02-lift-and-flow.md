@@ -2879,7 +2879,8 @@ the case targets.
    it (`jumptable.rs (reordered_rows)`, `kuna-cli/tests/reordered_rows_cli.rs`).
    Where the selector is always 6, the flow finds one address and no variable. Once a later
    stage has filled in the other rows, the finished function's model gives the labels
-   (`kuna-cli/tests/known_selector_cli.rs`).
+   (`kuna-cli/tests/known_selector_cli.rs`). Where no later stage did, the model says which value
+   leads to the one row (`jumptable.rs (values_of)`, `kuna-cli/tests/one_row_cli.rs`).
    When no candidate proves a domain (the index takes more values than the
    budget, or the map is not read-only), the selector keeps its whole range,
    but the table still cannot run through the map: the map's bytes are
