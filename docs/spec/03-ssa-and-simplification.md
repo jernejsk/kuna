@@ -2567,6 +2567,8 @@ Where the mask bounded a jump table's index, the joined parts bound it now
 (`jumptable.rs (JumpBasic::get_max_value)`); `kuna-cli/tests/masked_parts_cli.rs` pins it.
 So they do where one path of several puts the index together (`kuna_phibound.rs
 (merged_bound)`, `kuna-cli/tests/merged_parts_cli.rs`).
+What a shift or a division by a constant leaves of a value bounds it too (`cut_down`,
+`kuna-cli/tests/shifted_index_cli.rs`).
 
 `RuleAndMask` and `RuleHighOrderAnd` drop an `INT_AND` whose mask clears
 only bits its input already has clear, and fold `(V + c) & mask` into
