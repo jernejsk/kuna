@@ -20,9 +20,10 @@
 //! A caller that itself reads only part of a register it never writes and hands it on
 //! loses the rest too: `movzwl %si,%eax; ..; call g` passed `(unsigned short)a1` to a `g`
 //! that reads `esi`. Where the callee's recovered parameter is the wider register,
-//! [`widen_to_callee`] makes that the caller's incoming value.
+//! [`widen_to_callee`] makes that the caller's incoming value. A branch on `a0 == 0` for
+//! such a part says nothing about the rest, so [`callee_reads_more`] keeps the 0 out of the call.
 
-use crate::context::VarnodeId;
+use crate::context::{OpId, VarnodeId};
 use crate::dtype::{type_class, type_metatype};
 use crate::fspec::FuncCallSpecs;
 use crate::funcdata::Funcdata;
@@ -142,6 +143,29 @@ pub fn widen_to_callee(data: &mut Funcdata) -> int4 {
     changed
 }
 
+/// Is `vn` part of an incoming register that `call` hands on in place, to a callee that was
+/// recovered to read more of it?
+pub fn callee_reads_more(data: &Funcdata, call: OpId, vn: VarnodeId) -> bool {
+    let Some(part) = data.vbank().get(vn) else { return false };
+    let cut_from_input = || {
+        let def = data.obank().get(part.get_def()?).filter(|def| def.code() == OpCode::CPUI_SUBPIECE)?;
+        data.vbank().get(def.get_in(0)?).map(|whole| whole.is_input() && whole.get_addr() == part.get_addr())
+    };
+    if !part.is_input() && cut_from_input() != Some(true) {
+        return false;
+    }
+    let Some(fc) = (0..data.num_calls()).map(|at| data.get_call_specs(at)).find(|fc| fc.get_op() == call) else { return false };
+    if fc.get_entry_address().is_invalid() || fc.proto().is_input_locked() {
+        return false;
+    }
+    let Some(slot) = data.obank().get(call).map(|op| op.get_slot(vn)) else { return false };
+    let trials = fc.active_input();
+    let in_place = (0..trials.get_num_trials()).map(|i| trials.get_trial(i)).any(|trial| trial.get_slot() == slot && trial.get_address() == part.get_addr());
+    in_place && data.kuna_protoorder_types(fc.get_entry_address()).is_some_and(|stated| {
+        stated.inputs.iter().any(|(at, width, _)| at == part.get_addr() && *width > part.get_size())
+    })
+}
+
 /// Pass the halves of a pushed 8-byte value apart where the callee was recovered with a
 /// parameter of 4 bytes in the place of the first. `mul; push %edx; push %eax` looks like one
 /// `unsigned long long`, and every argument after it would be read one place too early.
@@ -183,12 +207,12 @@ pub fn split_to_callee(data: &mut Funcdata) -> int4 {
 }
 
 /// The low `width` bytes of `all`, taken in front of `call`.
-fn low_part(data: &mut Funcdata, all: VarnodeId, width: int4, call: crate::context::OpId) -> Option<VarnodeId> {
+fn low_part(data: &mut Funcdata, all: VarnodeId, width: int4, call: OpId) -> Option<VarnodeId> {
     part(data, all, 0, width, call)
 }
 
 /// The `width` bytes of `all` above the lowest `skip`, taken in front of `call`.
-fn part(data: &mut Funcdata, all: VarnodeId, skip: u64, width: int4, call: crate::context::OpId) -> Option<VarnodeId> {
+fn part(data: &mut Funcdata, all: VarnodeId, skip: u64, width: int4, call: OpId) -> Option<VarnodeId> {
     let at = data.obank().get(call)?.get_addr().clone();
     let cut = data.new_op(2, at);
     data.op_set_opcode_code(cut, OpCode::CPUI_SUBPIECE);

@@ -1778,3 +1778,6 @@ mod narrow_result_shift_cli;
 
 #[path = "own_register_cli.rs"]
 mod own_register_cli;
+
+#[path = "tested_part_cli.rs"]
+mod tested_part_cli;
