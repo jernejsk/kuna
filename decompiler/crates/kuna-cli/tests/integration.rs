@@ -1757,3 +1757,6 @@ mod negative_index_cli;
 
 #[path = "unlabelled_row_cli.rs"]
 mod unlabelled_row_cli;
+
+#[path = "loop_counter_switch_cli.rs"]
+mod loop_counter_switch_cli;
