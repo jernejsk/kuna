@@ -2907,7 +2907,11 @@ classified:
   `edx`) and the vector registers too, through the callee's own calls, and takes a push
   for a read when this function set the register. A callee of two instructions, `mov
   eax,-260; ret`, is no stub here, and a later call with a stated prototype is a reader
-  (`reader_reads`). `kuna-cli/tests/kept_registers_cli.rs` pins these.
+  (`reader_reads`). `kuna-cli/tests/kept_registers_cli.rs` pins these. So is a call of an import,
+  which has no body to read, where another call of the same import loads the register for it
+  (`loaded_at_another_call`), and the scan follows the rows of a switch. What else the
+  function does with such a value does not count against the argument (`kept_for_import`)
+  (`kuna-cli/tests/import_argument_cli.rs`).
 
   (kuna) A tail call's stack arguments stand where the caller's own came in,
   outside the caller's local range, and `checkInputTrialUse` refuses what lies

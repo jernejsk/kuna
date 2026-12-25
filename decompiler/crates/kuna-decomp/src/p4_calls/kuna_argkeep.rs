@@ -457,6 +457,8 @@ fn scan_forward(
                         live = 0;
                     }
                 }
+                // The cases of a switch are read as any other branch.
+                OpCode::CPUI_BRANCHIND if o.get_parent().is_some_and(|block| data.bblocks_ref().block(block).size_out() > 0) => {}
                 OpCode::CPUI_CALLIND | OpCode::CPUI_CALLOTHER | OpCode::CPUI_RETURN | OpCode::CPUI_BRANCHIND => {
                     live = 0;
                     break;
@@ -888,11 +890,60 @@ pub fn reader_reads(data: &Funcdata, fc: &FuncCallSpecs, addr: &Address, size: i
             .filter_map(|i| fc.proto().get_param(i))
             .any(|parameter| holds(&parameter.get_address(), parameter.get_size()));
     }
+    let Some(dead) = readable_body(data, fc).and_then(|entry| data.kuna_callee_entry_dead(entry)) else {
+        // The load is gone once its constant stands in the call; the scan has seen it.
+        return data.kuna_argkeep_is_reader(fc.get_op()) || loaded_at_another_call(data, fc, addr, size);
+    };
     let Some(entry) = local_callee(fc) else { return false };
-    let Some(dead) = data.kuna_callee_entry_dead(entry) else { return false };
     dead.prefix_reads_low_byte(addr, size)
         || (!dead.proves_read(addr, size)
             && data.kuna_callee_entry_through(entry).is_some_and(|t| t.proves_input(addr, size)))
+}
+
+/// Is `reader` a call of an import that takes `[addr, addr+size)`, kept for it over an earlier
+/// call ([`seed`])? What else the function does with the value says nothing then.
+pub fn kept_for_import(data: &Funcdata, reader: OpId, addr: &Address, size: int4) -> bool {
+    data.kuna_argkeep_is_reader(reader)
+        && data.get_call_specs_index(reader).map(|i| data.get_call_specs(i)).is_some_and(|fc| readable_body(data, fc).is_none())
+        && (0..data.num_calls()).any(|i| scanned_to(data, data.get_call_specs(i).get_op(), addr, size, reader))
+}
+
+/// The entry of a local callee of which at least one instruction was read.
+fn readable_body<'a>(data: &Funcdata, fc: &'a FuncCallSpecs) -> Option<&'a Address> {
+    local_callee(fc).filter(|entry| data.kuna_callee_ret_writes(entry).is_none_or(|w| w.instruction_count() > 0))
+}
+
+/// Does another call of the same import load `[addr, addr+size)` for it: a write in front of
+/// the call that nothing in between reads? The import has no body to ask.
+fn loaded_at_another_call(data: &Funcdata, fc: &FuncCallSpecs, addr: &Address, size: int4) -> bool {
+    let entry = fc.get_entry_address();
+    let Some(space) = addr.get_space().filter(|_| !entry.is_invalid()) else { return false };
+    let (start, end) = (addr.get_offset(), addr.get_offset() + size.max(0) as u64);
+    let touches = |vn: VarnodeId| data.vbank().get(vn).is_some_and(|vn| {
+        vn.get_space().get_index() == space.get_index() && vn.get_offset() < end && start < vn.get_offset() + vn.get_size().max(0) as u64
+    });
+    (0..data.num_calls()).map(|i| data.get_call_specs(i)).filter(|other| other.get_op() != fc.get_op() && other.get_entry_address() == entry).any(|other| {
+        let mut at = data.op_previous_op(other.get_op());
+        let mut read_at: Option<&Address> = None;
+        for _ in 0..MAX_SCAN_OPS {
+            let Some(op) = at.and_then(|id| data.obank().get(id)).filter(|op| !op.is_call()) else { return false };
+            if read_at.is_some_and(|read| read != op.get_addr()) {
+                return false;
+            }
+            if op.get_out().is_some_and(touches) {
+                // `umull r2,r1,..` for `r1` loads nothing into `r2`.
+                return !data.obank().iter_at(op.get_addr()).filter_map(|(_, id)| data.obank().get(id)?.get_out()).any(|out| {
+                    !touches(out) && data.vbank().get(out).is_some_and(|out| out.get_space().get_index() == space.get_index() && out.get_size() >= size.min(4))
+                });
+            }
+            // The flags that the loading instruction sets are its own reads.
+            if (0..op.num_input()).filter_map(|slot| op.get_in(slot)).any(touches) {
+                read_at = Some(op.get_addr());
+            }
+            at = at.and_then(|id| data.op_previous_op(id));
+        }
+        false
+    })
 }
 
 /// Does the value `vn`, read by the direct call `call` in `[addr, addr+size)`,

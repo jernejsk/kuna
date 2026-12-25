@@ -1757,3 +1757,6 @@ mod negative_index_cli;
 
 #[path = "unlabelled_row_cli.rs"]
 mod unlabelled_row_cli;
+
+#[path = "import_argument_cli.rs"]
+mod import_argument_cli;
