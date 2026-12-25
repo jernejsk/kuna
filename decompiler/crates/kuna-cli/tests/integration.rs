@@ -1757,3 +1757,6 @@ mod negative_index_cli;
 
 #[path = "unlabelled_row_cli.rs"]
 mod unlabelled_row_cli;
+
+#[path = "default_value_cli.rs"]
+mod default_value_cli;
