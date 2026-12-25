@@ -2886,7 +2886,8 @@ the case targets.
    of the selector reaches has no label (`kuna-cli/tests/unlabelled_row_cli.rs`).
    Upstream takes an index behind a signed check for positive. Where the index is masked, the
    mask gives the rows: for `x <= 5`, `x & 7` has 8, and -1 takes the last
-   (`find_smallest_normal`, `kuna-cli/tests/negative_index_cli.rs`).
+   (`find_smallest_normal`, `kuna-cli/tests/negative_index_cli.rs`). The counter of a
+   loop is taken for positive as before (`kuna-cli/tests/loop_counter_switch_cli.rs`).
    When no candidate proves a domain (the index takes more values than the
    budget, or the map is not read-only), the selector keeps its whole range,
    but the table still cannot run through the map: the map's bytes are

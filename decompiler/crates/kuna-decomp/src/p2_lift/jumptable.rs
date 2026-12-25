@@ -2455,7 +2455,9 @@ impl JumpBasicModel {
             let vni = self.path_meld.get_varnode(i as int4);
             let assumed = self.calc_range(fd, vni, &mut rng);
             // (kuna) `x & 7` is known to have 8 rows, and `x <= 5` lets -1 pass, which is row 7.
-            let masked = assumed && JumpBasic::get_max_value(fd, self.path_meld.get_varnode(self.varnode_index)) != 0;
+            // A counter that a loop starts at 0 is not negative.
+            let counter = fd.vbank().get(vni).and_then(|v| v.get_def()).and_then(|def| fd.obank().get(def)).is_some_and(|def| def.code() == OpCode::CPUI_MULTIEQUAL);
+            let masked = assumed && !counter && JumpBasic::get_max_value(fd, self.path_meld.get_varnode(self.varnode_index)) != 0;
             // (kuna) Constants that select a row bound the table. One that is jumped to does not.
             if rng.get_size() > maxsize.min(0xffff) && self.path_meld.is_load_in_path(fd, i as int4) {
                 if let Some(top) = crate::p2_lift::kuna_phibound::merged_constants(fd, vni).and_then(|values| values.last().copied()) {
@@ -6729,6 +6731,9 @@ impl JumpTable {
     /// Force a given basic-block to be a switch destination
     /// (C++ `JumpTable::addBlockToSwitch`, `jumptable.cc:2663`).
     pub fn add_block_to_switch(&mut self, fd: &Funcdata, bl: BlockId, lab: uintb) -> KunaResult<()> {
+        // (kuna) A row behind the bounds check of a selector that is always 7 has no label:
+        // nothing jumps there.
+        self.label.resize(self.addresstable.len(), NO_LABEL);
         self.addresstable.push(block_get_start(&fd.bblocks_ref().arena, bl));
         let parent = fd
             .obank()
@@ -7642,10 +7647,6 @@ impl JumpTable {
             if res.is_err() && self.label.is_empty() && self.known_labels.len() == self.addresstable.len() {
                 self.label = std::mem::take(&mut self.known_labels);
                 return Ok(());
-            }
-            if res.is_err() && self.label.is_empty() {
-                // A row behind the bounds check of a selector that is always 7: nothing jumps there.
-                self.label = vec![NO_LABEL; self.addresstable.len()];
             }
             res?;
         } else {
