@@ -1757,3 +1757,6 @@ mod negative_index_cli;
 
 #[path = "unlabelled_row_cli.rs"]
 mod unlabelled_row_cli;
+
+#[path = "lost_carry_cli.rs"]
+mod lost_carry_cli;
