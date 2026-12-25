@@ -1402,7 +1402,7 @@ fn claim_untouched_registers_mode(data: &mut Funcdata, pass: ClaimPass) {
                 }
             }
             let Some(size) = stated_width(data, data.get_call_specs(idx), &addr, stated_size) else { continue };
-            if !no_hole_before(data, &stated, pos, &claims) {
+            if !no_hole_before(data, &entry, &stated, pos, &claims) {
                 continue;
             }
             if data.get_call_specs(idx).active_input().which_trial(&addr, stated_size) >= 0 {
@@ -1562,7 +1562,7 @@ fn own_input_varnode(data: &Funcdata, addr: &Address, size: int4) -> Option<Varn
 /// no join, indirect call or entry in between ([`producing_call`]): the
 /// storage the earlier callee's own recovery returns in. A register no op of
 /// the function touches reaches `op` holding exactly that value.
-fn fed_result(data: &Funcdata, op: OpId) -> Option<(Address, int4)> {
+pub(crate) fn fed_result(data: &Funcdata, op: OpId) -> Option<(Address, int4)> {
     let call = producing_call(data, op)?;
     let fc = data.get_call_specs(data.get_call_specs_index(call)?);
     let entry = fc.get_entry_address();
@@ -1622,16 +1622,32 @@ fn forwarded_call_result(data: &Funcdata, op: OpId, vn: VarnodeId, addr: &Addres
 /// forwards `rdx`, and rendered `void overrec(unsigned long *a0,unsigned long
 /// a1,long a2)` against the call site `overrec(v1)`.
 ///
+/// Where the function reads an argument register behind the one claimed, that one is a
+/// parameter in any case: `mov r0,r2; bl f` hands on `r1` where `f` reads both, or states
+/// `r0` without using it.
+///
 /// The evidence is one-sided, as everywhere this walk is read: a body the walk
 /// cannot settle keeps the claim.
-fn no_hole_before(data: &Funcdata, stated: &[(Address, int4)], pos: usize, claims: &[PassThroughClaim]) -> bool {
+fn no_hole_before(data: &Funcdata, entry: &Address, stated: &[(Address, int4)], pos: usize, claims: &[PassThroughClaim]) -> bool {
     if pos == 0 {
         return true;
     }
     let Some(facts) = data.kuna_callee_entry_dead(data.get_address()) else { return true };
+    // Reads this function an argument register behind this one? Then this one is a parameter.
+    let place = general_arg_registers_of(data);
+    let own = place.iter().position(|(a, _)| *a == stated[pos].0).is_some_and(|at| {
+        place[at + 1..].iter().any(|(a, sz)| touched(data, a, *sz) && facts.reads_low_byte(a, *sz, false, true))
+    });
+    let listed = |a: &Address| data.kuna_protoorder_types(entry).is_some_and(|types| types.arity_sound && types.unread.contains(a));
     stated[..pos]
         .iter()
-        .all(|(a, sz)| overlaps_claim(claims, a, *sz) || !facts.proves_dead(a, *sz))
+        .all(|(a, sz)| overlaps_claim(claims, a, *sz) || !facts.proves_dead(a, *sz) || !touched(data, a, *sz) || own && (crate::kuna_entryreads::callee_takes(data, entry, a, *sz, true) || listed(a)))
+}
+
+/// The general-purpose argument registers of the function's own model.
+fn general_arg_registers_of(data: &Funcdata) -> Vec<(Address, int4)> {
+    let proto = data.get_func_proto();
+    if proto.has_model() { general_arg_registers(proto.model()) } else { Vec::new() }
 }
 
 /// How many blocks [`producing_call`] walks back from a RETURN.

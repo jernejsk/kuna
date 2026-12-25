@@ -1760,3 +1760,9 @@ mod unlabelled_row_cli;
 
 #[path = "import_argument_cli.rs"]
 mod import_argument_cli;
+
+#[path = "given_arguments_cli.rs"]
+mod given_arguments_cli;
+
+#[path = "unused_place_cli.rs"]
+mod unused_place_cli;
