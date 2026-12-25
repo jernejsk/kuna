@@ -1728,3 +1728,5 @@ mod shifted_index_cli;
 mod sign_of_product_cli;
 #[path = "byte_beside_bool_cli.rs"]
 mod byte_beside_bool_cli;
+#[path = "five_or_nothing_cli.rs"]
+mod five_or_nothing_cli;
