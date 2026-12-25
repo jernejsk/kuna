@@ -972,6 +972,16 @@ an entry decoded at the wrong address all decode to, and they write nothing but
 the stack pointer and the program counter; reading one as a promise about `RAX`
 deletes the call results the rest of a function is built on.
 
+**The upper half set in front of the call.** i386 returns 64 bits in `EDX:EAX`, and gcc's
+`-fipa-ra` sets `EDX` first where the callee leaves it alone: `mov $5,%edx; call g; ret`.
+`EDX` was killed by the call, and the function lost both halves: `g(); return v1;`. The
+register now keeps its value over the call when the callee neither writes nor reads it, and
+nothing between the instruction that sets it and the RETURN reads it
+(`kuna_calleeretpreserves.rs (set_for_return)`). A read makes it scratch, such as the address
+of a store. Where nothing sets `EDX` and only the RETURN seems to read it, the call returns
+`EAX` alone (`funcdata_callsite.rs (build_output_from_trials)`).
+`kuna-cli/tests/upper_half_first_cli.rs` pins it.
+
 **The first return register of a pair.** ARM returns 64 bits in `r0:r1`, so `r1` is
 return storage and a scratch register, and a leaf that uses `r1` did not count as a void
 helper: `leaf(p); next(p);`, compiled with `r0` loaded once, printed as `next(leaf(p))`.

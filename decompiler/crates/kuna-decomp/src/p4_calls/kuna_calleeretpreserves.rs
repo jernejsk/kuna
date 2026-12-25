@@ -133,6 +133,7 @@ use kuna_base::address::Address;
 use kuna_base::marshal::ElementId;
 use kuna_base::space::spacetype;
 use kuna_base::types::int4;
+use kuna_num::opcodes::OpCode;
 use kuna_num::pcoderaw::VarnodeData;
 
 use crate::funcdata::Funcdata;
@@ -164,9 +165,80 @@ pub fn callee_preserves_return_storage(
         Containment::NoContainment if undeclared_model_output(fc, addr, size) => {
             untouched_summary(data, fc, addr, size).is_some_and(|w| returns_elsewhere(data, fc, w, addr, size))
         }
+        Containment::ContainsUnjustified if set_for_return(data, fc, addr, size) => {
+            untouched_summary(data, fc, addr, size).is_some_and(|w| returns_elsewhere(data, fc, w, addr, size))
+        }
         _ => false,
     }
 }
+
+/// Is `[addr, addr+size)` the upper register of a pair the convention returns one value in,
+/// `EDX` of `EDX:EAX`, and does the function set it in front of the call for its own RETURN?
+/// gcc's `-fipa-ra` does so over a callee that leaves it alone: `xor %edx,%edx; call g; ret`.
+///
+/// Neither the callee nor anything up to the RETURN may read that value, which would make it
+/// an argument or scratch.
+fn set_for_return(data: &Funcdata, fc: &FuncCallSpecs, addr: &Address, size: int4) -> bool {
+    let upper = |join: &kuna_base::space::JoinRecord| {
+        join.num_pieces() == 2 && join.get_piece(0).get_addr() == *addr && join.get_piece(0).size as int4 == size
+    };
+    if !fc.proto().model().output().get_entry().iter().filter_map(|entry| entry.get_join_record()).any(|join| upper(join))
+        || !crate::p4_calls::kuna_unreadplace::never_taken(data, fc.get_entry_address(), addr, size)
+    {
+        return false;
+    }
+    let hits = |vn: Option<crate::context::VarnodeId>| {
+        vn.and_then(|vn| data.vbank().get(vn)).is_some_and(|v| {
+            !v.is_constant() && (addr.overlap(0, v.get_addr(), v.get_size()) >= 0 || v.get_addr().overlap(0, addr, size) >= 0)
+        })
+    };
+    let placed = |op: &crate::op::PcodeOp| matches!(op.code(), OpCode::CPUI_INDIRECT | OpCode::CPUI_MULTIEQUAL);
+    let reads = |op: &crate::op::PcodeOp| (0..op.num_input()).any(|slot| hits(op.get_in(slot)));
+    // Down to the RETURN.
+    let Some(mut block) = data.obank().get(fc.get_op()).and_then(|call| call.get_parent()) else { return false };
+    let mut at = data.obank().get(fc.get_op()).and_then(|call| call.basic_neighbours().1);
+    let mut blocks = 0;
+    loop {
+        let Some(op) = at.and_then(|op| data.obank().get(op)) else {
+            let from = data.bblocks_ref().block(block);
+            if from.size_out() != 1 || blocks == RETURN_BLOCKS {
+                return false;
+            }
+            (block, blocks) = (from.get_out(0), blocks + 1);
+            at = data.bb_op_head(block);
+            continue;
+        };
+        if op.code() == OpCode::CPUI_RETURN {
+            break;
+        }
+        if op.is_call() || !placed(op) && (reads(op) || hits(op.get_out())) {
+            return false;
+        }
+        at = op.basic_neighbours().1;
+    }
+    // Up to the instruction that sets it.
+    let mut read_at: Vec<Address> = Vec::new();
+    let mut at = data.op_previous_op(fc.get_op());
+    while let Some(op) = at.and_then(|op| data.obank().get(op)) {
+        if op.is_call() {
+            return false;
+        }
+        if !placed(op) {
+            if hits(op.get_out()) {
+                return read_at.iter().all(|pc| pc == op.get_addr())
+                    && !crate::kuna_retinputhalf::writes_stack_pointer(data, op.get_addr());
+            }
+            if reads(op) {
+                read_at.push(op.get_addr().clone());
+            }
+        }
+        at = op.basic_neighbours().0;
+    }
+    false
+}
+
+/// How many blocks [`set_for_return`] follows from a call to its RETURN.
+const RETURN_BLOCKS: u32 = 4;
 
 /// Is `[addr, addr+size)` a register the ABI model returns values in that a
 /// locked non-void declaration leaves out -- MIPS `$v1` beside a declared

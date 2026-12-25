@@ -1766,3 +1766,6 @@ mod given_arguments_cli;
 
 #[path = "unused_place_cli.rs"]
 mod unused_place_cli;
+
+#[path = "upper_half_first_cli.rs"]
+mod upper_half_first_cli;
