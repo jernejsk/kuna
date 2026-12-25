@@ -1387,6 +1387,10 @@ have its top bit set, a widening prints the type it extends from as well,
 An arithmetic shift asks the same of what it shifts: `(int)(a * (b | 0xff00)) >> 7`
 (`printc.rs (op_resigned_shift)`, `kuna-cli/tests/unsigned_product_cli.rs`).
 
+(kuna) The sign extension of a value of 3, 5, 6 or 7 bytes prints as shifts, `(int)(x << 8) >> 8`
+(`printc.rs (odd_sign_extension)`). C has no such integer: `undefined3` is an `unsigned int`, and
+`(int)CONCAT12(a,b)` lost the sign. `kuna-cli/tests/odd_sign_extension_cli.rs` pins it.
+
 (kuna) A sum in place takes the sign of its terms, so `SUB168(x * m,8) + x >> 6` casts the
 piece as well (`read_signed`). `kuna-cli/tests/signed_sum_cli.rs` pins it.
 
