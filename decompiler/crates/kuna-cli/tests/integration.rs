@@ -1706,3 +1706,6 @@ mod returned_whole_cli;
 
 #[path = "two_returns_cli.rs"]
 mod two_returns_cli;
+
+#[path = "wide_hand_on_cli.rs"]
+mod wide_hand_on_cli;
