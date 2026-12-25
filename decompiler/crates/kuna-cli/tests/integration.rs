@@ -1721,3 +1721,6 @@ mod one_row_cli;
 
 #[path = "leftover_remainder_cli.rs"]
 mod leftover_remainder_cli;
+
+#[path = "dropped_check_cli.rs"]
+mod dropped_check_cli;
