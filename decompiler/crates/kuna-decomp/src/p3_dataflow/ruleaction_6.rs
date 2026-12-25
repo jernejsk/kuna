@@ -1767,7 +1767,8 @@ fn loses_carry(data: &Funcdata, x: VarnodeId, width: int4, factor: &[u64; 2], n:
     !divides(0)
         && !(!readers.is_empty()
             && readers.iter().all(|&reader| {
-                matches!(code(data, reader), OpCode::CPUI_INT_RIGHT | OpCode::CPUI_INT_SRIGHT)
+                // `RuleDivOpt` takes no arithmetic shift of an unsigned product: `RuleSignShift` makes one of `>> 15`.
+                (code(data, reader) == OpCode::CPUI_INT_RIGHT || signed && code(data, reader) == OpCode::CPUI_INT_SRIGHT)
                     && is_const(data, in_vn(data, reader, 1))
                     && divides(offset(data, in_vn(data, reader, 1)))
             }))

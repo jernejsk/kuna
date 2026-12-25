@@ -4726,7 +4726,9 @@ the sign of a `short` became `V s>> 7`. And `V + (V * m >> 32)`, the 33-bit reci
 has. It is right as a step to the division `RuleDivOpt` makes of it, so it is formed only
 where that rule can match every reader, or where no value of `V` reaches the carry
 (`loses_carry`). `kuna-cli/tests/reciprocal_carry_cli.rs` pins an ARM division whose last
-shift is predicated.
+shift is predicated. `RuleDivOpt` takes no arithmetic shift of an unsigned product, and
+`RuleSignShift` makes one where only the top bit is read: `x / 25 >> 11` of an `unsigned
+short` lost that bit (`kuna-cli/tests/lost_carry_cli.rs`).
 `imul %rdi` multiplies `rax`, so the magic number of a 64-bit division may be the first
 factor (`extended_factor`). `kuna-cli/tests/signed_long_division_cli.rs` pins `x / 100`.
 A signed `x` can lose the carry as well: `x - (-x >> 31)` of a `short` is no `x * 0x7fffffff >> 31`.
