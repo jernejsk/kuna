@@ -67,7 +67,7 @@ pub(crate) fn merged_bound(fd: &Funcdata, vn: VarnodeId) -> Option<uintb> {
                 return None;
             }
         } else {
-            top = top.max(Some(masked(fd, vn).or_else(|| constant_less_masked(fd, vn)).or_else(|| JumpBasic::masked_parts(fd, vn))?));
+            top = top.max(Some(masked(fd, vn).or_else(|| constant_less_masked(fd, vn)).or_else(|| JumpBasic::masked_parts(fd, vn)).or_else(|| cut_down(fd, vn))?));
         }
     }
     top.map(|top: uintb| top.max(fixed)).filter(|&top| top <= MAX_BOUND)
@@ -128,6 +128,17 @@ fn zero(fd: &Funcdata, mut vn: VarnodeId) -> bool {
         }
     }
     false
+}
+
+/// The highest value of `vn`, `x >> #n` or `x / #n` of what `x` can hold.
+pub(crate) fn cut_down(fd: &Funcdata, vn: VarnodeId) -> Option<uintb> {
+    let op = fd.obank().get(fd.vbank().get(vn)?.get_def()?)?;
+    if op.code() == OpCode::CPUI_INT_ZEXT {
+        return cut_down(fd, op.get_in(0)?);
+    }
+    let by = constant(fd, op.get_in(1).filter(|_| matches!(op.code(), OpCode::CPUI_INT_RIGHT | OpCode::CPUI_INT_DIV))?)?;
+    let most = kuna_base::address::coveringmask(fd.vbank().get(op.get_in(0)?)?.get_nz_mask());
+    if op.code() == OpCode::CPUI_INT_DIV { most.checked_div(by) } else { Some(most.checked_shr(by as u32).unwrap_or(0)) }
 }
 
 /// `m` when `vn` is `x & #m`.

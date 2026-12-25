@@ -1966,7 +1966,7 @@ impl JumpBasic {
             } else {
                 max_value = crate::p2_lift::kuna_phibound::merged_bound(fd, vn).map_or(0, |top| top + 1);
             }
-        } else if let Some(top) = Self::masked_parts(fd, vn) {
+        } else if let Some(top) = Self::masked_parts(fd, vn).or_else(|| crate::p2_lift::kuna_phibound::cut_down(fd, vn).filter(|&top| top < 0xff)) {
             max_value = top.wadd(1) & kuna_base::address::calc_mask(v.get_size());
         }
         max_value
