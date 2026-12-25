@@ -80,13 +80,26 @@ pub fn widen_to_callee(data: &mut Funcdata) -> int4 {
         }
         let Some(stated) = data.kuna_protoorder_types(fc.get_entry_address()) else { continue };
         for slot in 1..call.num_input() {
-            let Some(part) = call.get_in(slot).and_then(|vn| data.vbank().get(vn)).filter(|vn| vn.is_input() && !vn.is_type_lock()) else {
+            let Some(part) = call.get_in(slot).and_then(|vn| data.vbank().get(vn)).filter(|vn| !vn.is_type_lock()) else { continue };
+            // The register itself, or the byte or two that heritage cut off it in place. Four bytes may be
+            // what a forwarder means to pass.
+            let cut_from = part.get_def().and_then(|def| data.obank().get(def)).filter(|def| def.code() == OpCode::CPUI_SUBPIECE && part.get_size() < 4).and_then(|def| {
+                let skipped = data.vbank().get(def.get_in(1)?)?.get_offset();
+                let whole = def.get_in(0)?;
+                data.vbank().get(whole).is_some_and(|vn| skipped == 0 && vn.is_input() && vn.get_addr() == part.get_addr() && !vn.get_space().is_big_endian()).then_some(whole)
+            });
+            if !part.is_input() && cut_from.is_none() {
                 continue;
-            };
+            }
+            // `f(p,(unsigned char)a0)` cuts `r0` for the parameter in `r1`: only the argument's own register counts.
+            let place = fc.proto().get_param(slot - 1).map(|param| param.get_address())
+                .or_else(|| stated.inputs.get(slot as usize - 1).map(|(at, _, _)| at.clone()));
             let wider = stated.inputs.iter().find(|(whole, width, ct)| {
                 *width > part.get_size()
+                    && place.as_ref() == Some(whole)
                     && (matches!(ct.get_metatype(), type_metatype::TYPE_INT | type_metatype::TYPE_UINT)
-                        || *width == 4 && ct.get_metatype() == type_metatype::TYPE_UNKNOWN)
+                        || *width == 4 && ct.get_metatype() == type_metatype::TYPE_UNKNOWN
+                        || part.get_size() < 4 && ct.get_metatype() == type_metatype::TYPE_PTR)
                     && fc.proto().model().input().get_entry().iter().any(|entry| {
                         entry.get_type() == type_class::TYPECLASS_GENERAL
                             && *width <= entry.get_size()
@@ -98,11 +111,17 @@ pub fn widen_to_callee(data: &mut Funcdata) -> int4 {
                 let entries = fc.proto().model().input().get_entry();
                 entries.iter().filter(|entry| entry.justified_contain(whole, width) == 0).map(|entry| entry.get_size()).max().unwrap_or(width)
             };
-            found.extend(wider.map(|(whole, width, _)| (fc.get_op(), slot, whole.clone(), *width, register(whole, *width))));
+            found.extend(wider.map(|(whole, width, _)| (fc.get_op(), slot, whole.clone(), *width, register(whole, *width), cut_from)));
         }
     }
     let mut changed = 0;
-    for (call, slot, whole, width, register) in found {
+    for (call, slot, whole, width, register, cut_from) in found {
+        let cut_from = cut_from.and_then(|vn| Some((vn, data.vbank().get(vn)?.get_size()))).filter(|&(_, size)| size >= width);
+        if let Some((all, size)) = cut_from {
+            let value = if size == width { Some(all) } else { low_part(data, all, width, call) };
+            changed += int4::from(value.is_some_and(|value| data.op_set_input(call, value, slot).is_ok()));
+            continue;
+        }
         // A copy of the register that nothing reads any more is in the way.
         for wider in [4, 8].into_iter().filter(|&wider| wider > width) {
             if let Some(unread) = data.find_varnode_input(wider, &whole).filter(|&vn| data.vbank().get(vn).is_some_and(|v| v.has_no_descend())) {

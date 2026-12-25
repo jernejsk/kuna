@@ -3284,6 +3284,10 @@ classified:
   Where another part of the register is read as well, the whole register becomes the
   parameter and the call takes its low part: `kuna-cli/tests/split_register_argument_cli.rs`.
   A 4-byte parameter that nothing gave a type yet counts as an integer here.
+  So it is where heritage already cut off the low byte or two (`(short)a0` for a `f4(int *)`),
+  and a pointer counts there too: `kuna-cli/tests/part_beside_whole_cli.rs`. Only the register of
+  the argument itself is widened: `f(p,(unsigned char)a0)` reads `r0` for the parameter in `r1`
+  (`kuna-cli/tests/own_register_cli.rs`).
   The other way round, `mul; push %edx; push %eax` looks like one `unsigned long long`. A
   callee recovered with a 4-byte parameter in the place of the first half gets both halves
   (`split_to_callee`), or it would read every later argument one place too early.
