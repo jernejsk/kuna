@@ -2072,6 +2072,8 @@ Such a result is an `int` in C, and so is what is computed from it: where an uns
 division, comparison or extension reads that, the result is cast to `unsigned int`
 (`ends_unsigned`), as in `((unsigned int)f65(x) & 0xffff) - (0xffff << n) >> 14`.
 `kuna-cli/tests/unsigned_result_cli.rs` pins it.
+A caller that hands a two-byte result on as four bytes reads what stands above it as well
+(`kuna_voidret.rs (record)`, `kuna-cli/tests/wide_hand_on_cli.rs`).
 
 **Union edges.** A value whose data-type still `needs_resolution()` (a union,
 or a pointer to one) is resolved per read/write edge: `coreaction_casts.rs

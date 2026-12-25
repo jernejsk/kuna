@@ -242,6 +242,7 @@ pub fn record(arch: &mut Architecture, entry: &Address, data: &Funcdata) {
         });
         (noted == addr && width == *size).then(|| (addr.clone(), *size, sign && signed))
     });
+    let returned = stored.clone();
     // `movzwl %ax,%eax` before the return picks two bytes of a result handed on.
     let picked = stored.clone().filter(|s| s.1 == 2);
     match stored {
@@ -315,6 +316,11 @@ pub fn record(arch: &mut Architecture, entry: &Address, data: &Funcdata) {
         let result = holder(data, outvn);
         if hands_on(data, result) {
             handed.insert(callee);
+            // Handed on as four bytes, a result of two is read with what stands above it.
+            let narrower = arch.kuna_voidret.storage.get(&callee).map(|narrow| narrow.1);
+            if let Some(wide) = returned.clone().filter(|wide| wide.1 == 4 && narrower.is_some_and(|size| size < wide.1)) {
+                file_use(arch, callee, wide);
+            }
         }
         if arch.kuna_voidret.returns.get(&callee) == Some(&Returns::Float)
             && !data.kuna_known_float_read(fc.get_op())

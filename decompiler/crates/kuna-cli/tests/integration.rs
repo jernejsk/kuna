@@ -1711,3 +1711,5 @@ mod two_returns_cli;
 mod merged_parts_cli;
 #[path = "unsigned_product_cli.rs"]
 mod unsigned_product_cli;
+#[path = "wide_hand_on_cli.rs"]
+mod wide_hand_on_cli;
