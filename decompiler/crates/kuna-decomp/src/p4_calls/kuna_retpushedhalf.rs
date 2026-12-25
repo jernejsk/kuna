@@ -101,6 +101,8 @@ pub struct PushedRegisters {
     after_calls: Vec<u64>,
     /// The byte registers that divisions read, with the address of each.
     divisors: Vec<(RegLoc, u64)>,
+    /// The addresses of the divisions.
+    divisions: Vec<u64>,
 }
 
 /// Do two register locations overlap?
@@ -179,6 +181,17 @@ impl PushedRegisters {
         })
     }
 
+    /// Is `rdx` in front of one of `returns` the remainder of a division, behind which only a
+    /// byte of `rax` is set? `idiv %ecx; mov $15,%al; ret` returns the byte.
+    fn is_remainder(&self, addr: &Address, returns: &[u64]) -> bool {
+        let Some(sp) = addr.get_space().filter(|_| addr.get_offset() == 0x10) else { return false };
+        let last = |probe: RegLoc, ret: u64| self.written_at.iter().filter(|(w, at)| *at < ret && overlaps(w, &probe)).max_by_key(|(_, at)| *at);
+        returns.iter().any(|&ret| {
+            let (upper, low) = (last((sp.get_index(), 0x10, 8), ret), last((sp.get_index(), 0, 8), ret));
+            upper.zip(low).is_some_and(|((_, divided), (byte, set))| self.divisions.contains(divided) && divided < set && byte.2 == 1)
+        })
+    }
+
     /// Record that an instruction that pushes a value falls through to `at`.
     pub fn note_push_fallthrough(&mut self, at: u64) {
         self.after_pushes.push(at);
@@ -195,7 +208,7 @@ pub fn frees_stack(data: &Funcdata, addr: &Address, size: i32) -> bool {
         .map(|ret| ret.get_addr().get_offset())
         .collect();
     let pushed = data.kuna_pushed_registers();
-    pushed.is_cleanup_pop(addr, size) || pushed.is_divisor(addr, size, &returns) || pushed.is_freed_last(addr, size, &returns, has_rsp(data))
+    pushed.is_cleanup_pop(addr, size) || pushed.is_divisor(addr, size, &returns) || has_rsp(data) && pushed.is_remainder(addr, &returns) || pushed.is_freed_last(addr, size, &returns, has_rsp(data))
 }
 
 /// Retire a return trial after the first whose register the function writes only to free
@@ -388,6 +401,7 @@ pub fn observe_instruction(data: &mut Funcdata, ops: &[OpId]) {
 
     let regs = data.kuna_pushed_registers_mut();
     if let Some(at) = at {
+        regs.divisions.extend(divides.then_some(at));
         regs.divisors.extend(divisors.iter().map(|reg| (*reg, at)));
         regs.saved_at.extend(saved.iter().map(|reg| (*reg, at)));
         regs.written_at.extend(written.iter().map(|reg| (*reg, at)));

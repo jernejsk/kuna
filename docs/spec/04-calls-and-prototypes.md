@@ -7484,7 +7484,9 @@ On x86-64 a scratch register pushed and popped into another one (`push %rax; cal
 pop %rdx; ret`) aligned the stack, also where the function had computed something in it: a
 value that has to survive a call goes to `rbx` and the like (`is_scratch`). And the byte that
 divided last, `mov $60,%dl; div %dl`, is no ninth byte of the result (`is_divisor`).
-`kuna-cli/tests/second_register_cli.rs` pins both.
+`kuna-cli/tests/second_register_cli.rs` pins both. Nor is the remainder that a division
+leaves in `edx` where only `al` is set behind it: `idiv %ecx; mov $15,%al; ret` (`is_remainder`,
+`kuna-cli/tests/leftover_remainder_cli.rs`).
 
 #### (kuna) The register an epilogue pops to release the frame (`kuna_epiloguepop.rs`)
 
