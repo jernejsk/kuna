@@ -1773,5 +1773,8 @@ mod import_argument_cli;
 #[path = "part_beside_whole_cli.rs"]
 mod part_beside_whole_cli;
 
+#[path = "narrow_result_shift_cli.rs"]
+mod narrow_result_shift_cli;
+
 #[path = "own_register_cli.rs"]
 mod own_register_cli;

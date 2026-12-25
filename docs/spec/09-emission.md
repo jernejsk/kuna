@@ -1382,7 +1382,8 @@ the arithmetic on it unsigned (`printed_operand`), so a signed comparison of
 (kuna) The sum of an `unsigned short` and a constant is an `int` in C. Where such a value may
 have its top bit set, a widening prints the type it extends from as well,
 `(unsigned long)(unsigned int)(a3 + 0x40 << n)` (`kuna_castwiden.rs (prints_with_other_sign)`).
-`kuna-cli/tests/extension_sign_cli.rs` pins it.
+`kuna-cli/tests/extension_sign_cli.rs` pins it. The `unsigned char` that a call returns is an
+`int` as well (`call_set`, `kuna-cli/tests/narrow_result_shift_cli.rs`).
 An arithmetic shift asks the same of what it shifts: `(int)(a * (b | 0xff00)) >> 7`
 (`printc.rs (op_resigned_shift)`, `kuna-cli/tests/unsigned_product_cli.rs`).
 
