@@ -1726,3 +1726,5 @@ mod leftover_remainder_cli;
 mod shifted_index_cli;
 #[path = "sign_of_product_cli.rs"]
 mod sign_of_product_cli;
+#[path = "byte_beside_bool_cli.rs"]
+mod byte_beside_bool_cli;
