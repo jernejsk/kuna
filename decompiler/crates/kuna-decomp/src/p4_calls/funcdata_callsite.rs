@@ -772,7 +772,14 @@ pub fn build_output_from_trials(
     }
 
     let mut deletedops: Vec<OpId> = Vec::new();
-    if n == 1 {
+    // (kuna) A callee that never writes the second register still returns the first, where only
+    // the RETURN seems to read the second.
+    let first_alone = n == 2
+        && data.vbank().get(finalvn[1]).map(|v| v.get_addr().clone())
+            .is_some_and(|at| crate::p4_calls::kuna_returnuncomputed::returned_above(data, finalvn[1], &at, 0))
+        && crate::kuna_rustabi::classify_call_output_pair(data, crate::kuna_rustabi::call_model(fc.proto()), &finalvn, Some(fc.get_entry_address()))
+            == crate::kuna_rustabi::CallPairRepr::CalleeScalar;
+    if n == 1 || first_alone {
         // A single, properly justified output: move it to the CALL's output.
         let finaloutvn = finalvn[0];
         if let Some(indop) = data.vbank().get(finaloutvn).and_then(|v| v.get_def()) {

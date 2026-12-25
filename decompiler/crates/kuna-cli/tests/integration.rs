@@ -1790,3 +1790,6 @@ mod unused_place_cli;
 
 #[path = "odd_sign_extension_cli.rs"]
 mod odd_sign_extension_cli;
+
+#[path = "upper_half_first_cli.rs"]
+mod upper_half_first_cli;

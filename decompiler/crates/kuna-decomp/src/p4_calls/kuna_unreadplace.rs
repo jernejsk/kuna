@@ -179,7 +179,7 @@ fn retire_later(fc: &mut FuncCallSpecs, data: &Funcdata, stated: &crate::kuna_pr
 }
 
 /// Does neither the callee at `entry` nor any callee it hands `[at, at+size)` to take it?
-fn never_taken(data: &Funcdata, entry: &Address, at: &Address, size: int4) -> bool {
+pub(crate) fn never_taken(data: &Funcdata, entry: &Address, at: &Address, size: int4) -> bool {
     let key = entry.get_space().zip(at.get_space()).map(|(code, space)| (code.get_index(), entry.get_offset(), (space.get_index(), at.get_offset(), size)));
     data.kuna_callee_entry_dead(entry).is_some_and(|callee| callee.is_complete() && callee.never_takes(at, size))
         || key.is_some_and(|key| data.kuna_argkeep_unread(&key))
