@@ -1732,3 +1732,5 @@ mod byte_beside_bool_cli;
 mod five_or_nothing_cli;
 #[path = "library_word_cli.rs"]
 mod library_word_cli;
+#[path = "number_piece_cli.rs"]
+mod number_piece_cli;

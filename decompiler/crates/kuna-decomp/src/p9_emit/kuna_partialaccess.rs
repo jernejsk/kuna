@@ -163,6 +163,16 @@ impl Piece {
             .get(vn)
             .map(|v| Rc::clone(v.get_type()))
             .filter(|t| readable(t, size))
+            // A byte that also holds `10 - x` is no truth value.
+            .map(|t| {
+                let number = t.get_metatype() == type_metatype::TYPE_BOOL && fd.vbank().get(vn).is_some_and(|v| {
+                    v.is_written() && v.get_nz_mask() > 1
+                        || v.get_high().and_then(|high| fd.high_bank().get(high)).is_some_and(|high| {
+                            (0..high.num_instances()).filter_map(|i| fd.vbank().get(high.get_instance(i))).any(crate::kuna_boolbyte::is_number)
+                        })
+                });
+                number.then(|| types.get_base(size, type_metatype::TYPE_UINT).ok()).flatten().unwrap_or(t)
+            })
             .filter(|t| t.get_metatype() != type_metatype::TYPE_UNKNOWN || !carries_float(fd, vn, op));
         let volatile = fd.vbank().get(vn).is_some_and(|v| v.is_annotation() && v.is_volatile());
         let pointee = match own {
