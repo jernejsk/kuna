@@ -3303,6 +3303,13 @@ classified:
   trial for it, and an argument that the caller wrote and the callee's body reads by the
   strict test of `calleereadarg` counts whatever else uses its value.
   `kuna-cli/tests/unmentioned_register_cli.rs` pins the first.
+  The finished body of the callee counts besides its entry. A parameter that it does not use,
+  or uses only the upper part of (`movsbw %al,%cx` and a read of `ecx`), is unread
+  (`kuna_protoorder.rs (is_unread)`, `kuna-cli/tests/unused_place_cli.rs`). One that it computes
+  with, stores through or passes on is read, also behind a `switch` or a call where the entry
+  walk ends (`is_used`, `kuna-cli/tests/given_arguments_cli.rs`). An untouched register behind
+  one that the function loads for the call is handed on where the function reads a later
+  argument register, so that it has the parameter anyway (`kuna_passthrough.rs (no_hole_before)`).
   A call's result counts as written once it moved to another register, `bl f; mov r1,r0`:
   `kuna-cli/tests/moved_result_cli.rs`.
   A register that the function set on every path is an argument when the callee's body reads

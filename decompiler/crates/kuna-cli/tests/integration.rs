@@ -1781,3 +1781,8 @@ mod own_register_cli;
 
 #[path = "tested_part_cli.rs"]
 mod tested_part_cli;
+#[path = "given_arguments_cli.rs"]
+mod given_arguments_cli;
+
+#[path = "unused_place_cli.rs"]
+mod unused_place_cli;

@@ -178,6 +178,9 @@ pub struct RecoveredTypes {
     /// The parameters in [`Self::inputs`] that the finished body only hands to calls, or does
     /// not use at all. The entry walk ends at a call and does not see what is read after it.
     pub idle: Vec<Address>,
+    /// The storage of every parameter in [`Self::inputs`] that the finished body does not use at
+    /// all. The entry walk cannot tell where the body calls something outside the image.
+    pub unread: Vec<Address>,
     /// The storage of every parameter that the finished body computes with. One that is saved on
     /// the stack over a call and read back is in no list that the entry alone gives.
     pub used: Vec<Address>,
@@ -1927,7 +1930,7 @@ pub fn park_recovered(
         if let Some(key) = stated_key(entry).filter(|_| empty) {
             arch.kuna_protoorder_types.insert(key, Rc::new(RecoveredTypes {
                 inputs: Vec::new(), arity_sound: false, output: None, result: None, vararg_tail: Vec::new(), reads: Vec::new(),
-                passes: Vec::new(), idle: Vec::new(), used: Vec::new(), priors: Vec::new(), made: Vec::new(),
+                passes: Vec::new(), idle: Vec::new(), unread: Vec::new(), used: Vec::new(), priors: Vec::new(), made: Vec::new(),
             }));
         }
     }
@@ -1959,8 +1962,9 @@ pub fn park_recovered(
             })
             .collect();
         let idle = storage.iter().filter(|(addr, size)| is_idle(data, addr, *size)).map(|(addr, _)| addr.clone()).collect();
+        let unread = storage.iter().filter(|(addr, size)| is_unread(data, addr, *size)).map(|(addr, _)| addr.clone()).collect();
         let used = storage.iter().filter(|(addr, size)| is_used(data, addr, *size)).map(|(addr, _)| addr.clone()).collect();
-        let stated = Stated { priors, made, arity_sound, output, result, vararg_tail, reads, passes, idle, used };
+        let stated = Stated { priors, made, arity_sound, output, result, vararg_tail, reads, passes, idle, unread, used };
         return state_recovered_types(arch, entry, pieces, storage, stated);
     }
     let mut trimmed = 0usize;
@@ -2087,7 +2091,22 @@ struct Stated {
     reads: Vec<(Address, int4)>,
     passes: Vec<(Address, int4)>,
     idle: Vec<Address>,
+    unread: Vec<Address>,
     used: Vec<Address>,
+}
+
+/// Does the finished body of `data` read nothing of what it was given at `[addr, addr+size)`, or
+/// only pass it where a callee reads nothing of it?
+fn is_unread(data: &crate::funcdata::Funcdata, addr: &Address, size: int4) -> bool {
+    data.vbank().iter_def_flag(crate::varnode::varnode_flags::input).filter_map(|vn| data.vbank().get(vn))
+        .filter(|vn| crate::kuna_entryreads::overlaps(&[(vn.get_addr().clone(), vn.get_size())], addr, size))
+        .all(|vn| vn.descend_iter().filter_map(|id| Some((id, data.obank().get(id)?))).all(|(id, op)| {
+            op.is_dead() || data.get_call_specs_index(id).is_some_and(|i| {
+                let Some(stated) = data.kuna_protoorder_types(data.get_call_specs(i).get_entry_address()) else { return false };
+                (0..op.num_input()).filter(|&slot| op.get_in(slot).and_then(|vn| data.vbank().get(vn)).is_some_and(|read| std::ptr::eq(read, vn)))
+                    .all(|slot| slot > 0 && stated.inputs.get(slot as usize - 1).is_some_and(|(at, _, _)| stated.unread.contains(at)))
+            })
+        }))
 }
 
 /// Does the finished body of `data` use what it was given at `[addr, addr+size)` for nothing
@@ -2132,7 +2151,9 @@ fn is_used(data: &crate::funcdata::Funcdata, addr: &Address, size: int4) -> bool
         seen += 1;
         for op in data.vbank().get(vn).into_iter().flat_map(|v| v.descend_iter()).filter_map(|op| data.obank().get(op)).filter(|op| !op.is_dead()) {
             match op.code() {
-                CPUI_CALL | CPUI_CALLIND | CPUI_CALLOTHER | CPUI_STORE => {}
+                CPUI_CALL | CPUI_CALLIND | CPUI_CALLOTHER => {}
+                // Stored, and not stored through.
+                CPUI_STORE if op.get_in(1) != Some(vn) => {}
                 // What was not saved can be left in the result register.
                 CPUI_RETURN if saved.is_none() => {}
                 CPUI_COPY | CPUI_CAST | CPUI_MULTIEQUAL | CPUI_INDIRECT | CPUI_SUBPIECE | CPUI_INT_ZEXT | CPUI_INT_SEXT | CPUI_PIECE => {
@@ -2216,7 +2237,7 @@ fn state_recovered_types(
     storage: Vec<(Address, int4)>,
     stated: Stated,
 ) -> Result<Recovered, Decline> {
-    let Stated { priors, made, arity_sound, output, result, vararg_tail, reads, passes, idle, used } = stated;
+    let Stated { priors, made, arity_sound, output, result, vararg_tail, reads, passes, idle, unread, used } = stated;
     let inputs: Vec<(Address, int4, Rc<Datatype>)> = storage
         .iter()
         .zip(pieces.intypes.iter())
@@ -2230,7 +2251,7 @@ fn state_recovered_types(
         return Err(Decline::InvalidStorage);
     };
     arch.kuna_protoorder_types
-        .insert(key, Rc::new(RecoveredTypes { inputs, arity_sound, output, result, vararg_tail, reads, passes, idle, used, priors, made }));
+        .insert(key, Rc::new(RecoveredTypes { inputs, arity_sound, output, result, vararg_tail, reads, passes, idle, unread, used, priors, made }));
     Ok(Recovered { pieces, trimmed: 0 })
 }
 

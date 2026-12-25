@@ -375,7 +375,8 @@ pub fn callee_passes(data: &Funcdata, entry: &Address) -> Vec<(Address, int4)> {
 /// Does the callee at `entry` read `[addr, addr+size)`, by the best evidence
 /// `data` holds: its complete entry decode, which follows constant branches
 /// (`strict`: the low byte, a store or alignment push left out), or what its
-/// `protoorder` statement hands on; else what its first heritage saw.
+/// `protoorder` statement hands on; else what its first heritage saw, or its finished body
+/// computes with.
 pub fn callee_takes(data: &Funcdata, entry: &Address, addr: &Address, size: int4, strict: bool) -> bool {
     let Some(stated) = data.kuna_protoorder_types(entry) else { return false };
     let facts = data
@@ -386,8 +387,9 @@ pub fn callee_takes(data: &Funcdata, entry: &Address, addr: &Address, size: int4
         Some(f) => {
             (if strict { f.reads_low_byte(addr, size, false, true) } else { f.proves_input(addr, size) })
                 || overlaps(&stated.passes, addr, size)
+                || stated.used.contains(addr)
         }
-        None => overlaps(&stated.reads, addr, size),
+        None => overlaps(&stated.reads, addr, size) || stated.used.contains(addr),
     }
 }
 
