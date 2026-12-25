@@ -5153,6 +5153,26 @@ impl JumpBasicModel {
         self.builds(fd, indop, &rows.addresses)
     }
 
+    /// Does every value of this model pass the bounds checks that `earlier` found?
+    fn passes_checks_of(&self, earlier: &JumpBasicModel) -> bool {
+        let mut range = self.jrange().clone_box();
+        let mut more = range.initialize_for_reading();
+        while more {
+            let value = range.get_value();
+            // The first stage may have known multiples of 4 alone, and the check's own result,
+            // 0 or 1, is recorded as well.
+            let passes = |guard: &GuardRecord| {
+                let (low, end) = (guard.get_range().get_min(), guard.get_range().get_end());
+                matches!((low, end), (0, 1) | (1, 2)) || guard.get_range().contains_val(value) || low < end && (low..end).contains(&value)
+            };
+            if !earlier.selectguards.iter().all(passes) {
+                return false;
+            }
+            more = range.next().unwrap_or(false);
+        }
+        true
+    }
+
     /// The first of this model's values that leads to each of `rows`.
     fn values_of(&self, fd: &Funcdata, indop: OpId, rows: &[Address]) -> Option<Vec<uintb>> {
         let mut addresses = Vec::new();
@@ -7457,7 +7477,11 @@ impl JumpTable {
         let guarded = model.as_any().downcast_ref::<JumpBasicModel>().is_some_and(|model| !model.selectguards.is_empty());
         let cut = self.origmodel.as_ref()
             .and_then(|model| model.as_any().downcast_ref::<JumpBasicModel>())
-            .is_some_and(|model| model.shortened || model.run_on || !model.selectguards.is_empty() && !guarded);
+            .is_some_and(|model| {
+                // Not where every value passes that check: `x & 7` is never above 7.
+                let within = || self.jmodel.as_ref().and_then(|now| now.as_any().downcast_ref::<JumpBasicModel>()).is_some_and(|now| now.passes_checks_of(model));
+                model.shortened || model.run_on || !model.selectguards.is_empty() && !guarded && !within()
+            });
         if cut && self.addresstable.len() > 1 {
             return false;
         }

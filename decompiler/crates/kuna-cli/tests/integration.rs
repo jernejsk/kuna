@@ -1724,13 +1724,21 @@ mod leftover_remainder_cli;
 
 #[path = "shifted_index_cli.rs"]
 mod shifted_index_cli;
+
 #[path = "sign_of_product_cli.rs"]
 mod sign_of_product_cli;
+
 #[path = "byte_beside_bool_cli.rs"]
 mod byte_beside_bool_cli;
+
 #[path = "five_or_nothing_cli.rs"]
 mod five_or_nothing_cli;
+
 #[path = "library_word_cli.rs"]
 mod library_word_cli;
+
 #[path = "number_piece_cli.rs"]
 mod number_piece_cli;
+
+#[path = "dropped_check_cli.rs"]
+mod dropped_check_cli;
