@@ -1966,11 +1966,17 @@ impl JumpBasic {
             } else {
                 max_value = crate::p2_lift::kuna_phibound::merged_bound(fd, vn).map_or(0, |top| top + 1);
             }
-        } else if oc == OpCode::CPUI_INT_OR && Self::is_masked_part(fd, op) {
-            // (kuna) `RuleAndDistribute` puts the mask on the parts: `(x & 3) << 1 | x s< 0`.
-            max_value = coveringmask(Self::switch_nz_mask(fd, vn)).wadd(1) & kuna_base::address::calc_mask(v.get_size());
+        } else if let Some(top) = Self::masked_parts(fd, vn) {
+            max_value = top.wadd(1) & kuna_base::address::calc_mask(v.get_size());
         }
         max_value
+    }
+
+    /// (kuna) The highest value of an OR of masked parts. `RuleAndDistribute` puts the mask on them:
+    /// `(x & 3) << 1 | x s< 0`.
+    pub(crate) fn masked_parts(fd: &Funcdata, vn: VarnodeId) -> Option<uintb> {
+        let or = fd.vbank().get(vn)?.get_def()?;
+        (fd.obank().get(or)?.code() == OpCode::CPUI_INT_OR && Self::is_masked_part(fd, or)).then(|| coveringmask(Self::switch_nz_mask(fd, vn)))
     }
 
     /// (kuna) Does the OR `op` join a value masked with a constant, shifted or not?

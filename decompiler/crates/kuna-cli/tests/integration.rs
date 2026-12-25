@@ -1706,3 +1706,6 @@ mod returned_whole_cli;
 
 #[path = "two_returns_cli.rs"]
 mod two_returns_cli;
+
+#[path = "merged_parts_cli.rs"]
+mod merged_parts_cli;
