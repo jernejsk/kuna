@@ -119,3 +119,20 @@ fn a_listing_that_begins_with_no_instruction_goes_on_at_an_aligned_one() {
     assert!(!stdout.contains("0x3 "), "{stdout}");
     assert_eq!(stdout.matches("nop_s").count(), 3, "{stdout}");
 }
+
+#[test]
+fn a_check_on_a_shifted_index_ends_the_table() {
+    let output = decompile("stride.bin", &[
+        "--raw-image", "--target", "ARCompact:LE:32:default:default", "--base", "0x1000", "--entry", "0x1000",
+    ]);
+    assert!(output.contains("return 99;"), "{output}");
+    assert!(!output.contains("0x77"), "{output}");
+}
+
+#[test]
+fn a_table_of_byte_offsets_has_as_many_rows_as_its_mask_allows() {
+    let output = decompile("switches.o", &[]);
+    let rows = function(&output, "rows");
+    assert!(rows.contains("case 6:"), "{rows}");
+    assert!(!rows.contains("halt_baddata"), "{rows}");
+}

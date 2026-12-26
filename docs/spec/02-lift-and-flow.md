@@ -3189,7 +3189,10 @@ the case targets.
    after two rows. Once flow holds the cases, a table that other tables reach is recovered
    again, and replaced when that adds rows (`flow.rs (widen_tables)`). One that a check bounds,
    or that comes from an override, stays as it is. An index masked to 64 values or fewer is
-   recovered again in spite of a check, which may lie on the first path only. An index merged in a loop is bounded by a
+   recovered again in spite of a check, which may lie on the first path only. Where every path
+   to the switch has a check of its own, the loosest one bounds the table
+   (`kuna_phibound.rs (checked_on_each_path)`), and a check on `x << c` bounds `x` where the
+   shift loses no bit (`jumptable.rs (before_shift)`). An index merged in a loop is bounded by a
    check at the end of an edge as well, as `while (++i <= 5) switch (i)`
    (`kuna_phibound.rs (checked_on_edge)`, off with `switchmultipred off`).
    `kuna-cli/tests/widened_table_cli.rs` pins both.

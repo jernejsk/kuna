@@ -1762,6 +1762,8 @@ pub(crate) fn circlerange_pull_back(
                     // Keep the range but make the mask bigger.
                     rng.set_mask(kuna_base::address::calc_mask(insize));
                 }
+            } else if let Some(before) = (opc == OpCode::CPUI_INT_LEFT && slot == 0).then(|| before_shift(fd, rng, res, val)).flatten() {
+                *rng = before;
             } else {
                 return None;
             }
@@ -1784,6 +1786,23 @@ pub(crate) fn circlerange_pull_back(
         // and the pull-back still counts as successful.
     }
     Some(res)
+}
+
+/// (kuna) The values of `vn` for which `vn << count` lies in `range`, where the shift loses no
+/// bit: `(x & 3) << 1 <= 5` leaves 0 to 2 for `x & 3`.
+fn before_shift(fd: &Funcdata, range: &CircleRange, vn: VarnodeId, count: uintb) -> Option<CircleRange> {
+    let size = fd.vbank().get(vn)?.get_size();
+    let (low, high) = (range.get_min(), range.get_max());
+    if range.is_empty() || range.is_full() || low > high || size > 8 || count >= 8 * size as uintb {
+        return None;
+    }
+    let held = JumpBasic::switch_nz_mask(fd, vn);
+    if held > kuna_base::address::calc_mask(size) >> count {
+        return None;
+    }
+    let first = (low >> count) + uintb::from(low & ((1 << count) - 1) != 0);
+    let end = (high >> count) + 1;
+    (first < end).then(|| CircleRange::new(first, end, size, 1))
 }
 
 /// Static helpers of the basic switch model (C++ `JumpBasic`, `jumptable.hh:374`).
@@ -2353,6 +2372,8 @@ pub struct JumpBasicModel {
     rebuild: bool,
     /// (kuna) A guard, and not the width of the index, ends the table.
     checked: bool,
+    /// (kuna) The block the search for guards began at.
+    guard_root: Option<BlockId>,
     /// Position of the normalized switch Varnode within `pathMeld`.
     varnode_index: int4,
     /// Normalized switch Varnode (C++ `normalvn`).
@@ -2386,6 +2407,7 @@ impl JumpBasicModel {
             shortened: false,
             rebuild: false,
             checked: false,
+            guard_root: None,
             jrange: None,
             path_meld: PathMeld::new(),
             selectguards: Vec::new(),
@@ -2417,7 +2439,15 @@ impl JumpBasicModel {
         let stride;
         (*rng, stride) = Self::width_range(fd, vn);
 
+        let full = rng.get_size();
         crate::kuna_switchguardrange::intersect(fd, &self.selectguards, vn, rng);
+        // (kuna) A check of its own on each path to the switch bounds it as one in front would.
+        if rng.get_size() == full && full > 1 && full <= MAX_MASKED_INDEX + 1 {
+            let last = self.guard_root.and_then(|root| super::kuna_phibound::checked_on_each_path(fd, root, vn));
+            if let Some(last) = last.filter(|&last| last + 1 < full) {
+                rng.intersect(&CircleRange::new(0, last + 1, fd.vbank().get(vn).unwrap().get_size(), stride));
+            }
+        }
 
         // It may be assumed the switch value is positive; if the size is too big,
         // try only positive values.
@@ -2450,8 +2480,9 @@ impl JumpBasicModel {
             let stride = JumpBasic::get_stride(fd, vn);
             // (kuna) `x & 5` is at most 5: its table ends there, not at 8.
             let mask = JumpBasic::switch_nz_mask(fd, vn);
-            if max_value != 0 && stride < 32 && mask + (stride as uintb) < max_value {
-                max_value = mask + stride as uintb;
+            // A value that a rule has just made has every bit set in its mask.
+            if let Some(end) = mask.checked_add(stride as uintb).filter(|&end| stride < 32 && end < max_value) {
+                max_value = end;
             }
             // (kuna) The rows are counted in strides, from 0 to just this end.
             if max_value != 0 && max_value <= mask {
@@ -2617,6 +2648,7 @@ impl JumpBasicModel {
         let maxpullback = 2;
         let usenzmask = !self.is_partial;
         self.selectguards.clear();
+        self.guard_root = Some(rootbl);
 
         let mut bl = rootbl;
         let mut pathout = pathout_in;
@@ -3085,12 +3117,19 @@ impl JumpBasicModel {
         if source.is_constant() {
             return Some(CircleRange::new_value(source.get_offset(), v.get_size()));
         }
+        Self::guarded_range(fd, block, edge, |vn| vn == input)
+    }
+
+    /// The range that the check at the end of an edge leaves the value `is_value` picks out.
+    pub(crate) fn guarded_range(
+        fd: &Funcdata, block: BlockId, edge: int4, is_value: impl Fn(VarnodeId) -> bool,
+    ) -> Option<CircleRange> {
         let (branch, slot) = Self::guard_cbranch_for_edge(fd, block, edge)?;
         let guard = fd.obank().get(branch)?;
         let mut vn = guard.get_in(1)?;
         let mut range = CircleRange::new_bool((slot == 1) != guard.is_boolean_flip());
         for _ in 0..16 {
-            if vn == input { return Some(range); }
+            if is_value(vn) { return Some(range); }
             let def = fd.vbank().get(vn)?.get_def()?;
             vn = circlerange_pull_back(fd, &mut range, def, false)?;
         }

@@ -18,6 +18,9 @@ use crate::jumptable::JumpBasicModel;
 /// A bound above this is no table's.
 const MAX_BOUND: uintb = 1024;
 
+/// How many blocks in front of a switch are searched for its checks.
+const MAX_CHECKED_BLOCKS: usize = 64;
+
 /// How many merges are looked through: one for each row an index falls past.
 const MAX_MERGES: usize = 256;
 
@@ -83,6 +86,58 @@ fn checked_on_edge(fd: &Funcdata, block: BlockId, edge: int4, input: VarnodeId) 
     let range = JumpBasicModel::guarded_input_range(fd, block, edge, input)?;
     let (low, high) = (range.get_min(), range.get_max());
     (!range.is_empty() && !range.is_full() && low <= high && high <= MAX_BOUND).then_some(high)
+}
+
+/// The largest value that `vn` has at `block` when every path that leads there checks it, each
+/// with a branch of its own: `if (c) { if (i > 5) return; } else if (i > 5) goto out; switch (i)`.
+/// For `x & #m` a path may check an `x & #m` that it computes itself.
+pub(crate) fn checked_on_each_path(fd: &Funcdata, block: BlockId, vn: VarnodeId) -> Option<uintb> {
+    let (vn, mask) = masked_value(fd, vn).map_or((vn, None), |(x, mask)| (x, Some(mask)));
+    let mut open = vec![(block, vn)];
+    let mut seen = std::collections::BTreeSet::from([(block, vn)]);
+    let mut top = 0;
+    while let Some((block, vn)) = open.pop() {
+        let edges = fd.bblocks_ref().block(block).size_in();
+        if edges == 0 || seen.len() > MAX_CHECKED_BLOCKS {
+            return None;
+        }
+        let merge = fd.vbank().get(vn)?.get_def().and_then(|def| fd.obank().get(def))
+            .filter(|op| op.code() == OpCode::CPUI_MULTIEQUAL && op.get_parent() == Some(block));
+        for edge in 0..edges {
+            let value = merge.map_or(Some(vn), |merge| merge.get_in(edge))?;
+            if let Some(known) = constant(fd, value) {
+                top = top.max(mask.map_or(known, |mask| known & mask));
+                continue;
+            }
+            let is_value = |tested| match mask {
+                Some(mask) => masked_value(fd, tested) == Some((value, mask)),
+                None => tested == value,
+            };
+            let range = JumpBasicModel::guarded_range(fd, block, edge, is_value)
+                .filter(|range| !range.is_empty() && !range.is_full() && range.get_min() <= range.get_max() && range.get_max() <= MAX_BOUND);
+            if let Some(range) = range {
+                top = top.max(range.get_max());
+                continue;
+            }
+            let before = (fd.bblocks_ref().block(block).get_in(edge), value);
+            if seen.insert(before) {
+                open.push(before);
+            }
+        }
+    }
+    Some(top)
+}
+
+/// `(x, m)` when `vn` is `x & #m`, also extended.
+fn masked_value(fd: &Funcdata, mut vn: VarnodeId) -> Option<(VarnodeId, uintb)> {
+    loop {
+        let op = fd.obank().get(fd.vbank().get(vn)?.get_def()?)?;
+        match op.code() {
+            OpCode::CPUI_INT_ZEXT | OpCode::CPUI_COPY => vn = op.get_in(0)?,
+            OpCode::CPUI_INT_AND => return Some((op.get_in(0)?, constant(fd, op.get_in(1)?)?)),
+            _ => return None,
+        }
+    }
 }
 
 /// The values of the MULTIEQUAL `vn` when it merges constants alone, through other
