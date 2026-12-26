@@ -94,6 +94,27 @@ fn read_as_signed(fd: &Funcdata, vn: VarnodeId, depth: u32) -> bool {
     })
 }
 
+/// The sign of the one-byte integer that the function called by `op` is printed as returning,
+/// where the call prints as it stands: `f(x) == '\x80'` never holds for an `unsigned char`.
+pub(crate) fn stated_byte_sign(fd: &Funcdata, op: OpId) -> Option<bool> {
+    fd.obank().get(op).filter(|call| call.code() == OpCode::CPUI_CALL)?;
+    let call = fd.get_call_specs(fd.get_call_specs_index(op)?);
+    if call.proto().is_output_locked() {
+        return None;
+    }
+    let entry = call.get_entry_address();
+    let ty = match fd.kuna_callret_stated((entry.get_space()?.get_index(), entry.get_offset())) {
+        Some(stated) => &stated.ct,
+        None => &fd.kuna_protoorder_types(entry)?.output.as_ref()?.2,
+    };
+    let sign = match ty.get_metatype() {
+        type_metatype::TYPE_INT => true,
+        type_metatype::TYPE_UINT => false,
+        _ => return None,
+    };
+    (ty.get_size() == 1 && !ty.is_enum_type()).then_some(sign)
+}
+
 pub(crate) struct CallResultPlan {
     pub target: Rc<Datatype>,
     cast_type: Rc<Datatype>,

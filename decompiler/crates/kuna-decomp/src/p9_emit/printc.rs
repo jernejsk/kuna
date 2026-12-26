@@ -953,6 +953,11 @@ fn compared_byte_sign(fd: &Funcdata, op: OpId, vn: VarnodeId) -> Option<bool> {
         return None;
     }
     let t = v.get_type_read_facing(op);
+    if let Some(call) = v.get_def().filter(|_| v.get_size() == 1 && v.is_implied()) {
+        if let Some(sign) = crate::p9_emit::kuna_callresult::stated_byte_sign(fd, call) {
+            return Some(sign);
+        }
+    }
     (t.get_size() == 1 && t.is_char_print() && !t.is_core_type()).then(|| t.get_metatype() == TYPE_INT)
 }
 

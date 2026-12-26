@@ -56,6 +56,14 @@ fn the_second_of_two_switches_keeps_all_its_cases() {
 }
 
 #[test]
+fn a_byte_beside_a_call_is_written_in_the_sign_the_function_returns() {
+    let output = decompile("demo.o", &[]);
+    assert!(function(&output, "bit7").contains("unsigned char bit7("), "{output}");
+    let flag = function(&output, "flag");
+    assert!(flag.contains("bit7(a0 & 0xffff) != 0x80"), "{flag}");
+}
+
+#[test]
 fn register_save_helpers_of_a_stripped_image_are_inlined() {
     let output = decompile("millicode.bin", &[
         "--raw-image", "--target", "ARCompact:LE:32:default:default", "--base", "0x1000", "--entry", "0x1000",

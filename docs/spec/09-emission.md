@@ -2794,7 +2794,9 @@ chapter 01's DWARF reader makes them) as a number of the type's sign, not as
 `char`, so `c == '\xc8'` with `unsigned char c` is never true on x86. So does a
 plain `char` constant that a comparison sets against such a value printed
 without a cast (`compared_byte_sign`): C promotes that value by its own sign,
-and the constant prints as `-0x38` or `200` to match. Otherwise plain `char`
+and the constant prints as `-0x38` or `200` to match. Beside a call of a function
+printed as returning a one-byte integer the sign is that function's
+(`kuna_callresult.rs (stated_byte_sign)`). Otherwise plain `char`
 keeps upstream's escape, which is that type's value. An extension
 whose input is a one-element array read whole (`unsigned char b[1]` loaded as
 one byte) asks the cast question of the element, so it prints `(int)b[0]`
