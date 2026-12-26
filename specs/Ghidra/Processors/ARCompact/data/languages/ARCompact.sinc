@@ -898,16 +898,14 @@ aux: "["^s12^"]" is l_fmt=2 & l_u6 & l_s6hi [ s12 = (l_s6hi << 6) | l_u6; ] { lo
   unimp_s();
 }
 :jeq_s "[blink]" is s_major_opcode=0x0f & s_u5=0 & s_sub_opcode_b5b6b7=7 & s_rb=4 {
-  if (!Z) goto <next>;
+  if (!Z) goto inst_next;
   pcl = blink;
   return [pcl];
-<next>
 }
 :jne_s "[blink]" is s_major_opcode=0x0f & s_u5=0 & s_sub_opcode_b5b6b7=7 & s_rb=5 {
-  if (Z) goto <next>;
+  if (Z) goto inst_next;
   pcl = blink;
   return [pcl];
-<next>
 }
 :j_s "[blink]" is s_major_opcode=0x0f & s_u5=0 & s_sub_opcode_b5b6b7=7 & s_rb=6 {
   pcl = blink;

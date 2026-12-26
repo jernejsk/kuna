@@ -172,3 +172,20 @@ fn an_argument_returned_as_it_came_has_both_words() {
         assert!(half.contains("return CONCAT44(a1,a0);"), "{name}: {half}");
     }
 }
+
+fn overlay(command: &str, options: &[&str]) -> (String, String) {
+    let path = repo_root().join("decompiler/crates/kuna-cli/tests/fixtures/arcompact/overlay.bin");
+    let mut args = vec![command, path.to_str().unwrap(), "--raw-image", "--target", "ARCompact:LE:32:default:default"];
+    args.extend(options);
+    let (stdout, stderr, code) = run_kuna(&args);
+    assert_eq!(code, 0, "{stderr}");
+    (stdout, stderr)
+}
+
+#[test]
+fn code_behind_a_conditional_return_belongs_to_the_function() {
+    let (stdout, _) = overlay("functions", &["--json", "--base", "0x10000", "--entry", "0x1003c"]);
+    let listed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let early = listed["functions"].as_array().unwrap().iter().find(|f| f["address"] == 0x1003c).unwrap();
+    assert_eq!(early["size"], 0x14, "{early}");
+}
