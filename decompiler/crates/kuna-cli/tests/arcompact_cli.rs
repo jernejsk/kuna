@@ -104,3 +104,18 @@ fn a_big_endian_result_with_a_sign_for_its_high_word_keeps_the_low_one() {
     let low = function(&output, "low");
     assert!(low.contains("wide(a0,1) + 1"), "{low}");
 }
+
+#[test]
+fn a_listing_that_begins_with_no_instruction_goes_on_at_an_aligned_one() {
+    // 0x2522 0x8beb is no ARC700 instruction; `ld_s r15,[r3,0x2c]` and three nop_s follow the
+    // first halfword.
+    let mut image = tempfile::NamedTempFile::new().unwrap();
+    std::io::Write::write_all(&mut image, &[0x22, 0x25, 0xeb, 0x8b, 0xe0, 0x78, 0xe0, 0x78, 0xe0, 0x78]).unwrap();
+    let (stdout, stderr, code) = run_kuna(&[
+        "disassemble", image.path().to_str().unwrap(), "0x0-0xa", "--raw-image", "--target",
+        "ARCompact:LE:32:default:default", "--base", "0x0", "--as", "code",
+    ]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(!stdout.contains("0x3 "), "{stdout}");
+    assert_eq!(stdout.matches("nop_s").count(), 3, "{stdout}");
+}

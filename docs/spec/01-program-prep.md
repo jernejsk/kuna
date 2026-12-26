@@ -14644,7 +14644,8 @@ every row decoded so far shares — the OR of their addresses and sizes — so a
 listing of 4-byte rows resumes on 4 and a Thumb listing that has decoded a 2-byte
 row resumes on 2; an architecture that declares no instruction alignment
 (SLEIGH `define alignment=1`), or a listing with nothing decoded yet to infer a
-grid from, keeps the byte-at-a-time recovery unchanged.
+grid from, keeps the byte-at-a-time recovery unchanged. No row is decoded off the
+declared alignment on the way, unless the listing was asked to start there.
 
 (kuna) The walk also has to carry its own **end of mapped memory**, because the
 load image will not stop it. `LoadImage::load_fill` answers a read that STARTS on

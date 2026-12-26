@@ -558,7 +558,11 @@ fn decode_rows(
         // An instruction that runs off the end of mapped memory was decoded out
         // of the load image's zero fill, not out of the file, so it is not an
         // instruction: the mapped bytes under it are listed as `.byte` instead.
-        let decoded = (word_size == 1 || addr.is_multiple_of(word_size))
+        // Nor does one start between two addresses the architecture allows, which the
+        // byte-at-a-time recovery passes through; a walk asked to start at such an
+        // address (a Thumb pointer) goes on from there.
+        let aligned = addr.is_multiple_of(alignment.max(1)) || !region.start.is_multiple_of(alignment.max(1));
+        let decoded = (aligned && (word_size == 1 || addr.is_multiple_of(word_size)))
             .then(|| prog.disassemble_at_into(addr, &mut mnem, &mut body).ok())
             .flatten()
             .filter(|&n| n > 0)
