@@ -46,6 +46,9 @@ const MAX_OUTSIDE: u64 = 0x10_0000;
 const TABLE_REACH: usize = 8;
 /// The instructions before a jump that make it a tail call.
 const MIN_BEFORE_TAIL: usize = 3;
+/// The instructions that outweigh one place that is no code, in a function that
+/// saves a register first.
+const MIN_SOUND: usize = 16;
 /// The shortest string behind a zero byte that no function starts in.
 const MIN_TEXT: u64 = 2;
 /// The shortest one behind anything else.
@@ -71,8 +74,8 @@ struct Body {
     tails: BTreeSet<u64>,
     /// It returns, or jumps to a computed address.
     returns: bool,
-    /// Where it does not decode, runs into data or overlaps itself.
-    broken: Option<u64>,
+    /// The first address where it is no code, and why.
+    broken: Option<(u64, &'static str)>,
 }
 
 struct Finder<'a> {
@@ -243,7 +246,7 @@ impl Finder<'_> {
             self.refused.insert((entry, limit));
             if std::env::var_os("KUNA_ARCGAPS_TRACE").is_some() {
                 eprintln!(
-                    "arcgaps: {entry:#x}..{:#x} refused: broken at {:x?}, returns {}, tails {:x?}, calls {:x?}, plausible {}",
+                    "arcgaps: {entry:#x}..{:#x} refused: broken {:x?}, returns {}, tails {:x?}, calls {:x?}, plausible {}",
                     body.end, body.broken, body.returns, body.tails, body.calls, self.plausible(entry, &body),
                 );
             }
@@ -283,7 +286,8 @@ impl Finder<'_> {
 
     fn plausible(&self, entry: u64, body: &Body) -> bool {
         let leaves = body.returns || body.tails.iter().any(|to| self.known.contains_key(to));
-        if body.broken.is_some() || !leaves {
+        let sound = body.broken.is_none() || self.saves(entry) && body.parts.len() >= MIN_SOUND;
+        if !sound || !leaves {
             return false;
         }
         let mut at = entry;
@@ -401,7 +405,9 @@ impl Finder<'_> {
                 // A jump past the end leaves the function, unless what it
                 // reaches comes back or the code already runs up to it.
                 let Some(to) = jumps.pop_first() else { break };
-                if to < limit && (to <= body.end.next_multiple_of(4) || self.comes_back(&mut decoder, entry, to)) {
+                // No function starts off a word boundary.
+                let local = to % 4 != 0 && to > entry && to - entry <= MAX_LOCAL;
+                if to < limit && (local || to <= body.end.next_multiple_of(4) || self.comes_back(&mut decoder, entry, to)) {
                     pending.insert(to);
                 } else {
                     body.tails.insert(to);
@@ -415,17 +421,24 @@ impl Finder<'_> {
                 body.tails.insert(at);
                 continue;
             }
-            if self.literals.contains(&at) || body.literals.contains(&at) || body.parts.len() >= MAX_INSNS || body.parts.range(..at).next_back().is_some_and(|(&prior, len)| prior + len > at) {
-                body.broken = body.broken.or(Some(at));
-                continue;
-            }
-            let Some(insn) = decoder.probe(at) else {
-                body.broken = body.broken.or(Some(at));
+            let overlaps = |body: &Body| body.parts.range(..at).next_back().is_some_and(|(&prior, len)| prior + len > at);
+            let refusal = if self.literals.contains(&at) || body.literals.contains(&at) {
+                Some("a loaded word")
+            } else if body.parts.len() >= MAX_INSNS {
+                Some("too long")
+            } else if overlaps(&body) {
+                Some("inside an instruction")
+            } else {
+                None
+            };
+            let decoded = if refusal.is_none() { decoder.probe(at) } else { None };
+            let Some(insn) = decoded else {
+                body.broken = body.broken.or(Some((at, refusal.unwrap_or("undecodable"))));
                 continue;
             };
             let next = at + u64::from(insn.len);
             if next > limit || body.parts.range(at + 1..next).next().is_some() {
-                body.broken = body.broken.or(Some(at));
+                body.broken = body.broken.or(Some((at, "over the next instruction")));
                 continue;
             }
             body.parts.insert(at, u64::from(insn.len));

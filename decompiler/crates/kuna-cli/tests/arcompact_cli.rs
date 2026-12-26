@@ -210,7 +210,7 @@ fn a_pool_of_words_behind_a_function_is_not_the_next_one() {
     assert!(stderr.contains("0x30010, behind the zeros at the base 0x30000, is the entry"), "{stderr}");
     let listed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     let starts: Vec<u64> = listed["functions"].as_array().unwrap().iter().map(|f| f["address"].as_u64().unwrap()).collect();
-    assert_eq!(starts, [0x30010, 0x30014, 0x30044, 0x30050], "{stdout}");
+    assert_eq!(starts, [0x30010, 0x30014, 0x30044, 0x30050, 0x30068, 0x3007c], "{stdout}");
 }
 
 #[test]

@@ -36,3 +36,25 @@ e:	push_s blink
 	b 0x10000
 	.balign 4
 	.long 0xf0003000
+; A jump over a block that nothing reaches, to an address off a word boundary.
+over:	push_s r13
+	mov_s r13,r0
+	mov_s r0,1
+	b_s 3f
+	mov_s r0,2
+	mov_s r1,3
+	mov_s r2,4
+3:	pop_s r13
+	j_s [blink]
+	.balignw 4,0x78e0
+; One branch into two halfwords that are no instruction.
+bad:	push_s r13
+	brne r0,0,4f
+	.rept 8
+	add_s r0,r0,1
+	asl_s r0,r0,1
+	.endr
+	pop_s r13
+	j_s [blink]
+	.balignw 4,0x78e0
+4:	.short 0x2522, 0x8beb
