@@ -8051,6 +8051,10 @@ controls for a callee that never writes `r1` and for an indirect call) and by th
 compiled round trip in `kuna-cli/tests/call_result_high_word_reads.rs` (ARM,
 MIPS, i386, with a `void` callee and an `idiv` remainder as controls).
 
+(kuna) Two arguments left in place, or a low half worked out from the argument in front of the
+untouched one, are one 64-bit value where another RETURN extends its low half into the upper one:
+`return x;` beside `return (u64)(y * 5);` keeps both words of `x`.
+
 ### (kuna) A resolved format call's open tail (`formatstring`)
 
 **(kuna)** When the format string of a printf/scanf-family call is resolved

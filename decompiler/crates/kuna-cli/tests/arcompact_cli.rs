@@ -159,3 +159,13 @@ fn a_loop_that_ends_on_the_first_compare_of_a_switch_is_kept() {
     let nested = function(&output, "nested");
     assert!(nested.contains("for (v3 = 8; v3; v3--) {"), "{nested}");
 }
+
+#[test]
+fn an_argument_returned_as_it_came_has_both_words() {
+    for name in ["switches.o", "switches700.o"] {
+        let output = decompile(name, &[]);
+        let half = function(&output, "half");
+        assert!(half.contains("unsigned long long half("), "{name}: {half}");
+        assert!(half.contains("return CONCAT44(a1,a0);"), "{name}: {half}");
+    }
+}

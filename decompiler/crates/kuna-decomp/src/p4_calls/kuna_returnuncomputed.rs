@@ -590,9 +590,14 @@ pub(crate) fn returned_above(data: &Funcdata, vn: VarnodeId, at: &Address, depth
 
 /// Is `source` among the values `vn` is worked out from?
 fn depends_on(data: &Funcdata, vn: VarnodeId, source: VarnodeId) -> bool {
+    worked_out_from(data, vn, |from| from == source)
+}
+
+/// Is a value that `is_source` picks out among those that `vn` is worked out from?
+fn worked_out_from(data: &Funcdata, vn: VarnodeId, is_source: impl Fn(VarnodeId) -> bool) -> bool {
     let (mut seen, mut at) = (vec![vn], 0);
     while at < seen.len() && at < 64 {
-        if seen[at] == source {
+        if is_source(seen[at]) {
             return true;
         }
         if let Some(op) = data.vbank().get(seen[at]).and_then(|v| v.get_def()).and_then(|def| data.obank().get(def)).filter(|op| !op.is_call()) {
@@ -654,6 +659,8 @@ pub fn strip_uncomputed_return_piece(data: &mut Funcdata) -> bool {
     let mut zeros: Vec<(OpId, i32, OpId)> = Vec::new();
     // A pair of which a mask was already taken: `(y:x) & 0x80000ffffffff`.
     let mut computed = false;
+    // A pair whose upper half another RETURN extends the lower one into: `return (u64)(x * 5);`.
+    let mut extended = false;
     let moved = |data: &Funcdata, vn: VarnodeId, slot: &Address, size: i32| {
         crate::kuna_retinputhalf::is_moved_back(data, slot, size) && computes_from(data, vn, 0, None)
     };
@@ -697,6 +704,7 @@ pub fn strip_uncomputed_return_piece(data: &mut Funcdata) -> bool {
         // someone else's op and stays.
         if piece.code() != OpCode::CPUI_PIECE || piece.num_input() != 2 {
             computed |= piece.code() == OpCode::CPUI_INT_AND && spans_two_locations(data, joined);
+            extended |= matches!(piece.code(), OpCode::CPUI_INT_ZEXT | OpCode::CPUI_INT_SEXT) && spans_two_locations(data, joined);
             continue;
         }
         let (Some(hi), Some(lo), Some(whole)) = (piece.get_in(0), piece.get_in(1), piece.get_out())
@@ -789,12 +797,16 @@ pub fn strip_uncomputed_return_piece(data: &mut Funcdata) -> bool {
     // place (`x - popcount(y)` beside `x`), the argument is the upper half here too. So it is
     // where the lower half is the argument in front of it: `return x;` of 8 bytes.
     for (retop, lo, def, hi) in untouched {
+        // `x ^ y` with a 32-bit `y` leaves the upper half of `x` as it is.
+        if extended && worked_out_from(data, lo, |from| argument_in_front(data, from, hi)) {
+            continue;
+        }
         if !wide.iter().any(|&other| depends_on(data, other, hi)) && (wide.is_empty() && !computed || !argument_in_front(data, lo, hi)) {
             fixes.push((retop, lo, def));
         }
     }
     for (retop, lo, def, hi) in left_in_place {
-        if !wide.iter().any(|&other| depends_on(data, other, hi)) {
+        if !extended && !wide.iter().any(|&other| depends_on(data, other, hi)) {
             fixes.push((retop, lo, def));
         }
     }
