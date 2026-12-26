@@ -4233,7 +4233,8 @@ The (kuna) `returnpair` gate intercepts this join — §4.4.
 
 A wider heritaged register range can contain several separate output entries.
 On a model whose four-byte register pair returns the high word first
-(`kuna_bejoin`'s `wide_pair`: 32-bit SPARC, PowerPC, MIPS and ARM big-endian),
+(`kuna_bejoin`'s `wide_pair`: 32-bit SPARC, PowerPC, MIPS and ARM big-endian, and
+ARCompact big-endian, whose compiler spec states the pair as one joined entry),
 `Heritage::guard_returns_overlapping` keeps the extra entries as inactive
 candidates instead of dropping their bytes or treating the range alone as
 evidence that the caller returns every word. Every other model keeps

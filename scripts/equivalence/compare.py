@@ -11,6 +11,7 @@ from pathlib import Path
 class Target:
     compiler: tuple[str, ...]
     host: str  # -m32 or -m64: the width the printed C is compiled for
+    big: bool = False  # the high word of a split 64-bit argument comes first
 
 
 TARGETS = {
@@ -24,6 +25,9 @@ TARGETS = {
     "cortex-m3": Target(("arm-linux-gnueabi-gcc", "-mthumb", "-mcpu=cortex-m3", "-Os"), "-m32"),
     "aarch64": Target(("aarch64-linux-gnu-gcc", "-O2"), "-m64"),
     "aarch64-O1": Target(("aarch64-linux-gnu-gcc", "-O1"), "-m64"),
+    "arc700": Target(("arc-linux-gnu-gcc", "-mcpu=arc700", "-O2", "-mno-sdata"), "-m32"),
+    "arc600": Target(("arc-linux-gnu-gcc", "-mcpu=arc600", "-Os", "-mmillicode", "-mno-sdata"), "-m32"),
+    "arc700-eb": Target(("arc-linux-gnu-gcc", "-EB", "-mcpu=arc700", "-O1", "-mno-sdata"), "-m32", big=True),
 }
 # Whole-program tricks would specialize a function for the callers it happens to have here.
 SEPARATE = ("-fno-ipa-cp", "-fno-ipa-sra", "-fno-ipa-icf", "-fno-ipa-vrp")
@@ -126,6 +130,12 @@ u64 __aeabi_idivmod(i32 a, i32 b) { return b ? (u32)(a / b) | (u64)(u32)(a % b) 
 u64 __aeabi_uidivmod(u32 a, u32 b) { return b ? (a / b) | (u64)(a % b) << 32 : 0; }
 i32 __aeabi_idiv(i32 a, i32 b) { return b ? a / b : 0; }
 u32 __aeabi_uidiv(u32 a, u32 b) { return b ? a / b : 0; }
+i32 __mulsi3(i32 a, i32 b) { return a * b; }
+i32 __divsi3(i32 a, i32 b) { return b ? a / b : 0; }
+i32 __modsi3(i32 a, i32 b) { return b ? a % b : 0; }
+u32 __udivsi3(u32 a, u32 b) { return b ? a / b : 0; }
+u32 __umodsi3(u32 a, u32 b) { return b ? a % b : 0; }
+u64 __umulsidi3(u32 a, u32 b) { return (u64)a * b; }
 #endif
 static u64 state;
 static u64 next(void) { state ^= state << 13; state ^= state >> 7; state ^= state << 17; return state; }
@@ -149,7 +159,7 @@ def positions(arguments: list[str], declared: list[str], words: bool) -> list[in
     return out
 
 
-def driver(signatures, functions: dict[str, str], prelude: str, words: bool = False) -> str:
+def driver(signatures, functions: dict[str, str], prelude: str, words: bool = False, big: bool = False) -> str:
     """A program that calls each function and its printed form, `K_name`, on the same inputs."""
     out = [prelude, DRIVER]
     for name, result, arguments in signatures:
@@ -163,12 +173,15 @@ def driver(signatures, functions: dict[str, str], prelude: str, words: bool = Fa
         kinds = ["bool" if at < len(declared) and re.match(r"bool\b", declared[at]) else kind for at, kind in zip(places, arguments)]
         # The low word of a split argument is a `bool` of its own.
         kinds = ["bool, u32" if kind == "bool" and words and source in ("u64", "i64") else kind for kind, source in zip(kinds, arguments)]
+        if big:
+            kinds = ["u32, u32" if source in ("u64", "i64") and not (at < len(declared) and "long long" in declared[at]) else kind
+                     for at, kind, source in zip(places, kinds, arguments)]
         out.append(f"{result} {name}({', '.join(arguments)}); {printed} K_{name}({', '.join(kinds)});\n")
         scalars = [at for at, kind in enumerate(arguments) if kind != "S*"]
         make = "".join(f"{arguments[at]} x{at} = ({arguments[at]})pick(); " for at in scalars)
         left = ", ".join("&m" if kind == "S*" else f"x{at}" for at, kind in enumerate(arguments))
         # The caller of a `bool` parameter passes 0 or 1, for the byte the function tests.
-        right = ", ".join("&o" if kind == "S*" else f"(u8)x{at} != 0" if kind == "bool" else f"(u8)x{at} != 0, (u32)((u64)x{at} >> 32)" if kind == "bool, u32" else f"x{at}" for at, kind in enumerate(kinds))
+        right = ", ".join("&o" if kind == "S*" else f"(u8)x{at} != 0" if kind == "bool" else f"(u8)x{at} != 0, (u32)((u64)x{at} >> 32)" if kind == "bool, u32" else f"(u32)((u64)x{at} >> 32), (u32)x{at}" if kind == "u32, u32" else f"x{at}" for at, kind in enumerate(kinds))
         shown, values = " ".join(f"x{at}=%llx" for at in scalars), "".join(f", (u64)x{at}" for at in scalars)
         width = f"sizeof(K_{name}({right}))"
         out.append(f"""static int test_{name}(void) {{
@@ -272,7 +285,7 @@ def check(kuna: str, source: str, target: Target, work: Path, options: list[str]
         if done.returncode:
             raise RuntimeError(done.stderr[:400])
     prelude = SIGNATURE.split(source)[0].replace("u32 ext1(u32 x); u32 ext2(u32 x, u32 y);", "")
-    (work / "driver.c").write_text(driver([s for s in signatures if s[0] in usable], functions, prelude, target.host == "-m32"))
+    (work / "driver.c").write_text(driver([s for s in signatures if s[0] in usable], functions, prelude, target.host == "-m32", target.big))
     linked = run([*host, "-no-pie", "-Wl,--unresolved-symbols=ignore-all", work / "driver.c", work / "source.c", work / "printed.o",
                   "-o", work / "driver"])
     if linked.returncode:

@@ -1,4 +1,6 @@
 // Shared integration-test executable. Process-sensitive tests stay separate.
+#[path = "arcompact_cli.rs"]
+mod arcompact_cli;
 #[path = "cxx_allocation_operators.rs"]
 mod cxx_allocation_operators;
 

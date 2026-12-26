@@ -390,6 +390,10 @@ impl FlowEnvironment for ArchFlowEnv {
         // flag is set by `option inline <name>` (OptionInline) on the resolved
         // FunctionSymbol.
         self.arch().symboltab.function_is_inline_across_scopes(entry)
+            || self.is_register_helper(entry)
+    }
+    fn is_register_helper(&self, entry: &Address) -> bool {
+        crate::p2_lift::kuna_registersave::is_helper(self.arch(), entry)
     }
     fn query_call_inject_id(&self, entry: &Address) -> int4 {
         // The callee's parked inject id (IfcFixupApply); -1 for none.  In
@@ -553,6 +557,10 @@ impl FlowEnvironment for ArchFlowEnv {
 
     fn prepare_flow_override(&self, fd: &mut Funcdata, site: &Address, kind: u32) -> KunaResult<()> {
         crate::p2_lift::kuna_ppc32lrflow::align_target(fd, self.arch(), site, kind)
+    }
+
+    fn loop_counter(&self) -> Option<kuna_num::pcoderaw::VarnodeData> {
+        crate::p2_lift::kuna_loopend::counter(self.arch())
     }
 
     fn is_v850_indirect_jmp(&self, fd: &Funcdata, op: crate::context::OpId) -> bool {

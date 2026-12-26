@@ -131,3 +131,17 @@ fn gp_holds_only_through_reloads_of_the_slot_it_was_saved_to() {
         assert!(calls.is_empty(), "{w7:#x}: {calls:x?}");
     }
 }
+
+#[test]
+fn arcompact_calls_count_from_the_word_they_start_in() {
+    assert_eq!(arc_short(0x1002, 0xf800), Some(0x1000));
+    assert_eq!(arc_short(0x1002, 0x78e0), None, "nop_s");
+    assert_eq!(arc(0x1004, 0x0ffe_ffcf), Some(0x1000));
+    assert_eq!(arc(0x1008, 0x0ff8_ffc1), Some(0x1000), "a conditional bl is a call");
+    assert_eq!(arc(0x100e, 0x080a_0220), Some(0x5014), "from the second half of a word");
+    assert_eq!(arc(0x1000, 0x0929_0052), None, "brlt");
+    let code = [0x78, 0xe0, 0xf8, 0x00, 0x0f, 0xfe, 0xff, 0xcf];
+    let mut calls = Vec::new();
+    Isa::of("ARCompact:BE:32:default:default").unwrap().calls(0x1000, &code, code.len(), &mut calls);
+    assert_eq!(calls, [(0x1000, 0x1002), (0x1000, 0x1004)]);
+}

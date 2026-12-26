@@ -576,6 +576,19 @@ pub fn wide_pair(model: &ProtoModel, manager: &kuna_base::space::AddrSpaceManage
     Some(WidePair { hi: piece(hi), lo: piece(lo) })
 }
 
+/// The output pair a model states as one joined entry, high word in the first register.
+fn joined_pair(model: &ProtoModel) -> Option<WidePair> {
+    let entries = model.output_list()?.get_entry();
+    let first = entries.iter().find(|entry| entry.get_join_record().is_none())?;
+    let join = entries.iter().find_map(|entry| entry.get_join_record())?;
+    let piece = |at| {
+        let part = join.get_piece(at);
+        Some((Address::new(part.space.clone()?, part.offset), part.size as int4))
+    };
+    let pair = (join.num_pieces() == 2).then(|| Some(WidePair { hi: piece(0)?, lo: piece(1)? })).flatten()?;
+    (pair.hi.0 == Address::new(Rc::clone(first.get_space()), first.get_base())).then_some(pair)
+}
+
 /// Take (or reuse, per image) the verdict for the function `data` is, for
 /// every direct callee it calls and for every callee an earlier pass of this
 /// decompile asked about, and its pair, for the RETURN and CALL seams to read.
@@ -588,7 +601,8 @@ pub fn seed(arch: &mut Architecture, data: &mut Funcdata) {
     let Some(model) = arch.default_fp().cloned() else { return };
     let mut cache = std::mem::take(&mut arch.kuna_wide);
     if cache.pair.is_none() {
-        cache.pair = Some(wide_pair(&model, arch.manage()));
+        let joined = || arch.archid.starts_with("ARCompact:BE:").then(|| joined_pair(&model)).flatten();
+        cache.pair = Some(wide_pair(&model, arch.manage()).or_else(joined));
     }
     let Some(Some(pair)) = cache.pair.clone() else {
         arch.kuna_wide = cache;

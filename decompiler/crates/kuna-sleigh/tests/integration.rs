@@ -1,4 +1,7 @@
 // Shared integration-test executable. Process-sensitive tests stay separate.
+#[path = "arcompact_decode.rs"]
+mod arcompact_decode;
+
 #[path = "arm_coprocessor_selectors.rs"]
 mod arm_coprocessor_selectors;
 

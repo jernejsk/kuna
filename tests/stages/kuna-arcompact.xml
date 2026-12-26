@@ -1,0 +1,50 @@
+<decompilertest>
+<binaryimage arch="ARCompact:LE:32:default:default">
+<!--
+    Synopsys ARCompact (specs/Ghidra/Processors/ARCompact). sum and skip are compiled by
+    `arc-linux-gnu-gcc -mcpu=arc700 -O2` from fixtures/arcompact/demo.c of kuna-cli, main and add
+    assembled from millicode.s beside it.
+
+    sum   - a zero-overhead loop: `mov lp_count,r2; lp; ld.aw; add_s`. The instruction at the
+            loop's end begins with the test, a direct branch back.
+    skip  - the path without the loop branches to the loop's end, which the core does not count.
+    main  - saves r13 to r17 through a helper, and jumps to one that restores them and returns.
+
+    Stage: 02 P-code lift and flow (kuna_loopend.rs, kuna_registersave.rs). No option: the
+    language is selected by the image and is inert everywhere else.
+-->
+<bytechunk space="ram" offset="0x1000">
+f1c04a082000a5c1487728750a200020320800000876e971a9702a0800000a210020d860f8600020000414dc2d000000e078e078e078e078e078e078e078e07814210000e07ee078101c40340c1c003442c741c6e07f40c5101411300c14103008140f3030241f3301c6b0240d33e07fa1c0e078e078e078e078e078e078e078
+</bytechunk>
+<bytechunk space="ram" offset="0x2000">
+2909520015264270fffffcff22ba42200301416a00d80a248070a820800104130c029860e07ee07800d8e07e
+</bytechunk>
+<bytechunk space="ram" offset="0x3000">
+2508de0005db0a24c070a820c002107101daca222d004278127a4d7a5860c2b81578e07e33692778c2b81578e07e
+</bytechunk>
+<symbol space="ram" offset="0x1000" name="main"/>
+<symbol space="ram" offset="0x1040" name="add"/>
+<symbol space="ram" offset="0x1048" name="save17"/>
+<symbol space="ram" offset="0x1058" name="load17"/>
+<symbol space="ram" offset="0x2000" name="sum"/>
+<symbol space="ram" offset="0x3000" name="skip"/>
+</binaryimage>
+<script>
+  <com>lo fu main</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>lo fu sum</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>lo fu skip</com>
+  <com>decompile</com>
+  <com>print C</com>
+  <com>quit</com>
+</script>
+<stringmatch name="ARCompact #1: the save and restore helpers are no calls" min="0" max="0">(save|load)17\(</stringmatch>
+<stringmatch name="ARCompact #2: main keeps its arguments and its result" min="1" max="1">return add\(a1,a2\) \+ v1 \+ a2 \+ a0;</stringmatch>
+<stringmatch name="ARCompact #3: sum accumulates the loaded words" min="1" max="1">v[0-9]+ \+= \*v[0-9]+;</stringmatch>
+<stringmatch name="ARCompact #4: its loop is counted down to zero" min="1" max="1">\} while \(v[0-9]+\);</stringmatch>
+<stringmatch name="ARCompact #5: a branch to a loop's end is outside the loop" min="1" max="1">v2 = 5;</stringmatch>
+<stringmatch name="ARCompact #6: no goto is left" min="0" max="0">goto</stringmatch>
+</decompilertest>

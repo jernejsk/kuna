@@ -305,7 +305,7 @@ pub struct RelocLayout {
     /// the relocations put there and nothing else writes them, except its
     /// [`Self::import_slots`].
     pub got_range: Option<(u64, u64)>,
-    /// A MIPS object's synthetic `$gp`.
+    /// A MIPS object's synthetic `$gp`, or an ARCompact object's small-data base.
     pub gp: Option<u64>,
     /// Half-open import slots: an undefined weak symbol's GOT entry or the
     /// word allocated for its other address forms, which the run-time loader
@@ -381,12 +381,16 @@ pub fn layout_relocatable(file: &object::File, fmt: &dyn ObjectFormat) -> RelocL
         .collect();
     // MIPS: the linker's `$gp` and GOT, which sit between the other sections
     // and the small data `$gp` reaches.
+    let arc = super::kuna_arctarget::is_arcompact(file);
     let mips = matches!(
         architecture,
         Architecture::Mips | Architecture::Mips64 | Architecture::Mips64_N32
     ) && file.format() == object::BinaryFormat::Elf;
     let mut gp: Option<kuna_mipsreloc::Gp> = None;
     let mut got_entries = 0;
+    if arc {
+        alloc.sort_by_key(|sec| kuna_mipsreloc::is_small_data(sec.name().unwrap_or("")));
+    }
     if mips {
         alloc.sort_by_key(|sec| kuna_mipsreloc::is_small_data(sec.name().unwrap_or("")));
         let sized: Vec<(SectionIndex, u64)> = alloc.iter().map(|s| (s.index(), s.size())).collect();
@@ -460,7 +464,10 @@ pub fn layout_relocatable(file: &object::File, fmt: &dyn ObjectFormat) -> RelocL
 
     // Externs (undefined referenced symbols) live in a synthetic area above the
     // laid-out sections — the angr extern-object analog.  Allocated on demand.
-    let mut extern_cursor = align_up(cursor.wrapping_add(0x1000), 0x1000);
+    // ARCompact: the small-data base lies between the small sections, laid out last, and the
+    // externs, so that the short offsets reach both.
+    let small_base = arc.then(|| align_up(cursor, 16));
+    let mut extern_cursor = small_base.unwrap_or_else(|| align_up(cursor.wrapping_add(0x1000), 0x1000));
     let mut extern_of: HashMap<SymbolIndex, u64> = HashMap::new();
     let mut extern_order: Vec<(SymbolIndex, u64)> = Vec::new();
     let mut common_allocator = super::kuna_commonalloc::CommonAllocator::new(
@@ -498,6 +505,21 @@ pub fn layout_relocatable(file: &object::File, fmt: &dyn ObjectFormat) -> RelocL
         .filter(|section| vma_of.contains_key(&section.index()));
     let opd_entries = opd.as_ref().map(|s| descriptor_entries(file, s, &vma_of)).unwrap_or_default();
     let opd_index = opd.as_ref().map(|s| s.index());
+
+    if arc {
+        // The externs with the shortest reach come first.
+        let mut near: Vec<(u32, SymbolIndex)> = Vec::new();
+        for section in file.sections().filter(|section| vma_of.contains_key(&section.index())) {
+            near.extend(section.relocations().filter_map(|(_, reloc)| match reloc.target() {
+                RelocationTarget::Symbol(idx) => Some((reloc_apply::arc_small_reach(&reloc)?, idx)),
+                _ => None,
+            }));
+        }
+        near.sort_by_key(|&(reach, idx)| (reach, idx.0));
+        for (_, idx) in near {
+            resolve_symbol(file, idx, &vma_of, &mut extern_of, &mut extern_order, &mut extern_cursor, &mut common_allocator, architecture);
+        }
+    }
 
     // --- Pass 2: apply relocations, patching each laid-out section's bytes.
     for li in 0..laid.len() {
@@ -586,7 +608,8 @@ pub fn layout_relocatable(file: &object::File, fmt: &dyn ObjectFormat) -> RelocL
         let unwinds = sec.name().is_ok_and(|name| [".eh_frame", ".ARM.exidx", ".pdata", ".xdata"].iter().any(|at| name.starts_with(at)));
         for (offset, reloc) in relocs {
             let r_type = kuna_mipsreloc::r_type_of(&reloc);
-            let spec = match reloc_apply::classify(architecture, &reloc) {
+            let classified = if arc { reloc_apply::classify_arc(&reloc) } else { reloc_apply::classify(architecture, &reloc) };
+            let spec = match classified {
                 Ok(Some(spec)) => spec,
                 Ok(None) => continue,
                 Err(reason) => {
@@ -616,6 +639,8 @@ pub fn layout_relocatable(file: &object::File, fmt: &dyn ObjectFormat) -> RelocL
                 continue;
             }
             let spec = spec.refine_call_from_field(&laid[li].data[off..end], little_endian);
+            let branch = is_x86_branch(architecture, r_type, &laid[li].data[..off])
+                || arc && matches!(r_type, Some(27 | 105)) && reloc_apply::arc_limm_is_code(&laid[li].data[..off], little_endian);
             let special = match reloc.target() {
                 // `.TOC.`, which ELFv2 code reaches `r2` through, is the linker's.
                 RelocationTarget::Symbol(idx) if architecture == Architecture::PowerPc64 => toc
@@ -664,7 +689,7 @@ pub fn layout_relocatable(file: &object::File, fmt: &dyn ObjectFormat) -> RelocL
                     RelocationTarget::Symbol(sym_idx) => {
                         // Instruction branches mark even STT_NOTYPE undefined symbols
                         // as callable externs, including r_types object leaves Unknown.
-                        if spec.targets_code() || is_x86_branch(architecture, r_type, &laid[li].data[..off]) {
+                        if spec.targets_code() || branch {
                             code_externs.insert(sym_idx);
                         }
                         resolve_symbol(
@@ -697,7 +722,7 @@ pub fn layout_relocatable(file: &object::File, fmt: &dyn ObjectFormat) -> RelocL
                 );
                 continue;
             };
-            if !unwinds && !spec.targets_code() && !is_x86_branch(architecture, r_type, &laid[li].data[..off]) {
+            if !unwinds && !spec.targets_code() && !branch {
                 let section = match reloc.target() {
                     RelocationTarget::Section(index) => Some(index),
                     RelocationTarget::Symbol(index) => file
@@ -719,7 +744,8 @@ pub fn layout_relocatable(file: &object::File, fmt: &dyn ObjectFormat) -> RelocL
                     address_ranges.push((at, at.saturating_add(1)));
                 } else {
                     // A word of a jump table names one label, and no other place in the code.
-                    let exact = |to: &object::Section| sec.kind() != SectionKind::Text && to.kind() == SectionKind::Text;
+                    // ARCompact code names a table that lies between its functions the same way.
+                    let exact = |to: &object::Section| (sec.kind() != SectionKind::Text || arc) && to.kind() == SectionKind::Text;
                     let size = section.and_then(|index| file.section_by_index(index).ok()).filter(|to| !exact(to)).map_or(1, |to| to.size().max(1));
                     let named = section.is_none() || size > 1 || reloc.addend() == 0;
                     if named {
@@ -738,7 +764,7 @@ pub fn layout_relocatable(file: &object::File, fmt: &dyn ObjectFormat) -> RelocL
                 target.address,
                 place,
                 target.thumb,
-                toc,
+                if arc { small_base } else { toc },
             ) {
                 diagnostics.record(architecture, r_type, reason, sec_vma, offset);
             }
@@ -917,7 +943,7 @@ pub fn layout_relocatable(file: &object::File, fmt: &dyn ObjectFormat) -> RelocL
         extern_range,
         common_range: common_allocator.range(),
         got_range,
-        gp: gp.as_ref().map(kuna_mipsreloc::Gp::gp),
+        gp: gp.as_ref().map(kuna_mipsreloc::Gp::gp).or(small_base),
         import_slots,
         data_slots,
         nullable_relocations,

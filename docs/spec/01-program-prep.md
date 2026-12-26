@@ -414,6 +414,12 @@ The SPE compiler models join 64-bit integer arguments from aligned pairs of
 no aligned pair remains. Following arguments use the remaining register or
 stack slots, and struct/union arguments are passed indirectly.
 
+(kuna) An ELF image of machine 93 (`EM_ARC_COMPACT`, Synopsys ARC600 and ARC700)
+selects `ARCompact:LE:32:default` or `ARCompact:BE:32:default` by its byte order
+(`decompiler/crates/kuna-analysis/src/loader/kuna_arctarget.rs`). The `object`
+crate names no ARC architecture, so the machine is read from the header.
+ARCv2 (machine 195) has no language and is refused.
+
 (kuna) A PowerPC64 ELF image's compiler spec follows the ABI version in its
 `e_flags` (`decompiler/crates/kuna-analysis/src/loader/kuna_ppc64elfv2target.rs`).
 The ABIs differ in the frame header below the parameter save area: ELFv1's is
@@ -1093,6 +1099,17 @@ the section-flag translation, import resolution (§1.3), and extra constant rang
   data through `@toc@ha`/`@toc@l` halves) still has the one the linker's `.got`
   would give it, 256-aligned after the other sections, plus `0x8000`. An
   undefined `.TOC.` resolves to that base.
+  ARCompact relocations are in
+  `decompiler/crates/kuna-analysis/src/loader/reloc_arc.rs (ArcRelocation)`: the
+  branch and call displacements, the long immediates, whose halves are stored
+  high one first in either byte order, and data words. A symbol that a `j` or
+  `jl` of a long immediate names is code. The unit tests hold the bytes GNU ld
+  writes. Small data (`-msdata`) is reached from `gp`: an object's small sections
+  are laid out last, its base after them and the externs named that way next, so
+  that the 9-bit offsets reach both. In a linked or raw image the one
+  `mov gp,limm` of the code states the base, or else `__SDATA_BEGIN__`
+  (`kuna_arcsda.rs`). Either value is `gp`'s at every function's entry
+  (`engine.rs (state_small_data_base)`).
   MIPS relocations go through
   `decompiler/crates/kuna-analysis/src/loader/kuna_mipsreloc.rs (Gp)`. An o32
   or N32 REL object keeps each addend in the field it patches, so a `HI16`, or a
@@ -4017,7 +4034,9 @@ moves.
   back in `r1`, the high word of the 8-byte result it is declared with. A 64-bit
   division returns its remainder in `r2`/`r3`, which no output covers, so
   `__aeabi_uldivmod` and `__aeabi_ldivmod` are call fixups instead
-  (`ARM.cspec`, `uldivmod_le`), whose bodies are the `/` and the `%`; a name in
+  (`ARM.cspec`, `uldivmod_le`), whose bodies are the `/` and the `%`; on ARCompact,
+  which has no divide instruction, libgcc's arithmetic helpers are listed
+  (`protos/kuna_arcsigs.rs`); a name in
   `_le` is not installed on a big-endian core. A Thumb function is installed at
   its symbol's odd address and at its even entry, and a fact keyed by name
   reaches both (`Architecture::query_global_function_entries`).

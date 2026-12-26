@@ -2688,6 +2688,24 @@ constant and whose loop exit compares against a stack-relative limit — and
 rewrites the phi to the value the exit comparison pins:
 `INT_ADD(SP_in, limit_const - page)`. Inert on functions without a probe loop.
 
+**(kuna) ARCompact zero-overhead loops.** `lp` sets the bounds of a loop, and the
+core branches back when an instruction runs on into the loop's end while the
+counter has not reached zero. The language puts that test in front of the
+instruction at the end. A branch to the end makes no test, and gcc lets the path
+that skips the loop join there, so a branch or a jump table row enters the
+instruction behind the test (`kuna_loopend.rs (branch_back)`, `flow.rs
+(FlowInfo::landing)`), and only the fall-through, a skip inside the instruction
+before the end included, runs it.
+
+**(kuna) ARCompact register save helpers.** Code built for size saves and restores
+r13 and up through helpers (libgcc's millicode, `__st_r13_to_r20`), which follow no
+calling convention. The compiler spec has call fixups for libgcc's names. A callee
+of any name that runs straight to its return and only moves preserved registers or
+the return address to or from words at the stack pointer is inlined, and a branch
+to one, or running on into one, is no tail call (`kuna_registersave.rs
+(is_helper)`). `kuna-cli/tests/arcompact_cli.rs` and
+`tests/stages/kuna-arcompact.xml` pin both.
+
 **(kuna) V850 indirect branch — `option v850indirectbranch`, default on, V850-gated,
 `decompiler/crates/kuna-decomp/src/p2_lift/kuna_v850indbranch.rs
 (kuna_is_v850_indirect_jmp)` (from Ghidra issue GH-8817).** The V850 SLEIGH

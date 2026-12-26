@@ -3,7 +3,7 @@
 kuna decodes every instruction through the SLEIGH processor modules under
 `specs/Ghidra/Processors/`. Most were vendored from Ghidra. kuna also fixes them
 (x86, SPARC, AArch64 rounding modes), extends them (the Octeon MIPS variants) and adds
-modules Ghidra does not have (Cortus APS3). This page covers both kinds of work and
+modules Ghidra does not have (Cortus APS3, Synopsys ARCompact). This page covers both kinds of work and
 the places that have to change with them. Concrete examples are cited by commit.
 
 For the SLEIGH language itself (tokens, constructors, context, p-code semantics), read
@@ -107,6 +107,8 @@ lists them with their licenses). Starting from one is fine when its license allo
 - **No license, or one that is unclear** (WTFPL, "all rights reserved", a missing
   `LICENSE` file): do not copy from it. Read it for its approach, and write the module
   from the processor manual.
+
+ARCompact (`specs/Ghidra/Processors/ARCompact`) is the reference for this case.
 
 Record in the module's README the upstream repository and the commit it was taken from,
 and what kuna changed. The checks in the next section apply in full: a community

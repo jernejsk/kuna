@@ -16,7 +16,7 @@
 //! `WDISP30`/`WPLT30` calls, the `HI22`/`LO10` and `PC22`/`PC10` `sethi`/`or`
 //! pairs, and `DISP32`; and eBPF `64_64` (the two `imm` halves of `lddw`),
 //! `64_32` (the subprogram `call` displacement) and the `ABS`/`NODYLD` data
-//! words. Generic
+//! words. ARCompact is `reloc_arc.rs`. Generic
 //! absolute, relative, PLT-relative, and image-offset relocations support
 //! 8/16/32/64-bit fields. Application preserves REL implicit addends and object
 //! endianness, and returns a specific failure classification rather than
@@ -28,6 +28,9 @@ use object::{elf, Architecture, Relocation, RelocationEncoding, RelocationFlags,
 #[path = "reloc_arm_thumb.rs"]
 mod arm_thumb;
 use arm_thumb::ThumbRelocation;
+#[path = "reloc_arc.rs"]
+mod arc;
+use arc::ArcRelocation;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum RelocationFailure {
@@ -84,6 +87,7 @@ enum Specific {
     SparcLo10 { pc: bool },
     BpfImm64,
     BpfCall,
+    Arc(ArcRelocation),
     Generic { bits: u8 },
 }
 
@@ -176,6 +180,7 @@ impl RelocationSpec {
     pub fn targets_code(self) -> bool {
         self.is_call()
             || matches!(self.specific, Specific::Thumb(kind) if kind.targets_code())
+            || matches!(self.specific, Specific::Arc(kind) if kind.targets_code())
             || matches!(
                 self.specific,
                 Specific::ArmBranch24
@@ -188,6 +193,27 @@ impl RelocationSpec {
                     | Specific::BpfCall
             )
     }
+}
+
+/// [`classify`] for an ARCompact object, whose machine `object` does not know.
+pub fn classify_arc(reloc: &Relocation) -> Result<Option<RelocationSpec>, RelocationFailure> {
+    match RelocationInfo::from(reloc).r_type {
+        Some(0) => Ok(None),
+        r_type => r_type
+            .and_then(ArcRelocation::from_type)
+            .map(|kind| Some(RelocationSpec { specific: Specific::Arc(kind), width: kind.width(), call: kind.is_call() }))
+            .ok_or(RelocationFailure::Unsupported),
+    }
+}
+
+/// How far from the small-data base an ARCompact relocation can reach, for one that counts from it.
+pub fn arc_small_reach(reloc: &Relocation) -> Option<u32> {
+    RelocationInfo::from(reloc).r_type.and_then(ArcRelocation::from_type)?.small_reach()
+}
+
+/// Is an ARCompact long immediate after `before` the target of a `j` or `jl`?
+pub fn arc_limm_is_code(before: &[u8], little_endian: bool) -> bool {
+    arc::jumps_to_limm(before, little_endian)
 }
 
 /// `Ok(None)` means a no-op relocation (`R_*_NONE`).
@@ -494,6 +520,7 @@ fn apply_info(
         Specific::SparcLo10 { pc } => {
             sparc_lo10(field, little_endian, reloc, symbol, pc.then_some(place))
         }
+        Specific::Arc(kind) => kind.apply(field, little_endian, reloc, symbol, place, toc),
         Specific::BpfImm64 => bpf_imm64(field, little_endian, reloc, symbol),
         Specific::BpfCall => bpf_call(field, little_endian, reloc, symbol, place),
         Specific::Generic { bits } => generic(field, little_endian, reloc, symbol, place, bits),
@@ -2448,5 +2475,76 @@ mod sparc_tests {
             classify_info(Architecture::Sparc64, rela(elf::R_SPARC_WDISP30, 0)).err(),
             Some(RelocationFailure::Unsupported)
         );
+    }
+}
+
+#[cfg(test)]
+mod arc_tests {
+    use super::*;
+
+    const EXT_FUNC: u64 = 0x1038;
+    const EXT_DATA: u64 = 0x3000;
+    /// `bl; bl.d; nop; b; beq; bleq; bl_s; mov r0,limm; jl limm; ld r2,[pcl,limm]` against two
+    /// externs, linked at 0x1000: the halfwords gas wrote and those GNU ld left.
+    const BEFORE: [u16; 24] = [
+        0x0802, 0x0000, 0x0832, 0x0020, 0x264a, 0x7000, 0x0001, 0x0000, 0x0000, 0x0001, 0x0800, 0x0001, 0xf800, 0x200a, 0x0f80,
+        0x0000, 0x0000, 0x2022, 0x0f80, 0x0000, 0x0000, 0x2730, 0x7f82, 0x0000,
+    ];
+    const LINKED: [u16; 24] = [
+        0x083a, 0x0000, 0x0832, 0x0020, 0x264a, 0x7000, 0x002d, 0x0000, 0x0028, 0x0001, 0x0824, 0x0001, 0xf808, 0x200a, 0x0f80,
+        0x0000, 0x3000, 0x2022, 0x0f80, 0x0000, 0x1038, 0x2730, 0x7f82, 0x0000,
+    ];
+    const RELOCS: [(usize, u32, u64); 8] = [
+        (0x00, 17, EXT_FUNC), (0x0c, 16, EXT_FUNC), (0x10, 14, EXT_FUNC), (0x14, 15, EXT_FUNC),
+        (0x18, 25, EXT_FUNC), (0x1e, 27, EXT_DATA), (0x26, 27, EXT_FUNC), (0x2e, 50, EXT_DATA),
+    ];
+
+    fn info(r_type: u32) -> RelocationInfo {
+        RelocationInfo {
+            kind: RelocationKind::Unknown,
+            encoding: RelocationEncoding::Unknown,
+            size: 0,
+            addend: 0,
+            implicit_addend: false,
+            r_type: Some(r_type),
+        }
+    }
+
+    #[test]
+    fn arcompact_fields_are_patched_as_the_linker_patches_them() {
+        for le in [true, false] {
+            let image = |halves: &[u16], last: u16| -> Vec<u8> {
+                let halves = halves.iter().chain(std::iter::once(&last));
+                halves.flat_map(|h| if le { h.to_le_bytes() } else { h.to_be_bytes() }).collect()
+            };
+            let mut code = image(&BEFORE, 0);
+            for (at, r_type, symbol) in RELOCS {
+                let kind = ArcRelocation::from_type(r_type).unwrap();
+                kind.apply(&mut code[at..at + kind.width()], le, info(r_type), symbol, 0x1000 + at as u64, None).unwrap();
+            }
+            assert_eq!(code, image(&LINKED, 0x1fd8), "little endian: {le}");
+        }
+    }
+
+    #[test]
+    fn arcompact_calls_and_jumps_name_code() {
+        for (r_type, call, code) in [(17, true, true), (15, true, true), (25, true, true), (16, false, true), (14, false, true), (27, false, false)] {
+            let kind = ArcRelocation::from_type(r_type).unwrap();
+            assert_eq!((kind.is_call(), kind.targets_code()), (call, code), "type {r_type}");
+        }
+        assert!(arc_limm_is_code(&[0x22, 0x20, 0x80, 0x0f], true), "jl limm");
+        assert!(!arc_limm_is_code(&[0x0a, 0x20, 0x80, 0x0f], true), "mov r0,limm");
+        assert!(ArcRelocation::from_type(51).is_none(), "GOTPC32 needs the linker's GOT");
+    }
+
+    #[test]
+    fn arcompact_misfits_write_nothing() {
+        let mut bl = [0x02, 0x08, 0x00, 0x00];
+        let kind = ArcRelocation::from_type(17).unwrap();
+        assert_eq!(kind.apply(&mut bl, true, info(17), 0x1002, 0x1000, None), Err(RelocationFailure::Misaligned));
+        assert_eq!(kind.apply(&mut bl, true, info(17), 0x200_0000, 0x1000, None), Err(RelocationFailure::OutOfRange));
+        let branch = ArcRelocation::from_type(16).unwrap();
+        assert_eq!(branch.apply(&mut bl, true, info(16), 0x1010, 0x1000, None), Err(RelocationFailure::InvalidEncoding));
+        assert_eq!(bl, [0x02, 0x08, 0x00, 0x00]);
     }
 }

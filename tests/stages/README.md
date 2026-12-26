@@ -2438,3 +2438,6 @@ both are read or neither is, and a copy that walks down is not read.
 `kuna-pointerfieldlow.xml` checks that the low four bytes of a pointer field are cast to
 an integer and the high four are shifted out of one; `kuna-pointerfieldhigh.xml` checks
 the high four bytes on a big-endian target.
+
+`kuna-arcompact.xml` checks two things of ARCompact code: a zero-overhead loop whose end
+another path branches to, and helpers that save and restore registers for their callers.

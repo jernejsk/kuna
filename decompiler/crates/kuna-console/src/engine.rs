@@ -626,6 +626,8 @@ pub struct ConsoleProgram {
     /// (kuna) Half-open byte spans of declared vector tables excluded from
     /// raw linear call-target sweeps so pointer words are not decoded as code.
     raw_excluded_spans: Vec<(u64, u64)>,
+    /// (kuna) What the loader knows ARCompact's `gp` to hold ([`kuna_analysis::loader::kuna_arcsda`]).
+    small_data_base: Option<u64>,
     /// (kuna) The ARM32 decode mode a raw image's or memory map's entry states
     /// (a stated `arm`/`thumb`, or bit 0), keyed by byte address: the mode its
     /// discovery walk starts in, over the region's or the load's.
@@ -4281,12 +4283,38 @@ impl ConsoleProgram {
         self.apply_pending_seeds()
     }
 
+    /// (kuna) State the one value of ARCompact's `gp` at every function's entry
+    /// ([`kuna_analysis::loader::kuna_arcsda`]).
+    fn state_small_data_base(&mut self) {
+        if !self.arch().archid.starts_with("ARCompact:") {
+            return;
+        }
+        let Ok(gp) = self.arch().get_register_varnode(b"gp") else { return };
+        let code: Vec<Vec<u8>> = self.sections().into_iter()
+            .filter(|(_, _, flags)| flags & section_flags::CODE != 0 && flags & section_flags::NOLOAD == 0)
+            .filter_map(|(at, size, _)| {
+                let mut bytes = Vec::new();
+                self.read_bytes_into(at, size as usize, &mut bytes).then_some(bytes)
+            })
+            .collect();
+        let little = !self.arch().translate().is_big_endian();
+        let base = kuna_analysis::loader::kuna_arcsda::startup_value(code.iter().map(Vec::as_slice), little).or(self.small_data_base);
+        let Some(val) = base else { return };
+        self.arch().with_context_db_mut(|db| {
+            let known = db.get_tracked_default();
+            if !known.iter().any(|value| value.loc == gp) {
+                known.push(kuna_sleigh::globalcontext::TrackedContext { loc: gp, val });
+            }
+        });
+    }
+
     /// The commit of the image itself, which knows of no seeded context.
     fn commit_image_analysis(
         &mut self,
         flags: &mut dyn Iterator<Item = (u64, Option<u64>)>,
     ) -> KunaResult<()> {
         let _load = self.arch().load_scope();
+        self.state_small_data_base();
         let rust_profile_request = self.rust_profile_request.take();
         let apply_rust_names = std::mem::take(&mut self.rust_profile_apply);
         if apply_rust_names && (self.rust_profile_image_modified || self.analysis_image.is_none()) {
@@ -5914,6 +5942,7 @@ fn empty_program(
         unrecorded_names: BTreeMap::new(),
         pending_table_names: BTreeMap::new(),
         raw_excluded_spans: Vec::new(),
+        small_data_base: None,
         pending_entry_isas: BTreeMap::new(),
         object_sections: Vec::new(),
         description,
@@ -7070,6 +7099,7 @@ pub(crate) fn bootstrap_object(
     // function it defines, so a call through one is built at the definition.
     let plt_local: Vec<(u64, u64)> = loader.plt_local_targets().to_vec();
     let elfv1_tocs = loader.elfv1_descriptors().entry_tocs();
+    let small_data_base = loader.small_data_base();
     let image_elfv1_toc = !loader.elfv1_descriptors().0.is_empty();
     let elf_functions = loader.elf_function_provenance().clone();
     // A `-fno-plt` call through a code import's GOT slot resolves to the
@@ -7335,6 +7365,7 @@ pub(crate) fn bootstrap_object(
             }
         }
     }
+    prog.small_data_base = small_data_base;
     prog.elf_functions = elf_functions;
     for (raw, name) in loader_aliases {
         let name = kuna_decomp::kuna_symbolnamebound::bound_scope_path(&name, "::").into_owned();

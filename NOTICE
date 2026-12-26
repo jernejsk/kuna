@@ -125,6 +125,13 @@ recorded in decompiler/managed/kuna-jvm/corpus/README.md. A few listings in the 
 vineflower-1.12.0.jar. The Kotlin fixture of the CLI tests
 (decompiler/managed/kuna-jvm/fixtures/kotlin/) is compiled the same way, from kuna's own sources.
 
+The Synopsys ARCompact processor module (specs/Ghidra/Processors/ARCompact) is
+adapted from AV-Ghidra-SLEIGH-Synopsys-ARCompact
+(https://github.com/aleph-void/AV-Ghidra-SLEIGH-Synopsys-ARCompact), a modified
+copy of Ghidra pull request #3006 by Nicolas Iooss with a big-endian layout
+after Jackson Donaldson's arcompact_be_ghidra, released under the Apache
+License 2.0. The changes made here are listed in the module's README.
+
 The PKLITE unpacker (decompiler/crates/kuna-analysis/src/pklite) is ported
 from deark (https://github.com/jsummers/deark), released under the MIT
 License:

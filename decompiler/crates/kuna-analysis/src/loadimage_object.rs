@@ -953,6 +953,8 @@ pub struct ObjectLoadImage {
     /// list is complete, else why the bytes are no run-time value.
     fixups: kuna_sleigh::loadimage::FixupCoverage,
     elfv1: crate::loader::elfv1::Descriptors,
+    /// (kuna) The value ARCompact's `gp` holds, by the image's own statement or its object layout.
+    small_data_base: Option<u64>,
     elf_functions: ElfFunctionProvenance,
     /// The address space the file bytes map to (C++ `spaceid`, null until
     /// `attachToSpace`).
@@ -2153,6 +2155,7 @@ impl ObjectLoadImage {
             plt_local,
             mips_linkage,
             elfv1,
+            small_data_base: crate::loader::kuna_arctarget::is_arcompact(&file).then(|| crate::loader::kuna_arcsda::symbol_value(&file)).flatten(),
             elf_functions,
             spaceid: None,
             buffer: RefCell::new(vec![0u8; BUFSIZE]),
@@ -2181,6 +2184,7 @@ impl ObjectLoadImage {
 
         let layout = reloc_object::layout_relocatable(file, fmt);
         let got_range = layout.got_range;
+        let small_data_base = layout.gp.filter(|_| crate::loader::kuna_arctarget::is_arcompact(file));
         let import_slots = layout.import_slots.clone();
         let nullable_relocations = layout.nullable_relocations.clone();
         let address_ranges = layout.address_ranges.clone();
@@ -2389,6 +2393,7 @@ impl ObjectLoadImage {
             plt_local: Vec::new(),
             mips_linkage: crate::loader::kuna_mipsstubs::class_linkage(&file),
             elfv1,
+            small_data_base,
             elf_functions: ElfFunctionProvenance::default(),
             spaceid: None,
             buffer: RefCell::new(vec![0u8; BUFSIZE]),
@@ -2458,6 +2463,11 @@ impl ObjectLoadImage {
     }
 
     /// The validated PowerPC64 ELFv1 function descriptors; empty for every other image.
+    /// (kuna) See [`crate::loader::kuna_arcsda`].
+    pub fn small_data_base(&self) -> Option<u64> {
+        self.small_data_base
+    }
+
     pub fn elfv1_descriptors(&self) -> &crate::loader::elfv1::Descriptors {
         &self.elfv1
     }
@@ -3154,6 +3164,9 @@ fn language_id_for(
     if let Some(id) = octeon.map_err(|reason| target_error(mips_detail.as_deref().unwrap_or(reason)))? {
         return Ok(id.into_bytes());
     }
+    if let Some(id) = crate::loader::kuna_arctarget::language_id(file) {
+        return Ok(id.into_bytes());
+    }
     if let Some(id) = crate::loader::kuna_ppcaputarget::language_id(file) {
         return Ok(id.into_bytes());
     }
@@ -3540,6 +3553,7 @@ pub fn elf_language_ids() -> Vec<String> {
             out.push(id);
         }
     }
+    out.extend(crate::loader::kuna_arctarget::language_ids());
     out.extend(crate::loader::kuna_ppcaputarget::language_ids());
     out.extend(crate::loader::kuna_ppc64elfv2target::language_ids());
     out.extend(crate::loader::kuna_mipstarget::language_ids());

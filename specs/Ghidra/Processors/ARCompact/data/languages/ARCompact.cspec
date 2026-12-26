@@ -1,0 +1,657 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- GCC ARC (ARC600/ARC700) calling convention, gcc/config/arc/arc.h:
+     arguments in r0-r7 then the stack, 32-bit aligned; a 64-bit argument takes the next two
+     registers with no even-register alignment (least significant word first) and may
+     be split between r7 and the stack; results in r0 (64-bit: r0/r1); r13-r25, gp, fp and sp
+     are preserved across calls; blink holds the return address. -->
+<compiler_spec>
+  <data_organization>
+    <absolute_max_alignment value="0" />
+    <machine_alignment value="2" />
+    <default_alignment value="1" />
+    <default_pointer_alignment value="4" />
+    <pointer_size value="4" />
+    <wchar_size value="4" />
+    <short_size value="2" />
+    <integer_size value="4" />
+    <long_size value="4" />
+    <long_long_size value="8" />
+    <float_size value="4" />
+    <double_size value="8" />
+    <long_double_size value="8" />
+    <size_alignment_map>
+      <entry size="1" alignment="1" />
+      <entry size="2" alignment="2" />
+      <entry size="4" alignment="4" />
+      <entry size="8" alignment="4" />
+    </size_alignment_map>
+  </data_organization>
+  <global>
+    <range space="ram"/>
+    <range space="auxregs"/>
+  </global>
+  <stackpointer register="sp" space="ram"/>
+  <returnaddress>
+    <register name="blink"/>
+  </returnaddress>
+  <funcptr align="2"/>
+  <default_proto>
+    <prototype name="__stdcall" extrapop="0" stackshift="0">
+      <input>
+        <pentry minsize="1" maxsize="4" extension="inttype"><register name="r0"/></pentry>
+        <pentry minsize="1" maxsize="4" extension="inttype"><register name="r1"/></pentry>
+        <pentry minsize="1" maxsize="4" extension="inttype"><register name="r2"/></pentry>
+        <pentry minsize="1" maxsize="4" extension="inttype"><register name="r3"/></pentry>
+        <pentry minsize="1" maxsize="4" extension="inttype"><register name="r4"/></pentry>
+        <pentry minsize="1" maxsize="4" extension="inttype"><register name="r5"/></pentry>
+        <pentry minsize="1" maxsize="4" extension="inttype"><register name="r6"/></pentry>
+        <pentry minsize="1" maxsize="4" extension="inttype"><register name="r7"/></pentry>
+        <pentry minsize="1" maxsize="500" align="4">
+          <addr offset="0" space="stack"/>
+        </pentry>
+        <rule>
+          <datatype name="any"/>
+          <join/>
+        </rule>
+      </input>
+      <output>
+        <pentry minsize="1" maxsize="4" extension="inttype">
+          <register name="r0"/>
+        </pentry>
+        <pentry minsize="1" maxsize="4" extension="inttype">
+          <register name="r1"/>
+        </pentry>
+        <rule>
+          <datatype name="any" minsize="9"/>
+          <hidden_return/>
+        </rule>
+        <rule>
+          <datatype name="any"/>
+          <join/>
+        </rule>
+      </output>
+      <unaffected>
+        <register name="r13"/>
+        <register name="r14"/>
+        <register name="r15"/>
+        <register name="r16"/>
+        <register name="r17"/>
+        <register name="r18"/>
+        <register name="r19"/>
+        <register name="r20"/>
+        <register name="r21"/>
+        <register name="r22"/>
+        <register name="r23"/>
+        <register name="r24"/>
+        <register name="r25"/>
+        <register name="gp"/>
+        <register name="fp"/>
+        <register name="sp"/>
+      </unaffected>
+      <killedbycall>
+        <register name="r0"/>
+        <register name="r1"/>
+        <register name="r2"/>
+        <register name="r3"/>
+        <register name="r4"/>
+        <register name="r5"/>
+        <register name="r6"/>
+        <register name="r7"/>
+        <register name="r8"/>
+        <register name="r9"/>
+        <register name="r10"/>
+        <register name="r11"/>
+        <register name="r12"/>
+        <register name="blink"/>
+        <register name="lp_count"/>
+        <register name="Z"/>
+        <register name="N"/>
+        <register name="C"/>
+        <register name="V"/>
+      </killedbycall>
+    </prototype>
+  </default_proto>
+  <!-- libgcc millicode (-mmillicode, on at -Os): r13 to rN saved to or loaded from the words at sp.
+       The _ret forms are jumped to: they also drop the r12 bytes of the frame, pop blink and return. -->
+  <callfixup name="st_r13_to_r15">
+    <target name="__st_r13_to_r15"/>
+    <pcode>
+      <body><![CDATA[
+        *:4 sp = r13;
+        *:4 (sp + 4) = r14;
+        *:4 (sp + 8) = r15;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="st_r13_to_r16">
+    <target name="__st_r13_to_r16"/>
+    <pcode>
+      <body><![CDATA[
+        *:4 sp = r13;
+        *:4 (sp + 4) = r14;
+        *:4 (sp + 8) = r15;
+        *:4 (sp + 12) = r16;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="st_r13_to_r17">
+    <target name="__st_r13_to_r17"/>
+    <pcode>
+      <body><![CDATA[
+        *:4 sp = r13;
+        *:4 (sp + 4) = r14;
+        *:4 (sp + 8) = r15;
+        *:4 (sp + 12) = r16;
+        *:4 (sp + 16) = r17;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="st_r13_to_r18">
+    <target name="__st_r13_to_r18"/>
+    <pcode>
+      <body><![CDATA[
+        *:4 sp = r13;
+        *:4 (sp + 4) = r14;
+        *:4 (sp + 8) = r15;
+        *:4 (sp + 12) = r16;
+        *:4 (sp + 16) = r17;
+        *:4 (sp + 20) = r18;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="st_r13_to_r19">
+    <target name="__st_r13_to_r19"/>
+    <pcode>
+      <body><![CDATA[
+        *:4 sp = r13;
+        *:4 (sp + 4) = r14;
+        *:4 (sp + 8) = r15;
+        *:4 (sp + 12) = r16;
+        *:4 (sp + 16) = r17;
+        *:4 (sp + 20) = r18;
+        *:4 (sp + 24) = r19;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="st_r13_to_r20">
+    <target name="__st_r13_to_r20"/>
+    <pcode>
+      <body><![CDATA[
+        *:4 sp = r13;
+        *:4 (sp + 4) = r14;
+        *:4 (sp + 8) = r15;
+        *:4 (sp + 12) = r16;
+        *:4 (sp + 16) = r17;
+        *:4 (sp + 20) = r18;
+        *:4 (sp + 24) = r19;
+        *:4 (sp + 28) = r20;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="st_r13_to_r21">
+    <target name="__st_r13_to_r21"/>
+    <pcode>
+      <body><![CDATA[
+        *:4 sp = r13;
+        *:4 (sp + 4) = r14;
+        *:4 (sp + 8) = r15;
+        *:4 (sp + 12) = r16;
+        *:4 (sp + 16) = r17;
+        *:4 (sp + 20) = r18;
+        *:4 (sp + 24) = r19;
+        *:4 (sp + 28) = r20;
+        *:4 (sp + 32) = r21;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="st_r13_to_r22">
+    <target name="__st_r13_to_r22"/>
+    <pcode>
+      <body><![CDATA[
+        *:4 sp = r13;
+        *:4 (sp + 4) = r14;
+        *:4 (sp + 8) = r15;
+        *:4 (sp + 12) = r16;
+        *:4 (sp + 16) = r17;
+        *:4 (sp + 20) = r18;
+        *:4 (sp + 24) = r19;
+        *:4 (sp + 28) = r20;
+        *:4 (sp + 32) = r21;
+        *:4 (sp + 36) = r22;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="st_r13_to_r23">
+    <target name="__st_r13_to_r23"/>
+    <pcode>
+      <body><![CDATA[
+        *:4 sp = r13;
+        *:4 (sp + 4) = r14;
+        *:4 (sp + 8) = r15;
+        *:4 (sp + 12) = r16;
+        *:4 (sp + 16) = r17;
+        *:4 (sp + 20) = r18;
+        *:4 (sp + 24) = r19;
+        *:4 (sp + 28) = r20;
+        *:4 (sp + 32) = r21;
+        *:4 (sp + 36) = r22;
+        *:4 (sp + 40) = r23;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="st_r13_to_r24">
+    <target name="__st_r13_to_r24"/>
+    <pcode>
+      <body><![CDATA[
+        *:4 sp = r13;
+        *:4 (sp + 4) = r14;
+        *:4 (sp + 8) = r15;
+        *:4 (sp + 12) = r16;
+        *:4 (sp + 16) = r17;
+        *:4 (sp + 20) = r18;
+        *:4 (sp + 24) = r19;
+        *:4 (sp + 28) = r20;
+        *:4 (sp + 32) = r21;
+        *:4 (sp + 36) = r22;
+        *:4 (sp + 40) = r23;
+        *:4 (sp + 44) = r24;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="st_r13_to_r25">
+    <target name="__st_r13_to_r25"/>
+    <pcode>
+      <body><![CDATA[
+        *:4 sp = r13;
+        *:4 (sp + 4) = r14;
+        *:4 (sp + 8) = r15;
+        *:4 (sp + 12) = r16;
+        *:4 (sp + 16) = r17;
+        *:4 (sp + 20) = r18;
+        *:4 (sp + 24) = r19;
+        *:4 (sp + 28) = r20;
+        *:4 (sp + 32) = r21;
+        *:4 (sp + 36) = r22;
+        *:4 (sp + 40) = r23;
+        *:4 (sp + 44) = r24;
+        *:4 (sp + 48) = r25;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r15">
+    <target name="__ld_r13_to_r15"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r13 = *:4 sp;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r16">
+    <target name="__ld_r13_to_r16"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r16 = *:4 (sp + 12);
+        r13 = *:4 sp;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r17">
+    <target name="__ld_r13_to_r17"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r16 = *:4 (sp + 12);
+        r17 = *:4 (sp + 16);
+        r13 = *:4 sp;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r18">
+    <target name="__ld_r13_to_r18"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r16 = *:4 (sp + 12);
+        r17 = *:4 (sp + 16);
+        r18 = *:4 (sp + 20);
+        r13 = *:4 sp;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r19">
+    <target name="__ld_r13_to_r19"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r16 = *:4 (sp + 12);
+        r17 = *:4 (sp + 16);
+        r18 = *:4 (sp + 20);
+        r19 = *:4 (sp + 24);
+        r13 = *:4 sp;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r20">
+    <target name="__ld_r13_to_r20"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r16 = *:4 (sp + 12);
+        r17 = *:4 (sp + 16);
+        r18 = *:4 (sp + 20);
+        r19 = *:4 (sp + 24);
+        r20 = *:4 (sp + 28);
+        r13 = *:4 sp;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r21">
+    <target name="__ld_r13_to_r21"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r16 = *:4 (sp + 12);
+        r17 = *:4 (sp + 16);
+        r18 = *:4 (sp + 20);
+        r19 = *:4 (sp + 24);
+        r20 = *:4 (sp + 28);
+        r21 = *:4 (sp + 32);
+        r13 = *:4 sp;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r22">
+    <target name="__ld_r13_to_r22"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r16 = *:4 (sp + 12);
+        r17 = *:4 (sp + 16);
+        r18 = *:4 (sp + 20);
+        r19 = *:4 (sp + 24);
+        r20 = *:4 (sp + 28);
+        r21 = *:4 (sp + 32);
+        r22 = *:4 (sp + 36);
+        r13 = *:4 sp;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r23">
+    <target name="__ld_r13_to_r23"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r16 = *:4 (sp + 12);
+        r17 = *:4 (sp + 16);
+        r18 = *:4 (sp + 20);
+        r19 = *:4 (sp + 24);
+        r20 = *:4 (sp + 28);
+        r21 = *:4 (sp + 32);
+        r22 = *:4 (sp + 36);
+        r23 = *:4 (sp + 40);
+        r13 = *:4 sp;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r24">
+    <target name="__ld_r13_to_r24"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r16 = *:4 (sp + 12);
+        r17 = *:4 (sp + 16);
+        r18 = *:4 (sp + 20);
+        r19 = *:4 (sp + 24);
+        r20 = *:4 (sp + 28);
+        r21 = *:4 (sp + 32);
+        r22 = *:4 (sp + 36);
+        r23 = *:4 (sp + 40);
+        r24 = *:4 (sp + 44);
+        r13 = *:4 sp;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r25">
+    <target name="__ld_r13_to_r25"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r16 = *:4 (sp + 12);
+        r17 = *:4 (sp + 16);
+        r18 = *:4 (sp + 20);
+        r19 = *:4 (sp + 24);
+        r20 = *:4 (sp + 28);
+        r21 = *:4 (sp + 32);
+        r22 = *:4 (sp + 36);
+        r23 = *:4 (sp + 40);
+        r24 = *:4 (sp + 44);
+        r25 = *:4 (sp + 48);
+        r13 = *:4 sp;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r14_ret">
+    <target name="__ld_r13_to_r14_ret"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r13 = *:4 sp;
+        sp = sp + r12;
+        blink = *:4 sp;
+        sp = sp + 4;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r15_ret">
+    <target name="__ld_r13_to_r15_ret"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r13 = *:4 sp;
+        sp = sp + r12;
+        blink = *:4 sp;
+        sp = sp + 4;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r16_ret">
+    <target name="__ld_r13_to_r16_ret"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r16 = *:4 (sp + 12);
+        r13 = *:4 sp;
+        sp = sp + r12;
+        blink = *:4 sp;
+        sp = sp + 4;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r17_ret">
+    <target name="__ld_r13_to_r17_ret"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r16 = *:4 (sp + 12);
+        r17 = *:4 (sp + 16);
+        r13 = *:4 sp;
+        sp = sp + r12;
+        blink = *:4 sp;
+        sp = sp + 4;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r18_ret">
+    <target name="__ld_r13_to_r18_ret"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r16 = *:4 (sp + 12);
+        r17 = *:4 (sp + 16);
+        r18 = *:4 (sp + 20);
+        r13 = *:4 sp;
+        sp = sp + r12;
+        blink = *:4 sp;
+        sp = sp + 4;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r19_ret">
+    <target name="__ld_r13_to_r19_ret"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r16 = *:4 (sp + 12);
+        r17 = *:4 (sp + 16);
+        r18 = *:4 (sp + 20);
+        r19 = *:4 (sp + 24);
+        r13 = *:4 sp;
+        sp = sp + r12;
+        blink = *:4 sp;
+        sp = sp + 4;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r20_ret">
+    <target name="__ld_r13_to_r20_ret"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r16 = *:4 (sp + 12);
+        r17 = *:4 (sp + 16);
+        r18 = *:4 (sp + 20);
+        r19 = *:4 (sp + 24);
+        r20 = *:4 (sp + 28);
+        r13 = *:4 sp;
+        sp = sp + r12;
+        blink = *:4 sp;
+        sp = sp + 4;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r21_ret">
+    <target name="__ld_r13_to_r21_ret"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r16 = *:4 (sp + 12);
+        r17 = *:4 (sp + 16);
+        r18 = *:4 (sp + 20);
+        r19 = *:4 (sp + 24);
+        r20 = *:4 (sp + 28);
+        r21 = *:4 (sp + 32);
+        r13 = *:4 sp;
+        sp = sp + r12;
+        blink = *:4 sp;
+        sp = sp + 4;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r22_ret">
+    <target name="__ld_r13_to_r22_ret"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r16 = *:4 (sp + 12);
+        r17 = *:4 (sp + 16);
+        r18 = *:4 (sp + 20);
+        r19 = *:4 (sp + 24);
+        r20 = *:4 (sp + 28);
+        r21 = *:4 (sp + 32);
+        r22 = *:4 (sp + 36);
+        r13 = *:4 sp;
+        sp = sp + r12;
+        blink = *:4 sp;
+        sp = sp + 4;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r23_ret">
+    <target name="__ld_r13_to_r23_ret"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r16 = *:4 (sp + 12);
+        r17 = *:4 (sp + 16);
+        r18 = *:4 (sp + 20);
+        r19 = *:4 (sp + 24);
+        r20 = *:4 (sp + 28);
+        r21 = *:4 (sp + 32);
+        r22 = *:4 (sp + 36);
+        r23 = *:4 (sp + 40);
+        r13 = *:4 sp;
+        sp = sp + r12;
+        blink = *:4 sp;
+        sp = sp + 4;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r24_ret">
+    <target name="__ld_r13_to_r24_ret"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r16 = *:4 (sp + 12);
+        r17 = *:4 (sp + 16);
+        r18 = *:4 (sp + 20);
+        r19 = *:4 (sp + 24);
+        r20 = *:4 (sp + 28);
+        r21 = *:4 (sp + 32);
+        r22 = *:4 (sp + 36);
+        r23 = *:4 (sp + 40);
+        r24 = *:4 (sp + 44);
+        r13 = *:4 sp;
+        sp = sp + r12;
+        blink = *:4 sp;
+        sp = sp + 4;
+      ]]></body>
+    </pcode>
+  </callfixup>
+  <callfixup name="ld_r13_to_r25_ret">
+    <target name="__ld_r13_to_r25_ret"/>
+    <pcode>
+      <body><![CDATA[
+        r14 = *:4 (sp + 4);
+        r15 = *:4 (sp + 8);
+        r16 = *:4 (sp + 12);
+        r17 = *:4 (sp + 16);
+        r18 = *:4 (sp + 20);
+        r19 = *:4 (sp + 24);
+        r20 = *:4 (sp + 28);
+        r21 = *:4 (sp + 32);
+        r22 = *:4 (sp + 36);
+        r23 = *:4 (sp + 40);
+        r24 = *:4 (sp + 44);
+        r25 = *:4 (sp + 48);
+        r13 = *:4 sp;
+        sp = sp + r12;
+        blink = *:4 sp;
+        sp = sp + 4;
+      ]]></body>
+    </pcode>
+  </callfixup>
+</compiler_spec>

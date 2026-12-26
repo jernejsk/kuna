@@ -386,6 +386,17 @@ pub trait FlowEnvironment {
         false
     }
 
+    /// (kuna) Does the code at `entry` only save or restore registers for its
+    /// callers ([`super::kuna_registersave`])?
+    fn is_register_helper(&self, _entry: &Address) -> bool {
+        false
+    }
+
+    /// (kuna) The counter of zero-overhead loops ([`super::kuna_loopend`]).
+    fn loop_counter(&self) -> Option<kuna_num::pcoderaw::VarnodeData> {
+        None
+    }
+
     /// Return the trap producer for a SPARC struct-return marker branch when enabled.
     fn sparc_struct_ret_trap_producer(&self, _fd: &Funcdata, _op: OpId) -> Option<OpId> {
         None
@@ -893,6 +904,10 @@ pub struct FlowInfo<'a, E: FlowEnvironment> {
     /// Addresses to which there is flow — the work stack (C++ `addrlist`).
     addrlist: Vec<Address>,
     arm_context: bool,
+    /// (kuna) The counter of zero-overhead loops ([`super::kuna_loopend`]).
+    loop_counter: Option<kuna_num::pcoderaw::VarnodeData>,
+    /// (kuna) Where a branch to a loop's end enters, for lookups after the blocks are made.
+    loop_landings: Vec<(Address, SeqNum)>,
     /// List of BRANCHIND ops (preparing for jump table recovery) (C++ `tablelist`).
     tablelist: Vec<OpId>,
     /// List of p-code ops that need injection (C++ `injectlist`).
@@ -1021,6 +1036,7 @@ impl<'a, E: FlowEnvironment> FlowInfo<'a, E> {
         // and is OR'd in only for back-compat with envs that still carry it.
         let flowoverride_present = data.get_override().has_flow_override() || env.has_flow_override();
         let loader_transfers_present = crate::kuna_stubtailcall::active(data.get_arch());
+        let loop_counter = env.loop_counter();
         FlowInfo {
             data,
             env,
@@ -1030,6 +1046,8 @@ impl<'a, E: FlowEnvironment> FlowInfo<'a, E> {
             pool_bound: env.funcbound_flow_enabled() && byte_addressed,
             addrlist: Vec::new(),
             arm_context: env.arm_decode_mode(&entry).is_some(),
+            loop_counter,
+            loop_landings: Vec::new(),
             tablelist: Vec::new(),
             injectlist: Vec::new(),
             visited: BTreeMap::new(),
@@ -1226,11 +1244,25 @@ impl<'a, E: FlowEnvironment> FlowInfo<'a, E> {
         Err(KunaError::lowlevel(Self::target_error_message(addr)))
     }
 
+    /// (kuna) The op a branch to `addr` enters: [`Self::target`], behind the test
+    /// of a zero-overhead loop ending there ([`super::kuna_loopend`]).
+    fn landing(&self, addr: &Address) -> KunaResult<OpId> {
+        let op = self.target(addr)?;
+        let back = self.loop_counter.as_ref().and_then(|counter| super::kuna_loopend::branch_back(&self.data, op, counter));
+        Ok(back.and_then(|back| self.fallthru_op(back)).unwrap_or(op))
+    }
+
     /// Snapshot the `visited` map for a post-FlowInfo `target` lookup
     /// (`switchOverJumpTables` runs after the FlowInfo's `data` is moved out).
     #[allow(clippy::mutable_key_type)]
     pub fn target_index_snapshot(&self) -> VisitedMap {
-        self.visited.clone()
+        let mut visited = self.visited.clone();
+        for (addr, seqnum) in &self.loop_landings {
+            if let Some(stat) = visited.get_mut(addr) {
+                stat.seqnum = seqnum.clone();
+            }
+        }
+        visited
     }
 
     fn target_error_message(addr: &Address) -> String {
@@ -1316,7 +1348,13 @@ impl<'a, E: FlowEnvironment> FlowInfo<'a, E> {
             }
             return self.target(&res);
         }
-        self.target(&addr) // normal address target
+        let from = self.data.obank().get(op).expect("branch_target: stale op").get_addr();
+        if self.loop_counter.is_some()
+            && self.visited.get(from).is_some_and(|stat| from + stat.size as i64 == addr)
+        {
+            return self.target(&addr); // (kuna) a skip to the next instruction runs on into it
+        }
+        self.landing(&addr) // normal address target
     }
 
     /// Replace any reference to the op being inlined with the first op of the
@@ -2195,6 +2233,9 @@ following this call as a branch"
     /// know.  The returned name is the option that fired, so the introduced call
     /// is attributable to the rule that introduced it.
     fn tail_call_kind(&self, op: OpId, previous: Option<OpId>, dest: &Address) -> Option<&'static str> {
+        if self.env.is_register_helper(dest) {
+            return None; // (kuna) the end of this function, shared with others
+        }
         let branch = self.data.obank().get(op).expect("tail_call_kind: stale op");
         let site = branch.get_addr();
         if branch.code() == OpCode::CPUI_BRANCH
@@ -2722,7 +2763,7 @@ truncating the fall-through here"
         }
         // A caller-declared extent is authoritative and this common in-range
         // case needs no symbol-table lookup or one-instruction probe.
-        if self.is_inside_declared_extent(next) {
+        if self.is_inside_declared_extent(next) || self.env.is_register_helper(next) {
             return false;
         }
         let next_is_known_function = self.env.query_call(next).is_some();
@@ -3060,6 +3101,13 @@ truncating the fall-through here"
         if self.data.bblocks_get_size() != 0 {
             return Err(KunaError::lowlevel("Basic blocks already calculated\n"));
         }
+        if self.loop_counter.is_some() {
+            let landings = self.visited.iter().filter(|(_, stat)| !stat.seqnum.get_addr().is_invalid()).filter_map(|(addr, stat)| {
+                let seqnum = self.data.obank().get(self.landing(addr).ok()?)?.get_seq_num().clone();
+                (seqnum != stat.seqnum).then(|| (addr.clone(), seqnum))
+            });
+            self.loop_landings = landings.collect();
+        }
         let order: Vec<OpId> = self.data.obank().iter_dead().collect();
         for (idx, &op) in order.iter().enumerate() {
             let nextstart = match order.get(idx + 1) {
@@ -3103,7 +3151,7 @@ truncating the fall-through here"
                             let addr =
                                 self.data.get_jump_table(jt_idx as int4).get_address_by_index(i);
                             let targ = if tolerate_missing {
-                                match self.target(&addr) {
+                                match self.landing(&addr) {
                                     Ok(t) => t,
                                     Err(_) => {
                                         // (kuna) Sibling table body not decoded in
@@ -3113,7 +3161,7 @@ truncating the fall-through here"
                                     }
                                 }
                             } else {
-                                self.target(&addr)?
+                                self.landing(&addr)?
                             };
                             if self.data.obank().get(targ).expect("collect_edges: targ").is_mark() {
                                 continue; // Already a link between these blocks

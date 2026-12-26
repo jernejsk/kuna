@@ -62,7 +62,7 @@
 //!
 //! The call sites come from one scan of the executable bytes for the
 //! direct-call encodings (PowerPC `bl`, MIPS `jal` and `bal`, SPARC `call`,
-//! ARM `bl` and `blx` and their Thumb forms) whose target starts a symbol, each
+//! ARM `bl` and `blx` and their Thumb forms, ARCompact `bl` and `bl_s`) whose target starts a symbol, each
 //! decoded again before it is read, and the extents from the image's own
 //! symbol table, so a verdict is the same whichever function a run decompiles,
 //! in whatever order. An image without symbols proves nothing this way. A
@@ -171,6 +171,7 @@ pub(super) enum Isa {
     Mips,
     Sparc,
     Arm { little: bool },
+    Arc,
 }
 
 impl Isa {
@@ -185,6 +186,7 @@ impl Isa {
             ("PowerPC", "BE") => Some(Isa::Ppc),
             ("MIPS", "BE") => Some(Isa::Mips),
             ("sparc", "BE") => Some(Isa::Sparc),
+            ("ARCompact", "BE") => Some(Isa::Arc),
             ("ARM", "BE") => Some(Isa::Arm { little: false }),
             ("ARM", "LEBE") => Some(Isa::Arm { little: true }),
             _ => None,
@@ -213,10 +215,20 @@ impl Isa {
                     Isa::Mips => mips(site, w),
                     Isa::Sparc => sparc(site, w),
                     Isa::Arm { .. } => a32(site, w),
+                    Isa::Arc => None,
                 };
                 out.extend(target.map(|t| (t, site)));
             }
             i += 4;
+        }
+        if self == Isa::Arc {
+            let mut i = (base & 1) as usize;
+            while i < limit {
+                let site = base.wrapping_add(i as u64) & M32;
+                let long = word(i).and_then(|w| arc(site, w));
+                out.extend(long.or_else(|| half(i).and_then(|h| arc_short(site, h))).map(|t| (t, site)));
+                i += if long.is_some() { 4 } else { 2 };
+            }
         }
         if matches!(self, Isa::Arm { .. }) {
             let mut i = (base & 1) as usize;
@@ -259,6 +271,21 @@ pub(super) fn mips(site: u64, w: u32) -> Option<u64> {
 /// SPARC `call`.
 pub(super) fn sparc(site: u64, w: u32) -> Option<u64> {
     (w >> 30 == 1).then(|| (site as i64).wrapping_add(sext((w as u64) << 2, 32)) as u64 & M32)
+}
+
+/// ARCompact `bl<cc>` (21 bits) and `bl` (25 bits), counted from the word of the call.
+pub(super) fn arc(site: u64, w: u32) -> Option<u64> {
+    if w & 0xf801_0000 != 0x0800_0000 {
+        return None;
+    }
+    let far = w & 0x0002_0000 != 0;
+    let off = ((w >> 18 & 0x1ff) << 2 | (w >> 6 & 0x3ff) << 11 | if far { (w & 0xf) << 21 } else { 0 }) as u64;
+    Some(((site & !3) as i64).wrapping_add(sext(off, if far { 25 } else { 21 })) as u64 & M32)
+}
+
+/// ARCompact `bl_s`.
+pub(super) fn arc_short(site: u64, h: u16) -> Option<u64> {
+    (h >> 11 == 0x1f).then(|| ((site & !3) as i64).wrapping_add(sext(((h & 0x7ff) as u64) << 2, 13)) as u64 & M32)
 }
 
 /// ARM `bl` and `blx` (immediate).

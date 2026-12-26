@@ -31,6 +31,8 @@
 //! defined-function reader lifted out of [`crate::loadimage_object`].
 
 pub mod arm_markers;
+pub mod kuna_arcsda;
+pub(crate) mod kuna_arctarget;
 pub(crate) mod kuna_ppcaputarget;
 pub(crate) mod kuna_ppc64elfv2target;
 #[cfg(test)]

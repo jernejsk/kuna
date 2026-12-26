@@ -1,0 +1,98 @@
+//! Synopsys ARCompact (ARC600, ARC700): an `EM_ARC_COMPACT` object selects its language, its
+//! relocations are applied, zero-overhead loops are counted loops, and the register save
+//! helpers of a stripped image are part of the functions that call them.
+
+use crate::common::{repo_root, run_kuna};
+
+fn decompile(name: &str, options: &[&str]) -> String {
+    let path = repo_root().join("decompiler/crates/kuna-cli/tests/fixtures/arcompact").join(name);
+    let mut args = vec!["decompile-all", path.to_str().unwrap()];
+    args.extend(options);
+    let (stdout, stderr, code) = run_kuna(&args);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(!stderr.contains("relocation(s) skipped"), "{stderr}");
+    stdout
+}
+
+fn function<'a>(output: &'a str, name: &str) -> &'a str {
+    let start = output.find(&format!("// Function: {name} @")).unwrap_or_else(|| panic!("{name}: {output}"));
+    output[start..].split("\n}\n").next().unwrap()
+}
+
+#[test]
+fn objects_of_both_byte_orders_resolve_their_calls_and_data() {
+    for name in ["demo.o", "demo_be.o"] {
+        let output = decompile(name, &[]);
+        let divmod = function(&output, "divmod");
+        assert!(divmod.contains("__divsi3(a0,a1)"), "{name}: {divmod}");
+        assert!(divmod.contains("return __modsi3(a0,a1) + v1;"), "{name}: {divmod}");
+        assert!(function(&output, "look").contains("(a0 + 0x40"), "{name}: {output}");
+    }
+}
+
+#[test]
+fn zero_overhead_loops_are_counted_loops() {
+    for name in ["demo.o", "demo_be.o"] {
+        let output = decompile(name, &[]);
+        let sum = function(&output, "sum");
+        for line in ["do {", "v1 += *v3;", "} while (v2);"] {
+            assert!(sum.contains(line), "{name}: {line}: {sum}");
+        }
+        assert!(!sum.contains("LP_"), "{name}: the loop registers are no part of it: {sum}");
+        // The other path enters the instruction at the loop's end by a branch, which counts nothing.
+        let skip = function(&output, "skip");
+        assert!(skip.contains("for (v2 = 5; v2; v2--) {"), "{name}: {skip}");
+        assert!(!skip.contains("goto"), "{name}: {skip}");
+    }
+}
+
+#[test]
+fn the_second_of_two_switches_keeps_all_its_cases() {
+    let output = decompile("demo.o", &[]);
+    let second = function(&output, "two").rsplit("switch(").next().unwrap();
+    for case in [0, 1, 2, 4, 6, 7] {
+        assert!(second.contains(&format!("case {case}:")), "{case}: {second}");
+    }
+}
+
+#[test]
+fn register_save_helpers_of_a_stripped_image_are_inlined() {
+    let output = decompile("millicode.bin", &[
+        "--raw-image", "--target", "ARCompact:LE:32:default:default", "--base", "0x1000", "--entry", "0x1000",
+    ]);
+    let main = function(&output, "sub_1000");
+    assert!(main.contains("int sub_1000(int a0,int a1,int a2)"), "{main}");
+    assert!(main.contains("v1 = sub_1040(a0,a1);"), "{main}");
+    assert!(main.contains("return sub_1040(a1,a2) + v1 + a2 + a0;"), "{main}");
+}
+
+#[test]
+fn small_data_of_an_object_is_reached_from_its_own_base() {
+    let output = decompile("smalldata.o", &[]);
+    let bump = function(&output, "bump");
+    for line in ["counter = a0 + counter;", "state = 3;", "flag ^= 1;"] {
+        assert!(bump.contains(line), "{line}: {bump}");
+    }
+    assert!(!output.contains("gp"), "{output}");
+    assert!(function(&output, "take").contains("return counter + dat_"), "{output}");
+}
+
+#[test]
+fn the_startup_code_states_where_small_data_lies() {
+    let output = decompile("smalldata.bin", &[
+        "--raw-image", "--target", "ARCompact:LE:32:default:default", "--base", "0x1000", "--entry", "0x1000",
+    ]);
+    let bump = function(&output, "sub_1014");
+    assert!(bump.contains("dat_108c"), "{bump}");
+    assert!(bump.contains("dat_107e"), "{bump}");
+}
+
+#[test]
+fn a_big_endian_result_with_a_sign_for_its_high_word_keeps_the_low_one() {
+    let output = decompile("demo_be.o", &[]);
+    let wide = function(&output, "wide");
+    assert!(wide.contains("long long wide(int a0,int a1)"), "{wide}");
+    assert!(wide.contains("a0 * 5 + a1") || wide.contains("a1 + a0 * 5"), "{wide}");
+    let low = function(&output, "low");
+    assert!(low.contains("wide(a0,1) + 1"), "{low}");
+}
