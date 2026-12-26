@@ -23,8 +23,8 @@ arc-linux-gnu-objcopy -O binary -j .text stride.elf stride.bin
 
 | File | SHA-256 |
 |---|---|
-| `demo.o` | `59ed369f9fee09e67ee7d3f1874113191dccd227014b9428ae2ec2c14af9ee4f` |
-| `demo_be.o` | `711b3a2f03edb12411cc542009677e64ef70d368b42b7e6d2ca7a6cac0e6488a` |
+| `demo.o` | `6901302848cb8469315065014531e44acaa8ee18d8b82da72ddbc07fff04e15f` |
+| `demo_be.o` | `7b67a2d324eaa6cf681ad7e9077cd1c58bfb9d5958fde19f2432c3302b73bcbd` |
 | `millicode.bin` | `ad2ddb9a50450af7da3a5e11a1ffe1d1081705215a9bf6c40f7ea81e6fa0f022` |
 | `smalldata.o` | `1fddc735fd8ad968ec1e9d82b4892b2f522134bc79c61e9f3fb373e18b67b92a` |
 | `smalldata.bin` | `3ca47eb2ff64b5f2c0e9c958ed0c0575cecb5870619a3b852ac202a5c62b2826` |

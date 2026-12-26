@@ -35,15 +35,17 @@ Changed here:
   about 51,000 random 32-bit words, except `ldbit`, an instruction of the EZchip NPS-400.
   `arcompact_decode.tsv` in `kuna-sleigh/tests` keeps 734 of them.
 - Semantics by `scripts/equivalence`: random C compiled by gcc 13 for `arc700` (`-O2`) and `arc600`
-  (`-Os -mmillicode`), decompiled, compiled again and run beside the original.
+  (`-Os -mmillicode`), decompiled, compiled again and run beside the original, for big-endian code on
+  an emulated big-endian CPU.
 
 ## Known limits
 
 - Extension instructions, extension condition codes and the DSP and SIMD options that have no
   public description are opaque operations.
-- Big-endian: `return v;` of a `long long` function whose value is an `int`, and `return v >> 31;`
-  of an `int` function, are the same instructions. The first is printed only when a caller reads
-  the low word (`kuna_bejoin`).
+- Big-endian: a 64-bit result has its low word in r1, and nothing in some functions tells it from a
+  value left there. A pair whose r0 is the sign of r1 is taken for one, and so is one whose low word
+  a caller reads (`kuna_bejoin`). About 0.6% of random functions still return the wrong half, against
+  less than 0.01% in little-endian code.
 - In a relocatable object the GOT and TLS relocations are reported and not applied.
 - `gp` is a constant only where one `mov gp,limm`, or the symbol `__SDATA_BEGIN__`, states it. An
   image that sets it to two values reaches its small data through an unknown register.

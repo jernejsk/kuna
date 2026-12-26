@@ -31,7 +31,8 @@ functions call each other, which gcc uses to keep values in registers a call nor
 destroys. `--targets x64,arm` picks targets; one whose compiler is not installed is
 skipped with a note. `--option name=value` passes an option to Kuna, `--source FILE`
 checks a file of your own that is written as `scripts/equivalence/generate.py` writes one,
-and `--work DIR` keeps all files. The 32-bit targets need `gcc -m32`.
+and `--work DIR` keeps all files. The 32-bit targets need `gcc -m32`, and
+a big-endian one `powerpc-linux-gnu-gcc` and `qemu-ppc-static`, which run its C.
 
 A seed always gives the same functions, so a finding is named by its seed, target and
 function. Cut it down to a few lines and pin it with a test that fails before the fix.

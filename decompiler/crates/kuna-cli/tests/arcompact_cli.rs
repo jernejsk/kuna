@@ -103,6 +103,9 @@ fn a_big_endian_result_with_a_sign_for_its_high_word_keeps_the_low_one() {
     assert!(wide.contains("a0 * 5 + a1") || wide.contains("a1 + a0 * 5"), "{wide}");
     let low = function(&output, "low");
     assert!(low.contains("wide(a0,1) + 1"), "{low}");
+    let lone = function(&output, "lone");
+    assert!(lone.contains("long long lone(int a0,int a1)"), "{lone}");
+    assert!(lone.contains("return a0 * 3 - a1;"), "{lone}");
 }
 
 #[test]

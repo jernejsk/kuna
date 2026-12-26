@@ -11,7 +11,7 @@ from pathlib import Path
 class Target:
     compiler: tuple[str, ...]
     host: str  # -m32 or -m64: the width the printed C is compiled for
-    big: bool = False  # the high word of a split 64-bit argument comes first
+    big: bool = False  # big-endian: the printed C runs on an emulated PowerPC, not on this machine
 
 
 TARGETS = {
@@ -29,6 +29,8 @@ TARGETS = {
     "arc600": Target(("arc-linux-gnu-gcc", "-mcpu=arc600", "-Os", "-mmillicode", "-mno-sdata"), "-m32"),
     "arc700-eb": Target(("arc-linux-gnu-gcc", "-EB", "-mcpu=arc700", "-O1", "-mno-sdata"), "-m32", big=True),
 }
+# What compiles and runs the C printed for a big-endian target: a byte of a word is another one here.
+BIG_PREFIX, BIG_RUNNER = "powerpc-linux-gnu-", "qemu-ppc-static"
 # Whole-program tricks would specialize a function for the callers it happens to have here.
 SEPARATE = ("-fno-ipa-cp", "-fno-ipa-sra", "-fno-ipa-icf", "-fno-ipa-vrp")
 EXTERNS = ("prototype ext1 unsigned int ext1(unsigned int x)", "prototype ext2 unsigned int ext2(unsigned int x,unsigned int y)")
@@ -218,7 +220,8 @@ def driver(signatures, functions: dict[str, str], prelude: str, words: bool = Fa
 
 
 def available(target: Target) -> bool:
-    return shutil.which(target.compiler[0]) is not None
+    needed = [target.compiler[0], *([f"{BIG_PREFIX}gcc", BIG_RUNNER] if target.big else [])]
+    return all(shutil.which(tool) for tool in needed)
 
 
 def check(kuna: str, source: str, target: Target, work: Path, options: list[str] = []) -> dict[str, str]:
@@ -245,7 +248,8 @@ def check(kuna: str, source: str, target: Target, work: Path, options: list[str]
     support, usable = helpers(target.host), []
     # A register half that the machine code leaves unset prints as an unset variable. Whatever it
     # holds must not matter; an optimizer would assume of it what suits it.
-    host = ["gcc", target.host, "-O0", "-w", "-fwrapv", "-fno-strict-aliasing", "-ftrivial-auto-var-init=pattern"]
+    prefix = BIG_PREFIX if target.big else ""
+    host = [f"{prefix}gcc", *(["-static", "-fsigned-char"] if target.big else []), target.host, "-O0", "-w", "-fwrapv", "-fno-strict-aliasing", "-ftrivial-auto-var-init=pattern"]
     printed = {name for name, _, _ in signatures if name in functions}
     results = {name: "missing" for name, _, _ in signatures if name not in functions}
     # What does not compile runs as the original, so its callers keep all its arguments.
@@ -268,7 +272,7 @@ def check(kuna: str, source: str, target: Target, work: Path, options: list[str]
         if name in results:
             continue
         # Data of the image, such as clang's `.Lswitch.table`, is not in the driver.
-        lacks = [word for line in run(["nm", "-u", work / f"{name}.o"]).stdout.splitlines()
+        lacks = [word for line in run([f"{prefix}nm", "-u", work / f"{name}.o"]).stdout.splitlines()
                  if (word := line.split()[-1]) not in ("ext1", "ext2") and not re.fullmatch(r"f\d+|__\w+|mem\w+|str\w+|_GLOBAL_OFFSET_TABLE_", word)]
         if lacks:
             results[name] = f"unsettled needs {lacks[0]}"
@@ -277,10 +281,10 @@ def check(kuna: str, source: str, target: Target, work: Path, options: list[str]
     if not usable:
         return results
     # The printed functions call each other as K_name, and what does not compile in its original form.
-    machine = "elf_i386" if target.host == "-m32" else "elf_x86_64"
+    machine = "elf32ppclinux" if target.big else "elf_i386" if target.host == "-m32" else "elf_x86_64"
     renames = [f"--redefine-sym={name}=K_{name}" for name in usable]
-    for step in (["ld", "-m", machine, "-r", "-o", work / "all.o", *(work / f"{name}.o" for name in usable)],
-                 ["objcopy", *renames, work / "all.o", work / "printed.o"]):
+    for step in ([f"{prefix}ld", "-m", machine, "-r", "-o", work / "all.o", *(work / f"{name}.o" for name in usable)],
+                 [f"{prefix}objcopy", *renames, work / "all.o", work / "printed.o"]):
         done = run(step)
         if done.returncode:
             raise RuntimeError(done.stderr[:400])
@@ -290,7 +294,7 @@ def check(kuna: str, source: str, target: Target, work: Path, options: list[str]
                   "-o", work / "driver"])
     if linked.returncode:
         raise RuntimeError(linked.stderr[:400])
-    for line in run([work / "driver"], timeout=900).stdout.splitlines():
+    for line in run([*([BIG_RUNNER] if target.big else []), work / "driver"], timeout=900).stdout.splitlines():
         name, _, result = line.partition(" ")
         void = re.search(rf"(?m)^void {name}\(", functions.get(name, ""))
         if void and result.startswith("differs") and not result.endswith((" calls", " memory")):

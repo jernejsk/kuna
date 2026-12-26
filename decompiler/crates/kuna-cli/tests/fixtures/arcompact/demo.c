@@ -18,3 +18,5 @@ unsigned flag(unsigned x) { unsigned step = (unsigned char)bit7(x) == 128 ? 6553
 /* Big-endian: r1 holds the value and r0 its sign. */
 __attribute__((noinline)) long long wide(int x, int y) { return (int)(x * 5 + y); }
 int low(int x) { return (int)wide(x, 1) + 1; }
+/* The same with no caller to show that r1 is read. */
+long long lone(int x, int y) { return x * 3 - y; }

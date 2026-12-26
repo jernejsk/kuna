@@ -1241,7 +1241,10 @@ impl<'a> Walk<'a> {
         }
         if site.shifted {
             let reloaded = self.unwrap(site.lo) != site.lo;
-            return if reloaded && self.sign_extended(site.hi, site.lo, self.lo.2, false) { Says::Wide(None) } else { Says::Nothing };
+            // ARCompact: the compiler works a lone sign out in r0. A pair keeps both registers, so a
+            // caller that takes only the sign still reads it.
+            let wide = reloaded || self.arch.archid.starts_with("ARCompact:");
+            return if wide && self.sign_extended(site.hi, site.lo, self.lo.2, false) { Says::Wide(None) } else { Says::Nothing };
         }
         if self.proves(site) {
             return Says::Wide(None);
