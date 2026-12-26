@@ -144,3 +144,18 @@ fn a_value_set_between_two_compares_reaches_every_case() {
     assert!(chain.contains("a0 = 0x1f;"), "{chain}");
     assert!(chain.contains("return a0 << (v1 & 0x1f);"), "{chain}");
 }
+
+#[test]
+fn a_first_state_that_is_a_constant_does_not_hide_the_table() {
+    let output = decompile("states.o", &[]);
+    for line in ["v1 ^= 5;", "v1 += 9;", "v1 >>= 2;", "return v1 - a1;"] {
+        assert!(output.contains(line), "{line}: {output}");
+    }
+}
+
+#[test]
+fn a_loop_that_ends_on_the_first_compare_of_a_switch_is_kept() {
+    let output = decompile("switches700.o", &[]);
+    let nested = function(&output, "nested");
+    assert!(nested.contains("for (v3 = 8; v3; v3--) {"), "{nested}");
+}

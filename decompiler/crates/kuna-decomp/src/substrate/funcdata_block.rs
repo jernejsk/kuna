@@ -1971,20 +1971,14 @@ impl Funcdata {
 
     /// Find the basic block whose terminating op is at address `addr` (the
     /// cascade head, recorded as `branch_addr` = the head CBRANCH's op address).
+    /// `None` as well when two blocks end there: an ARCompact compare and branch at
+    /// the end of a zero-overhead loop follows the loop's own branch back.
     fn kuna_block_with_tail_at(&self, addr: &Address) -> Option<BlockId> {
-        let n = self.bblocks_get_size();
-        for i in 0..n {
-            let bl = self.bblocks_get_block(i);
-            if self.bblocks_ref().block(bl).get_type() != crate::block::BlockType::Basic {
-                continue;
-            }
-            if let Some(tail) = self.bb_op_tail(bl) {
-                if self.obank().get(tail).map(|o| o.get_addr()) == Some(addr) {
-                    return Some(bl);
-                }
-            }
-        }
-        None
+        let mut found = (0..self.bblocks_get_size()).map(|i| self.bblocks_get_block(i)).filter(|&bl| {
+            self.bblocks_ref().block(bl).get_type() == crate::block::BlockType::Basic
+                && self.bb_op_tail(bl).and_then(|tail| self.obank().get(tail)).map(|o| o.get_addr()) == Some(addr)
+        });
+        found.next().filter(|_| found.next().is_none())
     }
 
     /// (kuna) Manufacture the S2 switch artifact from a recovered lowered

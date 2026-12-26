@@ -1,4 +1,4 @@
-typedef unsigned char u8; typedef unsigned short u16; typedef unsigned u32; typedef int i32; typedef short i16; typedef signed char i8;
+typedef unsigned char u8; typedef unsigned short u16; typedef unsigned u32; typedef int i32; typedef short i16; typedef signed char i8; typedef unsigned long long u64;
 i32 use(u8);
 /* A table of byte offsets behind a masked index: eight rows. */
 __attribute__((noinline)) i32 rows(u8 x) {
@@ -25,4 +25,17 @@ __attribute__((noinline)) i32 chain(u32 x, i8 y) {
   default: break;
   }
   return x << (v & 31);
+}
+/* One path returns the argument as it came, both words. */
+__attribute__((noinline)) u64 half(u64 x, u32 y) {
+  switch ((u32)x & 7) { case 1: return (u32)x * 5u; case 3: return y << 10 | y >> 22; default: return x; }
+}
+/* The inner loop ends on the first compare of the switch: two branches of one instruction. */
+__attribute__((noinline)) u32 nested(u32 x, u32 y, u16 z) {
+  u32 v = x - 2;
+  for (u32 i = 0; i < 8; i++) {
+    for (u32 k = 0; k < 8; k++) { v += x + (60 & y); y += 65548u * ((u64)v * 127u >> 16); }
+    switch (i & 7) { case 5: v += (i * v) | (z - v); break; case 1: v = 0; break; case 3: y = v * v >> 8; }
+  }
+  return v * 16u;
 }

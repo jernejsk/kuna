@@ -1149,6 +1149,8 @@ impl CircleRange {
                     self.right = val.wsub(self.right) & self.mask;
                 }
             }
+            // (kuna) `7 >> x` is no shift of `x`.
+            OpCode::CPUI_INT_RIGHT | OpCode::CPUI_INT_SRIGHT if slot != 0 => return false,
             OpCode::CPUI_INT_RIGHT => {
                 if self.step == 1 {
                     // val is the shift amount (passed in via `val`); cast to u32 for shift.

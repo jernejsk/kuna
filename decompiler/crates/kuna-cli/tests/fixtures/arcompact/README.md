@@ -1,7 +1,8 @@
 # ARCompact fixtures
 
-`demo.c` is the source of `demo.o` and `demo_be.o`, `smalldata.c` of `smalldata.o` and `switches.c` of `switches.o`, built with gcc 13.3.0 (Ubuntu `gcc-arc-linux-gnu`).
-`millicode.s`, `smalldata.s` and `stride.s` are hand-written; their images have no symbols.
+`demo.c` is the source of `demo.o` and `demo_be.o`, `smalldata.c` of `smalldata.o` and `switches.c` of
+`switches.o` and `switches700.o`, built with gcc 13.3.0 (Ubuntu `gcc-arc-linux-gnu`).
+`millicode.s`, `smalldata.s`, `stride.s` and `states.s` are hand-written; the images have no symbols.
 
 ```sh
 F="-mcpu=arc700 -O2 -mno-sdata -fno-ipa-cp -fno-ipa-ra -fno-asynchronous-unwind-tables"
@@ -13,6 +14,8 @@ arc-linux-gnu-gcc -mcpu=arc600 -Os -msdata -G 8 -fno-asynchronous-unwind-tables 
 arc-linux-gnu-as -mcpu=arc600 smalldata.s -o start.o
 arc-linux-gnu-objcopy -O binary -j .text start.o smalldata.bin
 arc-linux-gnu-gcc -mcpu=arc600 -Os -mno-sdata -fwrapv -fno-asynchronous-unwind-tables -c switches.c -o switches.o
+arc-linux-gnu-gcc -mcpu=arc700 -O2 -mno-sdata -fwrapv -fno-asynchronous-unwind-tables -c switches.c -o switches700.o
+arc-linux-gnu-as -mcpu=arc700 states.s -o states.o
 arc-linux-gnu-as -mcpu=arc700 stride.s -o stride.o
 arc-linux-gnu-ld -Ttext=0x1000 -e f stride.o -o stride.elf
 arc-linux-gnu-objcopy -O binary -j .text stride.elf stride.bin
@@ -25,5 +28,7 @@ arc-linux-gnu-objcopy -O binary -j .text stride.elf stride.bin
 | `millicode.bin` | `ad2ddb9a50450af7da3a5e11a1ffe1d1081705215a9bf6c40f7ea81e6fa0f022` |
 | `smalldata.o` | `1fddc735fd8ad968ec1e9d82b4892b2f522134bc79c61e9f3fb373e18b67b92a` |
 | `smalldata.bin` | `3ca47eb2ff64b5f2c0e9c958ed0c0575cecb5870619a3b852ac202a5c62b2826` |
-| `switches.o` | `7949e449a12c073551ecf4a9cc1730f36ec096c5dd431af3e761c0756c475bbd` |
+| `switches.o` | `e75f7d3a7864c61baefb902317007e7ec42b03f827400ecc7f23b4dcb7e8e12a` |
+| `switches700.o` | `5e2e7a8c76e0354efd535495c875d5579d93204df6fe591ccba2cc5fac5ac3ce` |
 | `stride.bin` | `e98f94339521056e263e192a35c2745e5f36ce6da0c58493c779cb0aec64c2dd` |
+| `states.o` | `a19d115299be29227786d2ce77f6f7fe70caed6a90c875f3d7a57a67092ac8ee` |

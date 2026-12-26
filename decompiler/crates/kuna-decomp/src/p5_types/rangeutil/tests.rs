@@ -787,3 +787,15 @@ fn zero_extension_constraints_preserve_both_branch_domains() {
     let strided = CircleRange::new(0x80, 6, 1, 2);
     assert!(ValueSetSolver::zext_constraint(&strided, 1, 2).is_none());
 }
+
+/// (kuna) `7 >> x < 6` says nothing that `x << 7` could state.
+#[test]
+fn a_right_shift_by_a_variable_is_not_pulled_back() {
+    for opc in [OpCode::CPUI_INT_RIGHT, OpCode::CPUI_INT_SRIGHT] {
+        let mut by_variable = CircleRange::new(1, 7, 4, 1);
+        assert!(!by_variable.pull_back_binary(opc, 7, 1, 4, 4), "{opc:?}");
+        let mut by_constant = CircleRange::new(1, 7, 4, 1);
+        assert!(by_constant.pull_back_binary(opc, 7, 0, 4, 4), "{opc:?}");
+        assert_eq!((by_constant.get_min(), by_constant.get_max()), (0x80, 0x37f), "{opc:?}");
+    }
+}

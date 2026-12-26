@@ -3191,7 +3191,7 @@ the case targets.
    or that comes from an override, stays as it is. An index masked to 64 values or fewer is
    recovered again in spite of a check, which may lie on the first path only. Where every path
    to the switch has a check of its own, the loosest one bounds the table
-   (`kuna_phibound.rs (checked_on_each_path)`), and a check on `x << c` bounds `x` where the
+   (`kuna_phibound.rs (checked_on_each_path)`, off with `switchmultipred off`), and a check on `x << c` bounds `x` where the
    shift loses no bit (`jumptable.rs (before_shift)`). An index merged in a loop is bounded by a
    check at the end of an edge as well, as `while (++i <= 5) switch (i)`
    (`kuna_phibound.rs (checked_on_edge)`, off with `switchmultipred off`).

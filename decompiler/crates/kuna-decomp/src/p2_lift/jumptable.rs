@@ -2442,10 +2442,10 @@ impl JumpBasicModel {
         let full = rng.get_size();
         crate::kuna_switchguardrange::intersect(fd, &self.selectguards, vn, rng);
         // (kuna) A check of its own on each path to the switch bounds it as one in front would.
-        if rng.get_size() == full && full > 1 && full <= MAX_MASKED_INDEX + 1 {
-            let last = self.guard_root.and_then(|root| super::kuna_phibound::checked_on_each_path(fd, root, vn));
-            if let Some(last) = last.filter(|&last| last + 1 < full) {
-                rng.intersect(&CircleRange::new(0, last + 1, fd.vbank().get(vn).unwrap().get_size(), stride));
+        if rng.get_size() == full && (full > 0x10000 || (2..=MAX_MASKED_INDEX + 1).contains(&full)) {
+            let ends = self.guard_root.and_then(|root| super::kuna_phibound::checked_on_each_path(fd, root, vn));
+            if let Some((first, last)) = ends {
+                rng.intersect(&CircleRange::new(first, last + 1, fd.vbank().get(vn).unwrap().get_size(), 1));
             }
         }
 

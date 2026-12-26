@@ -88,14 +88,18 @@ fn checked_on_edge(fd: &Funcdata, block: BlockId, edge: int4, input: VarnodeId) 
     (!range.is_empty() && !range.is_full() && low <= high && high <= MAX_BOUND).then_some(high)
 }
 
-/// The largest value that `vn` has at `block` when every path that leads there checks it, each
+/// The smallest and the largest value that `vn` has at `block` when every path that leads there checks it, each
 /// with a branch of its own: `if (c) { if (i > 5) return; } else if (i > 5) goto out; switch (i)`.
 /// For `x & #m` a path may check an `x & #m` that it computes itself.
-pub(crate) fn checked_on_each_path(fd: &Funcdata, block: BlockId, vn: VarnodeId) -> Option<uintb> {
+pub(crate) fn checked_on_each_path(fd: &Funcdata, block: BlockId, vn: VarnodeId) -> Option<(uintb, uintb)> {
+    if !fd.get_arch().switch_multi_pred {
+        return None;
+    }
     let (vn, mask) = masked_value(fd, vn).map_or((vn, None), |(x, mask)| (x, Some(mask)));
     let mut open = vec![(block, vn)];
     let mut seen = std::collections::BTreeSet::from([(block, vn)]);
-    let mut top = 0;
+    let mut ends: Option<(uintb, uintb)> = None;
+    let mut allow = |low: uintb, high: uintb| ends = Some(ends.map_or((low, high), |(first, last)| (first.min(low), last.max(high))));
     while let Some((block, vn)) = open.pop() {
         let edges = fd.bblocks_ref().block(block).size_in();
         if edges == 0 || seen.len() > MAX_CHECKED_BLOCKS {
@@ -103,10 +107,15 @@ pub(crate) fn checked_on_each_path(fd: &Funcdata, block: BlockId, vn: VarnodeId)
         }
         let merge = fd.vbank().get(vn)?.get_def().and_then(|def| fd.obank().get(def))
             .filter(|op| op.code() == OpCode::CPUI_MULTIEQUAL && op.get_parent() == Some(block));
-        for edge in 0..edges {
+        for edge in (0..edges).filter(|&edge| !never_taken(fd, block, edge)) {
             let value = merge.map_or(Some(vn), |merge| merge.get_in(edge))?;
-            if let Some(known) = constant(fd, value) {
-                top = top.max(mask.map_or(known, |mask| known & mask));
+            let copied = fd.vbank().get(value)?.get_def().and_then(|def| fd.obank().get(def)).filter(|op| op.code() == OpCode::CPUI_COPY);
+            if let Some(known) = constant(fd, copied.and_then(|copy| copy.get_in(0)).unwrap_or(value)) {
+                let known = mask.map_or(known, |mask| known & mask);
+                if known > MAX_BOUND {
+                    return None; // a destination, not a row
+                }
+                allow(known, known);
                 continue;
             }
             let is_value = |tested| match mask {
@@ -116,7 +125,7 @@ pub(crate) fn checked_on_each_path(fd: &Funcdata, block: BlockId, vn: VarnodeId)
             let range = JumpBasicModel::guarded_range(fd, block, edge, is_value)
                 .filter(|range| !range.is_empty() && !range.is_full() && range.get_min() <= range.get_max() && range.get_max() <= MAX_BOUND);
             if let Some(range) = range {
-                top = top.max(range.get_max());
+                allow(range.get_min(), range.get_max());
                 continue;
             }
             let before = (fd.bblocks_ref().block(block).get_in(edge), value);
@@ -125,7 +134,15 @@ pub(crate) fn checked_on_each_path(fd: &Funcdata, block: BlockId, vn: VarnodeId)
             }
         }
     }
-    Some(top)
+    ends
+}
+
+/// Does the branch at the start of the edge test a constant that sends it the other way?
+fn never_taken(fd: &Funcdata, block: BlockId, edge: int4) -> bool {
+    let from = fd.bblocks_ref().block(block).get_in(edge);
+    let Some(branch) = fd.bb_op_tail(from).and_then(|op| fd.obank().get(op)).filter(|op| op.code() == OpCode::CPUI_CBRANCH) else { return false };
+    let taken = (fd.bblocks_ref().block(block).get_in_rev_index(edge) == 1) != branch.is_boolean_flip();
+    branch.get_in(1).and_then(|test| constant(fd, test)).is_some_and(|test| (test != 0) != taken)
 }
 
 /// `(x, m)` when `vn` is `x & #m`, also extended.
