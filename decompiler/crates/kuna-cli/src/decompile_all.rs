@@ -1296,7 +1296,7 @@ pub fn run_functions(argv: &[String]) -> i32 {
                         discovery_error.as_deref(),
                         limits.as_ref(),
                         &|address| prog.output_code_offset(address),
-                        &crate::funcdecl::Declared::of(&prog).with_note(default_entry_note(args.default_entry)),
+                        &crate::funcdecl::Declared::of(&prog).with_note(default_entry_note(args.default_entry, args.base)),
                     )
                 })
             } else {
@@ -1448,7 +1448,7 @@ fn decompile_all(args: &mut Args, filters: &Filters) -> Result<AllRun, String> {
         targets
     };
     let interior = crate::interior::selections(&prog, args, &targets);
-    let declared = crate::funcdecl::Declared::of(&prog).with_note(default_entry_note(args.default_entry));
+    let declared = crate::funcdecl::Declared::of(&prog).with_note(default_entry_note(args.default_entry, args.base));
     let whole = targets.len() == discovered && args.addrs.is_empty() && args.names.is_none();
     if args.coverage && !whole {
         return Err(format!(
@@ -3560,9 +3560,9 @@ pub(crate) fn parse_args_with_filters(
             return Err("--raw-image uses explicit --entry/--addr seeds, not --functions".into());
         }
         if addrs.is_empty() && entry_seeds.is_empty() {
-            default_entry = base;
-            entry_seeds.extend(base.map(EntrySelector::Numeric));
-            if let Some(note) = default_entry_note(default_entry) {
+            default_entry = base.map(|base| base + leading_zeros(&binary, target.as_deref()));
+            entry_seeds.extend(default_entry.map(EntrySelector::Numeric));
+            if let Some(note) = default_entry_note(default_entry, base) {
                 kuna_base::notes::say_once(&binary, &format!("note: {note}"));
             }
         }
@@ -3827,8 +3827,23 @@ pub(crate) fn rebase_rva(base: u64, offset: u64) -> Result<u64, String> {
 }
 
 /// What a raw image run without `--entry` or `--addr` says about its entry.
-fn default_entry_note(default_entry: Option<u64>) -> Option<String> {
-    default_entry.map(|at| format!("--raw-image without --entry or --addr: the base {at:#x} is the entry"))
+fn default_entry_note(default_entry: Option<u64>, base: Option<u64>) -> Option<String> {
+    default_entry.map(|at| match base.filter(|&base| base != at) {
+        None => format!("--raw-image without --entry or --addr: the base {at:#x} is the entry"),
+        Some(base) => {
+            format!("--raw-image without --entry or --addr: {at:#x}, behind the zeros at the base {base:#x}, is the entry")
+        }
+    })
+}
+
+/// The zero words an ARCompact overlay begins with, in bytes. A zero word is a
+/// branch to itself there, so no program starts on one. 0 where nothing follows.
+fn leading_zeros(path: &str, target: Option<&str>) -> u64 {
+    if !target.is_some_and(|target| target.starts_with("ARCompact:")) {
+        return 0;
+    }
+    let image = std::fs::read(path).unwrap_or_default();
+    image.iter().position(|&byte| byte != 0).map_or(0, |at| at as u64 & !3)
 }
 
 fn parse_hex(s: &str) -> Result<u64, String> {

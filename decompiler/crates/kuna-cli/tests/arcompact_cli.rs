@@ -187,8 +187,8 @@ fn an_overlay_without_an_entry_lists_the_functions_only_pointers_reach() {
     let (stdout, _) = overlay("functions", &["--json", "--base", "0x10000"]);
     let listed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     let starts: Vec<u64> = listed["functions"].as_array().unwrap().iter().map(|f| f["address"].as_u64().unwrap()).collect();
-    // The base is the entry; the cases, the table, the string and the pointers are no functions.
-    assert_eq!(starts, [0x10000, 0x10008, 0x10010, 0x1003c, 0x10050, 0x1008c], "{stdout}");
+    // The entry lies behind the zeros; the cases, the table, the string and the pointers are no functions.
+    assert_eq!(starts, [0x10008, 0x10010, 0x1003c, 0x10050, 0x1008c], "{stdout}");
 }
 
 #[test]
@@ -197,6 +197,20 @@ fn code_behind_a_conditional_return_belongs_to_the_function() {
     let listed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
     let early = listed["functions"].as_array().unwrap().iter().find(|f| f["address"] == 0x1003c).unwrap();
     assert_eq!(early["size"], 0x14, "{early}");
+}
+
+#[test]
+fn a_pool_of_words_behind_a_function_is_not_the_next_one() {
+    let path = repo_root().join("decompiler/crates/kuna-cli/tests/fixtures/arcompact/pools.bin");
+    let (stdout, stderr, code) = run_kuna(&[
+        "functions", path.to_str().unwrap(), "--json", "--raw-image", "--target", "ARCompact:LE:32:default:default",
+        "--base", "0x30000",
+    ]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stderr.contains("0x30010, behind the zeros at the base 0x30000, is the entry"), "{stderr}");
+    let listed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let starts: Vec<u64> = listed["functions"].as_array().unwrap().iter().map(|f| f["address"].as_u64().unwrap()).collect();
+    assert_eq!(starts, [0x30010, 0x30014, 0x30044, 0x30050], "{stdout}");
 }
 
 #[test]

@@ -2078,8 +2078,9 @@ A raw ARCompact image is walked function by function instead of swept, so an
 overlay without an entry or a vector table is listed too: `functions` reports
 what follows the end of each function, what the words outside the code point at,
 and what follows a return, where the code there decodes, holds together and ends.
-Switch tables behind `j_s [rN]` are read as data. `--option funcstart_patterns
-off` leaves the direct calls alone.
+Switch tables behind `j_s [rN]` and the words that code loads from `[pcl,n]`
+are read as data. Without `--entry`, zeros at the base are skipped. `--option
+funcstart_patterns off` leaves the direct calls alone.
 
 `--base`, like every address, is hexadecimal with or without `0x`: `--base
 196608` is 0x196608. A base of decimal digits alone prints a note that says so.

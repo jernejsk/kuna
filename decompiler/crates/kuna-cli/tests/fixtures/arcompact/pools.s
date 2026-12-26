@@ -1,0 +1,38 @@
+; An overlay with the words that its functions load relative to pcl between and behind their
+; blocks, behind zeros and a return alone. arc-linux-gnu-as -mcpu=arc600; linked at 0x30000.
+	.text
+	.long 0,0,0,0
+stub:	j_s [blink]
+	nop_s
+a:	push_s r13
+	push_s r14
+	push_s blink
+	mov_s r13,r0
+	ld_s r0,[pcl,16]
+	ld_s r1,[pcl,20]
+	bl b
+	brne r0,0,2f
+	b 1f
+	.balign 4
+	.long 0xf0002000,0x00ff00ff,0x81234567
+2:	mov_s r14,3
+1:	pop_s blink
+	pop_s r14
+	pop_s r13
+	j_s [blink]
+	.balignw 4,0x78e0
+b:	ld_s r1,[pcl,8]
+	st_s r0,[r1,0]
+	j_s.d [blink]
+	mov_s r0,0
+	.balign 4
+	.long 0xf0001000
+e:	push_s blink
+	ld_s r0,[pcl,20]
+	mov_s r1,1
+	stb_s r1,[r0,0]
+	bl a
+	pop_s blink
+	b 0x10000
+	.balign 4
+	.long 0xf0003000

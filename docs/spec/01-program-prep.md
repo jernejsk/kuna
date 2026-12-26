@@ -10740,14 +10740,15 @@ functions to build its prologue fingerprint histogram, which is a corpus a raw
 image does not have until this pass has already produced one.
 
 A raw ARCompact image is read function by function instead
-(`decompiler/crates/kuna-analysis/src/analyzers/aif/kuna_arcgaps.rs (functions)`,
-under `funcstart_patterns`). GCC places the byte or halfword table of a switch
-right behind its `j_s [rN]`, which the sweep decodes as calls, and firmware
-overlays are entered through pointers alone. Each known function is walked to its
-end, its switch cases included. The candidates are then the word behind that end
-and its `nop_s` padding, the targets of the words outside every function and of
-the swept calls, and, where nothing else explains the bytes, `push_s blink` or
-what follows a return. One is a function when all of its code decodes without
+(`decompiler/crates/kuna-analysis/src/analyzers/aif/kuna_arcgaps.rs
+(functions)`, under `funcstart_patterns`). GCC places the byte or halfword table
+of a switch right behind its `j_s [rN]`, which the sweep decodes as calls, and
+firmware overlays are entered through pointers alone. Each known function is
+walked to its end, its switch cases and the words it loads from `[pcl,n]`
+included. The candidates are then the word behind that end and its `nop_s`
+padding, the targets of the words outside every function and of the swept calls,
+and, where nothing else explains the bytes, `push_s blink`, `push_s r13` or what
+follows a return. One is a function when all of its code decodes without
 overlap, returns or jumps to another function, calls plausible code, and is no
 string or pointer. A call may leave the image by up to 1 MiB, as an overlay's
 calls to the resident code do. A candidate that the function before it turns out

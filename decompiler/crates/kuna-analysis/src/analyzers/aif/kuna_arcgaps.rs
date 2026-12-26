@@ -15,7 +15,7 @@
 //! 1. the callees of known functions, taken as they are;
 //! 2. the word behind a function's end and its `nop_s` padding;
 //! 3. the targets of the words outside the code, and of the swept calls;
-//! 4. `push_s blink`, or the word behind a return, where nothing else explains
+//! 4. `push_s blink` or `push_s r13`, or the word behind a return, where nothing else explains
 //!    the bytes.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -31,6 +31,7 @@ use crate::listing::FlowKind;
 
 const NOP_S: u16 = 0x78e0;
 const PUSH_S_BLINK: u16 = 0xc0f1;
+const PUSH_S_R13: u16 = 0xc5e1;
 /// `j_s [blink]` and `j_s.d [blink]`.
 const RETURNS: [u16; 2] = [0x7ee0, 0x7fe0];
 /// The instructions one function may have.
@@ -64,12 +65,14 @@ struct Body {
     parts: BTreeMap<u64, u64>,
     end: u64,
     calls: BTreeSet<u64>,
+    /// The words it loads relative to its own address.
+    literals: BTreeSet<u64>,
     /// Where it jumps for good.
     tails: BTreeSet<u64>,
     /// It returns, or jumps to a computed address.
     returns: bool,
-    /// Something in it does not decode, or two of its instructions overlap.
-    broken: bool,
+    /// Where it does not decode, runs into data or overlaps itself.
+    broken: Option<u64>,
 }
 
 struct Finder<'a> {
@@ -80,6 +83,9 @@ struct Finder<'a> {
     big_endian: bool,
     bytes: Vec<(u64, Vec<u8>)>,
     known: BTreeMap<u64, Body>,
+    /// The words any known function loads: some compilers put a pool of them
+    /// behind a function or between its blocks.
+    literals: BTreeSet<u64>,
     /// The candidates refused in this round, each with the end it was held to.
     refused: BTreeSet<(u64, u64)>,
     /// The functions no known one was seen to call when they were added.
@@ -104,6 +110,7 @@ pub(crate) fn functions(
         big_endian: translate.is_big_endian(),
         bytes: exec.iter().map(|&(lo, hi)| (lo, (lo..hi).map(byte).collect())).collect(),
         known: BTreeMap::new(),
+        literals: BTreeSet::new(),
         refused: BTreeSet::new(),
         offered: BTreeSet::new(),
     };
@@ -131,6 +138,17 @@ pub(crate) fn functions(
     }
     finder.merge();
     finder.known.into_keys().collect()
+}
+
+/// The word that `insn` at `at` loads from `[pcl,offset]`.
+fn literal(at: u64, insn: &ProbedInsn) -> Option<u64> {
+    if !insn.mnemonic.starts_with("ld") {
+        return None;
+    }
+    let offset = insn.operands.split_once("[pcl")?.1.trim_start_matches([',', ' ']).strip_suffix(']')?;
+    let (sign, digits) = match offset.strip_prefix('-') { Some(rest) => (-1, rest), None => (1, offset) };
+    let offset = i64::from_str_radix(digits.strip_prefix("0x")?, 16).ok()?;
+    Some((at & !3).wrapping_add_signed(sign * offset) & !3)
 }
 
 impl Finder<'_> {
@@ -176,6 +194,11 @@ impl Finder<'_> {
         self.half(at.next_multiple_of(4)) == Some(PUSH_S_BLINK)
     }
 
+    /// Whether `at` saves a register as the first instruction of a function does.
+    fn saves(&self, at: u64) -> bool {
+        matches!(self.half(at), Some(PUSH_S_BLINK | PUSH_S_R13))
+    }
+
     /// Make `entry` a function, and every function it calls.
     fn add(&mut self, entry: u64) {
         let mut pending = vec![entry];
@@ -189,6 +212,7 @@ impl Finder<'_> {
             for entry in around.into_iter().chain([entry]) {
                 let body = self.walk(entry);
                 pending.extend(&body.calls);
+                self.literals.extend(&body.literals);
                 self.known.insert(entry, body);
             }
         }
@@ -199,7 +223,7 @@ impl Finder<'_> {
     fn offer(&mut self, entry: u64, packed: bool) -> bool {
         let limit = self.next_known(entry);
         if entry % 4 != 0 || !self.in_exec(entry) || self.inside(entry).is_some() || self.known.contains_key(&entry)
-            || self.pointer(entry).is_some() || self.refused.contains(&(entry, limit))
+            || self.pointer(entry).is_some() || self.literals.contains(&entry) || self.refused.contains(&(entry, limit))
         {
             return false;
         }
@@ -209,14 +233,20 @@ impl Finder<'_> {
         let fresh = |to: &u64| !self.known.contains_key(to) && self.in_exec(*to) && *to != entry;
         let holds = |to: u64| {
             let body = self.walk(to);
-            self.plausible(to, &body) || packed && !body.broken && !self.is_text(to)
+            self.plausible(to, &body) || (packed || self.saves(entry)) && body.broken.is_none() && !self.is_text(to)
         };
         if !body.returns && (packed && body.parts.len() > 1 || body.parts.len() >= MIN_BEFORE_TAIL) {
             body.returns = body.tails.iter().any(|to| self.outside(*to) || fresh(to) && to % 4 == 0 && holds(*to));
         }
-        let callees_hold = || body.calls.iter().filter(|to| fresh(to)).all(|&to| holds(to));
+        let callees_hold = || self.saves(entry) && self.saves_all(&body.calls) || body.calls.iter().filter(|to| fresh(to)).all(|&to| holds(to));
         if !self.plausible(entry, &body) || !callees_hold() {
             self.refused.insert((entry, limit));
+            if std::env::var_os("KUNA_ARCGAPS_TRACE").is_some() {
+                eprintln!(
+                    "arcgaps: {entry:#x}..{:#x} refused: broken at {:x?}, returns {}, tails {:x?}, calls {:x?}, plausible {}",
+                    body.end, body.broken, body.returns, body.tails, body.calls, self.plausible(entry, &body),
+                );
+            }
             return false;
         }
         self.add(entry);
@@ -237,7 +267,7 @@ impl Finder<'_> {
             }
             let Some(own) = self.known.remove(&entry) else { continue };
             let body = self.walk(before);
-            if !body.broken && body.parts.contains_key(&entry) {
+            if body.broken.is_none() && body.parts.contains_key(&entry) {
                 self.known.insert(before, body);
             } else {
                 self.known.insert(entry, own);
@@ -245,9 +275,15 @@ impl Finder<'_> {
         }
     }
 
+    /// Whether each of the `calls` into the image goes to a known function or to
+    /// one that saves a register first.
+    fn saves_all(&self, calls: &BTreeSet<u64>) -> bool {
+        calls.iter().all(|&to| self.known.contains_key(&to) || !self.in_exec(to) || self.saves(to))
+    }
+
     fn plausible(&self, entry: u64, body: &Body) -> bool {
         let leaves = body.returns || body.tails.iter().any(|to| self.known.contains_key(to));
-        if body.broken || !leaves {
+        if body.broken.is_some() || !leaves {
             return false;
         }
         let mut at = entry;
@@ -256,7 +292,7 @@ impl Finder<'_> {
             hole += start.saturating_sub(at);
             at = start + len;
         }
-        hole <= MAX_HOLE
+        (hole <= MAX_HOLE || self.saves(entry) && hole <= (at - entry) / 2)
             && body.calls.iter().all(|&to| self.in_exec(to) || self.outside(to))
             && body.calls.iter().all(|&to| self.inside(to).is_none_or(|around| {
                 around == to || self.known[&around].parts.contains_key(&to)
@@ -296,7 +332,10 @@ impl Finder<'_> {
             self.offer(self.past_padding(lo), false);
         }
         while let Some((&entry, body)) = at.and_then(|at| self.known.range(at..).next()) {
-            let next = self.past_padding(body.end);
+            let mut next = self.past_padding(body.end);
+            while self.literals.contains(&next) || self.pointer(next).is_some() {
+                next = self.past_padding(next + 4);
+            }
             at = Some(entry + 1);
             self.offer(next, true);
         }
@@ -340,7 +379,7 @@ impl Finder<'_> {
                 let half = |back| self.half(end.wrapping_sub(back));
                 half(2) == Some(RETURNS[0]) || half(4) == Some(RETURNS[1])
             };
-            if (self.half(at) == Some(PUSH_S_BLINK) || behind_return()) && self.offer(at, false) {
+            if (self.saves(at) || behind_return()) && self.offer(at, false) {
                 found = true;
             }
         }
@@ -376,22 +415,23 @@ impl Finder<'_> {
                 body.tails.insert(at);
                 continue;
             }
-            if body.parts.len() >= MAX_INSNS || body.parts.range(..at).next_back().is_some_and(|(&prior, len)| prior + len > at) {
-                body.broken = true;
+            if self.literals.contains(&at) || body.literals.contains(&at) || body.parts.len() >= MAX_INSNS || body.parts.range(..at).next_back().is_some_and(|(&prior, len)| prior + len > at) {
+                body.broken = body.broken.or(Some(at));
                 continue;
             }
             let Some(insn) = decoder.probe(at) else {
-                body.broken = true;
+                body.broken = body.broken.or(Some(at));
                 continue;
             };
             let next = at + u64::from(insn.len);
             if next > limit || body.parts.range(at + 1..next).next().is_some() {
-                body.broken = true;
+                body.broken = body.broken.or(Some(at));
                 continue;
             }
             body.parts.insert(at, u64::from(insn.len));
             body.end = body.end.max(next);
             body.calls.extend(insn.calls());
+            body.literals.extend(literal(at, &insn).filter(|&word| self.in_exec(word)));
             match insn.kind {
                 FlowKind::ComputedJump => match self.table(&mut decoder, &body, at, next) {
                     Some((table, len, cases)) => {
@@ -415,11 +455,19 @@ impl Finder<'_> {
                 pending.insert(to);
             }
             if let Some(fall) = insn.fall_through {
-                if insn.is_call && (fall == limit || !self.in_exec(fall) || self.restarts(fall)) {
+                if insn.is_call && (fall == limit || self.restarts(fall) || decoder.probe(fall).is_none()) {
                     body.returns = true;
                 } else if fall != limit {
                     pending.insert(fall);
                 }
+            }
+        }
+        // The pool right behind the function, and the words between its blocks.
+        for &word in &body.literals {
+            let free = body.parts.range(..word + 4).next_back().is_none_or(|(&start, len)| start + len <= word);
+            if free && word >= entry && word + 4 <= limit && word <= self.past_padding(body.end) {
+                body.parts.insert(word, 4);
+                body.end = body.end.max(word + 4);
             }
         }
         body
