@@ -136,3 +136,11 @@ fn a_table_of_byte_offsets_has_as_many_rows_as_its_mask_allows() {
     assert!(rows.contains("case 6:"), "{rows}");
     assert!(!rows.contains("halt_baddata"), "{rows}");
 }
+
+#[test]
+fn a_value_set_between_two_compares_reaches_every_case() {
+    let output = decompile("switches.o", &[]);
+    let chain = function(&output, "chain");
+    assert!(chain.contains("a0 = 0x1f;"), "{chain}");
+    assert!(chain.contains("return a0 << (v1 & 0x1f);"), "{chain}");
+}

@@ -4093,7 +4093,8 @@ block loads for a case body has been propagated into its reader: gcc -Os puts
 simplified graph that is `hv(7)` with nothing left in the compare block. The
 install edits raw p-code and would delete the load. So the install itself also
 requires `kuna_loweredswitchexact.rs (raw_install_keeps_values)`: every storage
-location a deleted raw block writes (temporaries aside) must, on every path from a
+location a deleted raw block writes (temporaries aside), or one the switch goes past
+though a case body still leads into it, must, on every path from a
 case body or the default, be written again (by an op, or by a call when the
 prototype model marks it killed by calls) before any op reads it, before a call or
 tail call that may take it as a parameter, and before a return that may return

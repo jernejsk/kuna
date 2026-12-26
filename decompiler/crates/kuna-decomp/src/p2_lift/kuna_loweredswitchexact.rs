@@ -460,10 +460,26 @@ fn parameter_position(proto: &crate::fspec::FuncProto, addr: &Address, size: int
     Some(entries.iter().filter(|o| o.is_exclusion() && o.get_type() == e.get_type() && o.get_group() < e.get_group()).count() as int4)
 }
 
+/// The blocks the tree runs through between `head` and `targets`. One that a target leads back
+/// into is not deleted, but the switch goes past it for every other target.
+fn passed_blocks(data: &Funcdata, head: BlockId, targets: &[BlockId]) -> BTreeSet<BlockId> {
+    let graph = data.bblocks_ref();
+    let mut passed = BTreeSet::new();
+    let mut open = vec![head];
+    while let Some(at) = open.pop() {
+        for next in (0..graph.block(at).size_out()).map(|i| graph.block(at).get_out(i)) {
+            if next != head && !targets.contains(&next) && passed.insert(next) {
+                open.push(next);
+            }
+        }
+    }
+    passed
+}
+
 fn keeps_values(data: &Funcdata, head: BlockId, targets: &[BlockId], strict: bool, seen: Option<Seen>) -> bool {
     let removed = removed_blocks(data, head, targets);
     let mut written: Vec<(Address, int4)> = Vec::new();
-    for &b in &removed {
+    for &b in removed.union(&passed_blocks(data, head, targets)) {
         for op in data.bb_ops(b) {
             let o = match data.obank().get(op) {
                 Some(o) => o,
