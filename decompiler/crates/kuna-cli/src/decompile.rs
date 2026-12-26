@@ -1064,7 +1064,11 @@ pub fn main(argv: &[String]) -> Result<i32, String> {
                 forwarded.push("--entry".into());
                 forwarded.push(take_value(argv, &mut i, "--entry")?);
             }
-            "--base" => base = Some(parse_cli_address(&take_value(argv, &mut i, "--base")?)?),
+            "--base" => {
+                let value = take_value(argv, &mut i, "--base")?;
+                base = Some(parse_cli_address(&value)?);
+                crate::args::note_bare_base(&value);
+            }
             "--regions" => regions = true,
             "--slice" => slice = Some(take_value(argv, &mut i, "--slice")?),
             "--isa" => {

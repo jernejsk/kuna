@@ -3466,7 +3466,11 @@ pub(crate) fn parse_args_with_filters(
             "--isa" => isa = ArmIsa::parse(&take(argv, &mut i, "--isa")?)?,
             "--raw-image" => raw_image = true,
             "--memory-map" => memory_map = true,
-            "--base" => base = Some(parse_hex(&take(argv, &mut i, "--base")?)?),
+            "--base" => {
+                let value = take(argv, &mut i, "--base")?;
+                base = Some(parse_hex(&value)?);
+                crate::args::note_bare_base(&value);
+            }
             "--target" => target = Some(take(argv, &mut i, "--target")?),
             "--sleighpath" => sleighpath = Some(take(argv, &mut i, "--sleighpath")?),
             "-h" | "--help" => {

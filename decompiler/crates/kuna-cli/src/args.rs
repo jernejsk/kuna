@@ -141,3 +141,29 @@ mod tests {
         assert!(take_option(&argv, &mut 0).unwrap_err().starts_with("option deobfuscate:"));
     }
 }
+
+/// Say how a `--base` of decimal digits alone is read: every address is
+/// hexadecimal, so `--base 196608` maps the image at 0x196608, not at 0x30000.
+pub(crate) fn note_bare_base(value: &str) {
+    if let Some(note) = bare_base_note(value) {
+        eprintln!("{note}");
+    }
+}
+
+fn bare_base_note(value: &str) -> Option<String> {
+    let value = value.trim();
+    let decimal = value.bytes().all(|b| b.is_ascii_digit()).then(|| value.parse::<u64>().ok()).flatten()?;
+    (decimal > 9).then(|| format!("note: --base {value} is read as hexadecimal, 0x{value}; decimal {value} is {decimal:#x}"))
+}
+
+#[cfg(test)]
+mod bare_base_tests {
+    #[test]
+    fn only_a_base_that_could_be_decimal_is_noted() {
+        let note = super::bare_base_note("196608").unwrap();
+        assert!(note.contains("0x196608") && note.contains("0x30000"), "{note}");
+        for silent in ["0", "0x196608", "8000000a", "0X10"] {
+            assert_eq!(super::bare_base_note(silent), None, "{silent}");
+        }
+    }
+}

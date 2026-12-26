@@ -198,3 +198,11 @@ fn code_behind_a_conditional_return_belongs_to_the_function() {
     let early = listed["functions"].as_array().unwrap().iter().find(|f| f["address"] == 0x1003c).unwrap();
     assert_eq!(early["size"], 0x14, "{early}");
 }
+
+#[test]
+fn a_base_of_decimal_digits_is_noted_as_hexadecimal() {
+    let (_, stderr) = overlay("functions", &["--json", "--base", "65536"]);
+    assert!(stderr.contains("--base 65536 is read as hexadecimal, 0x65536; decimal 65536 is 0x10000"), "{stderr}");
+    let (_, stderr) = overlay("functions", &["--json", "--base", "0x10000"]);
+    assert!(!stderr.contains("hexadecimal"), "{stderr}");
+}

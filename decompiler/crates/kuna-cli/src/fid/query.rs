@@ -127,7 +127,9 @@ fn parse_args(args: &[String]) -> Result<QueryArgs<'_>, String> {
     let raw = if raw_image {
         let target = target.filter(|value| !value.trim().is_empty())
             .ok_or("--raw-image requires --target <SLEIGH-language-id>")?;
-        let base = parse_address(base.ok_or("--raw-image requires --base <address>")?.trim())?;
+        let base = base.ok_or("--raw-image requires --base <address>")?;
+        crate::args::note_bare_base(base);
+        let base = parse_address(base.trim())?;
         let isa = isa.map(ArmIsa::parse).transpose()?.flatten();
         Some(RawImage { target, base, isa })
     } else {

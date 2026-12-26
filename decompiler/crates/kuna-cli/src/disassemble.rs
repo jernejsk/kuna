@@ -1274,8 +1274,9 @@ pub(crate) fn parse_args_for(argv: &[String], command: &str) -> Result<DisArgs, 
             "--target" => target = Some(take(argv, &mut i, "--target")?),
             "--raw-image" => raw_image = true,
             "--base" => {
-                raw_base = Some(parse_addr(&take(argv, &mut i, "--base")?)
-                    .map_err(|e| format!("--base: {e}"))?);
+                let value = take(argv, &mut i, "--base")?;
+                raw_base = Some(parse_addr(&value).map_err(|e| format!("--base: {e}"))?);
+                crate::args::note_bare_base(&value);
             }
             "--sleighpath" => sleighpath = Some(take(argv, &mut i, "--sleighpath")?),
             "-h" | "--help" => {
