@@ -58,3 +58,14 @@ bad:	push_s r13
 	j_s [blink]
 	.balignw 4,0x78e0
 4:	.short 0x2522, 0x8beb
+; A load whose offset counts words: read as bytes it is inside the code that follows.
+words:	push_s r13
+	mov_s r13,r0
+	ld.as r0,[pcl,6]
+	add r1,r1,r13
+	add r1,r1,r13
+	add_s r0,r0,r1
+	pop_s r13
+	j_s [blink]
+	.balign 4
+	.long 0,0,0,0xf0004000

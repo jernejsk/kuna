@@ -38,5 +38,5 @@ arc-linux-gnu-objcopy -O binary -j .text pools.elf pools.bin
 | `switches700.o` | `5e2e7a8c76e0354efd535495c875d5579d93204df6fe591ccba2cc5fac5ac3ce` |
 | `stride.bin` | `e98f94339521056e263e192a35c2745e5f36ce6da0c58493c779cb0aec64c2dd` |
 | `overlay.bin` | `07b2d49d7bdd4014fe3ef614a24b1fa291f26f7d1502e6b9a6337c88af558fd4` |
-| `pools.bin` | `f2802ea25ab49907442aad63f9b31ea8920b061bf95a7aa44e9d6eb0a02a63ee` |
+| `pools.bin` | `cf9428b0aa8467ab799eeb3a14cff403a8c3bd5f1577de777adff1d0dd35c582` |
 | `states.o` | `a19d115299be29227786d2ce77f6f7fe70caed6a90c875f3d7a57a67092ac8ee` |

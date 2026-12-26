@@ -143,7 +143,8 @@ pub(crate) fn functions(
     finder.known.into_keys().collect()
 }
 
-/// The word that `insn` at `at` loads from `[pcl,offset]`.
+/// The word that `insn` at `at` loads from `[pcl,offset]`, where `.as` counts
+/// the offset in units of what is loaded.
 fn literal(at: u64, insn: &ProbedInsn) -> Option<u64> {
     if !insn.mnemonic.starts_with("ld") {
         return None;
@@ -151,7 +152,14 @@ fn literal(at: u64, insn: &ProbedInsn) -> Option<u64> {
     let offset = insn.operands.split_once("[pcl")?.1.trim_start_matches([',', ' ']).strip_suffix(']')?;
     let (sign, digits) = match offset.strip_prefix('-') { Some(rest) => (-1, rest), None => (1, offset) };
     let offset = i64::from_str_radix(digits.strip_prefix("0x")?, 16).ok()?;
-    Some((at & !3).wrapping_add_signed(sign * offset) & !3)
+    let mut parts = insn.mnemonic.split('.');
+    let scale = match parts.next()?.trim_end_matches("_s") {
+        "ld" => 4,
+        "ldh" | "ldw" => 2,
+        _ => 1,
+    };
+    let offset = sign * offset * if parts.any(|part| part == "as") { scale } else { 1 };
+    Some((at & !3).wrapping_add_signed(offset) & !3)
 }
 
 impl Finder<'_> {
