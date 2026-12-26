@@ -2074,6 +2074,13 @@ $ kuna functions fw.bin --json --raw-image \
 #   "count": 556
 ```
 
+A raw ARCompact image is walked function by function instead of swept, so an
+overlay without an entry or a vector table is listed too: `functions` reports
+what follows the end of each function, what the words outside the code point at,
+and what follows a return, where the code there decodes, holds together and ends.
+Switch tables behind `j_s [rN]` are read as data. `--option funcstart_patterns
+off` leaves the direct calls alone.
+
 `--entry` therefore seeds the load without *selecting*: an unfiltered
 `decompile-all` decompiles the discovered inventory, not just the seed. `--addr`
 still does both, so it remains the way to narrow a raw run to named addresses.

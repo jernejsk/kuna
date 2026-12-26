@@ -183,6 +183,15 @@ fn overlay(command: &str, options: &[&str]) -> (String, String) {
 }
 
 #[test]
+fn an_overlay_without_an_entry_lists_the_functions_only_pointers_reach() {
+    let (stdout, _) = overlay("functions", &["--json", "--base", "0x10000"]);
+    let listed: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    let starts: Vec<u64> = listed["functions"].as_array().unwrap().iter().map(|f| f["address"].as_u64().unwrap()).collect();
+    // The base is the entry; the cases, the table, the string and the pointers are no functions.
+    assert_eq!(starts, [0x10000, 0x10008, 0x10010, 0x1003c, 0x10050, 0x1008c], "{stdout}");
+}
+
+#[test]
 fn code_behind_a_conditional_return_belongs_to_the_function() {
     let (stdout, _) = overlay("functions", &["--json", "--base", "0x10000", "--entry", "0x1003c"]);
     let listed: serde_json::Value = serde_json::from_str(&stdout).unwrap();

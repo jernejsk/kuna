@@ -28,6 +28,7 @@
 //! must land inside the executable ranges, the sweep resynchronizes on the
 //! instruction alignment after a failed decode rather than cascading, and every
 //! surviving root is then re-walked by the descent, which decodes it for real.
+//! ARCompact code is walked function by function instead ([`crate::aif::kuna_arcgaps`]).
 //! An MS-DOS executable, whose load module is mostly data, also hands the
 //! sweep its relocations ([`super::kuna_mzsweep`]). `--define-function`
 //! remains the way to assert a boundary neither oracle found.
@@ -180,6 +181,9 @@ pub fn discover(
                         || kuna_mzsweep::opens_as_code(translate, code_space, exec_ranges, mz, target)
                 })
                 .collect(),
+            None if arch.analysis_funcstart_patterns && crate::aif::kuna_arcgaps::applies(&arch.archid) => {
+                crate::aif::kuna_arcgaps::functions(arch, translate, code_space, exec_ranges, seeds, &swept)
+            }
             None => swept,
         }
     }));

@@ -80,6 +80,11 @@ fn reader<'a>(arch: &'a Architecture, code_space: &'a Rc<AddrSpace>) -> impl Fn(
     move |at| arch.read_loadimage_value(&Address::new(Rc::clone(code_space), at), 1).ok().map(|value| value as u8)
 }
 
+/// The length of the string `entry` lies in, 0 where it lies in none.
+pub(super) fn string_length(arch: &Architecture, code_space: &Rc<AddrSpace>, range: (u64, u64), entry: u64) -> u64 {
+    string_around(reader(arch, code_space), range, entry, false).map_or(0, |(start, end)| end - start)
+}
+
 fn in_string(read: impl Fn(u64) -> Option<u8>, range: (u64, u64), entry: u64, arm32: bool) -> bool {
     string_around(read, range, entry, arm32).is_some_and(|(start, end)| (end - start) as usize >= MIN_TEXT)
 }

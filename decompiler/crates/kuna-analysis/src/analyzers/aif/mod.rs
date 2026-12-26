@@ -125,6 +125,7 @@ pub mod kuna_mapgaps;
 pub mod kuna_poolentry;
 pub(crate) mod kuna_entrychecks;
 pub(crate) mod kuna_frameretain;
+pub(crate) mod kuna_arcgaps;
 mod kuna_armprologue;
 mod kuna_framecalls;
 mod kuna_framecache;
