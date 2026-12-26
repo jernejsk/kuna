@@ -1806,6 +1806,9 @@ fn both_operands(fd: &Funcdata, op: OpId, rng: &CircleRange) -> Option<[VarnodeI
     settled.then(|| Some([op.get_in(0)?, op.get_in(1)?])).flatten()
 }
 
+/// (kuna) The largest mask of an index that bounds its table whatever a check in front of it says.
+const MAX_MASKED_INDEX: uintb = 63;
+
 impl JumpBasic {
     /// Do we prune in our depth-first search for the normalized switch variable
     /// (C++ `JumpBasic::isprune`, `jumptable.cc:425`).
@@ -2751,7 +2754,9 @@ impl JumpBasicModel {
         self.checked = match crate::p2_lift::kuna_phibound::merged_constants(fd, index) {
             // The states known so far say nothing about those that other cases set.
             Some(states) => states.iter().any(|&state| !passed.contains_val(state)),
-            None => passed.get_size() < mask.checked_add(1).map_or(width, |held| width.min(held)),
+            // The check may lie on the only path known so far. A mask as short as this one ends the
+            // table without it, so the table is recovered again once other paths are known.
+            None => mask > MAX_MASKED_INDEX && passed.get_size() < mask.checked_add(1).map_or(width, |held| width.min(held)),
         };
         self.skip_masked_out(fd);
         let sz = self.jrange().get_size();
