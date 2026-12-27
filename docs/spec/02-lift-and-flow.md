@@ -3857,6 +3857,15 @@ op is missing, dead, or parentless, and the model walk
 error rather than dereferencing it, so a table that slips through abandons its
 own recovery instead of the whole function.
 
+(kuna) A model can find the table and not the switch variable: a kind that one path into the
+jump looks up in a table, where the other path brings a constant target
+(`JumpBasicModel::find_unnormalized2`). Upstream fails the function there. Here the table
+stayed unlabelled, and `ActionSwitchNorm` counted each new attempt as a change, so the full
+loop never ended; `vfprintf` of a static glibc has this shape. `JumpTable::recover_labels`
+now switches on the target address instead, as for a table without a model, and an attempt
+counts only when it labels the table or changes the jump's input.
+`kuna-cli/tests/embedded_objects_cli.rs (a_jump_table_without_a_switch_variable_ends)` pins it.
+
 ### (angr) Lowered-cascade recovery — `option loweredswitch`, default on (DIV-4)
 
 GCC lowers a dense switch over a small variable into a balanced binary-search

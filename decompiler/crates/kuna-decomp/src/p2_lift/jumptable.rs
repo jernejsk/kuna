@@ -7802,9 +7802,15 @@ impl JumpTable {
     /// fallback needs `recoverModel`/`buildAddresses` (W4). The two-phase
     /// structure is faithful.
     pub fn recover_labels(&mut self, fd: &mut Funcdata) -> KunaResult<()> {
-        if let Some(mut model) = self.jmodel.take() {
+        // (kuna) A model that finds the table but not the switch variable, a kind looked up in
+        // a table on one path and a constant on the other, leaves the target address to
+        // switch on. Upstream fails the function.
+        let limits = (self.maxaddsub, self.maxleftright, self.maxext);
+        let named = self.jmodel.take().and_then(|mut model| {
+            model.find_unnormalized(fd, limits.0, limits.1, limits.2).is_ok().then_some(model)
+        });
+        if let Some(model) = named {
             let orig_size = self.origmodel.as_ref().map(|m| m.get_table_size()).unwrap_or(0);
-            model.find_unnormalized(fd, self.maxaddsub, self.maxleftright, self.maxext)?;
             let res = if self.origmodel.is_none() || orig_size == 0 {
                 // orig is the model itself (C++ buildLabels(...,jmodel)).
                 let mut addresstable = std::mem::take(&mut self.addresstable);

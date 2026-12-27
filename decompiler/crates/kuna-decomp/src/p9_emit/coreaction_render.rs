@@ -2841,9 +2841,17 @@ impl Action for ActionSwitchNorm {
                 // for that table — keep the run alive (C++ would have thrown only
                 // on a programming error; the recovered corpus tables succeed).
                 if jt.match_model(data).is_ok() {
+                    let jump = jt.get_indirect_op();
+                    let read = |data: &Funcdata| data.obank().get(jump?)?.get_in(0);
+                    let before = read(data);
                     let _ = jt.recover_labels(data);
                     let _ = jt.fold_in_normalization(data);
-                    self.base_mut().count += 1;
+                    // (kuna) A table whose labels do not come out is matched again in the
+                    // next round. Counted as a change each time, it kept the loop going
+                    // for ever.
+                    if jt.is_labelled() || read(data) != before {
+                        self.base_mut().count += 1;
+                    }
                 }
             }
             let folded = jt.fold_in_guards(data).unwrap_or(false);
