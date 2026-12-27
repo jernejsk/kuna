@@ -130,3 +130,28 @@ fn copies_with_different_targets_are_not_joined() {
     let s = skip_loop(true);
     assert!(find_plan(&s.fd, false).is_none() && find_plan(&s.fd, true).is_none());
 }
+
+/// Two copies that each read one global outside SSA form: the joined op reads the global.
+#[test]
+fn a_free_read_of_one_place_stays_a_read() {
+    let mut f = fd();
+    let root = f.bblocks_root_pub();
+    let [g, e, j]: [BlockId; 3] = [(); 3].map(|_| f.bblocks_mut().new_block_basic(root));
+    f.bblocks_mut().add_edge(g, j);
+    f.bblocks_mut().add_edge(e, j);
+    let ram = Rc::clone(f.get_arch().manage().get_space_by_name("ram").unwrap());
+    let mut copy = |bl, at| {
+        let global = f.new_varnode(4, &Address::new(Rc::clone(&ram), 0x5000), None);
+        let one = f.new_constant(4, 1);
+        op(&mut f, bl, at, OpCode::CPUI_INT_ADD, &[global, one], true)
+    };
+    let ((og, vg), (oe, ve)) = (copy(g, 0x1000), copy(e, 0x1010));
+    op(&mut f, j, 0x1020, OpCode::CPUI_MULTIEQUAL, &[vg.unwrap(), ve.unwrap()], true);
+    let s = match_tails(&f, j, e, g).expect("the two reads are copies");
+    assert_eq!((&s.ops_g[..], &s.ops_e[..]), (&[og][..], &[oe][..]));
+    execute_sink(&mut f, &s);
+    let moved = f.obank().get(og).unwrap();
+    assert_eq!(moved.get_parent(), Some(j));
+    let read = f.vbank().get(moved.get_in(0).unwrap()).unwrap();
+    assert!(read.is_free() && read.get_offset() == 0x5000);
+}

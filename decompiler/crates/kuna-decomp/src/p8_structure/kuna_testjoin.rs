@@ -352,7 +352,9 @@ fn execute_sink(data: &mut Funcdata, s: &Sink) {
             let ve = data.obank().get(oe).unwrap().get_in(slot).unwrap();
             let in_run = data.vbank().get(vg).unwrap().get_def().is_some_and(|d| pos_g.contains_key(&d));
             let consts = data.vbank().get(vg).unwrap().is_constant() && data.vbank().get(ve).unwrap().is_constant();
-            if vg == ve || in_run || consts {
+            // Two reads of one place outside SSA form stay a read of that place.
+            let free = data.vbank().get(vg).unwrap().is_free();
+            if vg == ve || in_run || consts || free {
                 continue;
             }
             // A MULTIEQUAL of `j` that already selects the two values is the merge.
