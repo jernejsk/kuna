@@ -30,6 +30,7 @@ TARGETS = {
     "arc700": Target(("arc-linux-gnu-gcc", "-mcpu=arc700", "-O2", "-mno-sdata"), "-m32"),
     "arc600": Target(("arc-linux-gnu-gcc", "-mcpu=arc600", "-Os", "-mmillicode", "-mno-sdata"), "-m32"),
     "arc700-eb": Target(("arc-linux-gnu-gcc", "-EB", "-mcpu=arc700", "-O1", "-mno-sdata"), "-m32", big=True),
+    "powerpc": Target(("powerpc-linux-gnu-gcc", "-O2", "-fno-pic", "-mno-sdata"), "-m32", big=True),
     "or1k": Target(("or1k-elf-gcc", "-O2"), "-m32", big=True),
     "or1k-Os": Target(("or1k-elf-gcc", "-Os", "-mcmov", "-msext", "-msfimm", "-mshftimm", "-mror"), "-m32", big=True),
     "riscv64": Target(("riscv64-linux-gnu-gcc", "-march=rv64gc", "-O2"), "-m64", signs=True),

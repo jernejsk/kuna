@@ -4269,11 +4269,17 @@ caller outputs and competing output classes are unchanged. Provenance rejects
 single-word truncations that move a different word into the return storage,
 including the SPARC register-window controls in the regression.
 
-(kuna) Without `l.cmov` GCC makes the carry of an OpenRISC 64-bit sum with a branch, `l.sfltu
-r12,a; l.bf; l.ori r11,r0,1; l.movhi r11,0`. The comparison that reads the low word is then no
-part of the high one, so a path whose low word is a sum or difference that such a comparison
-tests against one of its terms returns one wide value, and fits one where its high word is a
-literal (`kuna_bejoin/evidence.rs (branched_carry)`).
+(kuna) On OpenRISC a value that GCC leaves unread in `r12` at a RETURN is the low word of a 64-bit
+result: 392 of the 393 functions that did so among 4,200 compiled ones returned 64
+bits. That is proof by itself (`kuna_bejoin/unread.rs (leaves_low_word)`), found by a data flow over
+the instructions, loops included. A comparison with an addend (the carry) and the shift that makes
+the sign are no reads.
+
+(kuna) A low word that a call left behind is not returned beside a high word worked out from
+something else: `(x >> y) - (u32)((u64)x * x >> 33)` shifts and subtracts the first register of
+`__muldi3` and leaves the second. `kuna_bejoinpass.rs (drop_left_low)` keeps the pair only where the
+high word is the call's own, or that with bits masked or flipped (`fabs`, a negation), or where the
+function's callers read both.
 
 This does not prove an unknown caller's C return width from its callee's width.
 On a high-first ABI, returning the whole result and returning only its high
@@ -4503,7 +4509,8 @@ delay slot (`beqz a0; addiu v1,a1,1` before `jal exit`), so the RETURN of
 that value is no zero extension. An extended value must be made on purpose:
 computed by the function, or another register's argument moved there, read
 through zero and sign extensions; not a literal, not the second register's own entry value
-(`srawi 3,4,31` is both `(long long)b` and `b >> 31`), not a load (a volatile
+(`srawi 3,4,31` is both `(long long)b` and `b >> 31`), and, but for a value that only the shift
+into the first register reads, not a load (a volatile
 read, `(void)*p; return 0;`, leaves what it read in `r4` beside the zero on
 PowerPC -O2 and in `$3` on MIPS gcc -O2), not a call's result or clobber, not
 a piece of a wider value. A call reads every argument register holding a
@@ -4582,11 +4589,11 @@ the first register reads the value's high word, so the call is given the pair
 as its output and the read becomes its high piece, `(int)((uint8)g() >>
 0x20)`, rather than the whole of a narrower result, which C's truncation would
 read as the low word
-(`decompiler/crates/kuna-decomp/src/p4_calls/kuna_bejoin/evidence.rs (build_high_read)`).
-A caller that reads only the second register goes through the arm below
-(`build_partial_pair`), which needs more evidence about the callee and may
-still print the register as a local nothing assigns, as before. A callee
-whose bytes are not there (an import) is not proven, and a call kuna does not
+(`decompiler/crates/kuna-decomp/src/p4_calls/kuna_bejoin/evidence.rs (build_half_read)`).
+A caller that reads only the second register, `(int)g()`, gets the pair the same
+way and the read becomes its low piece, for a callee whose code is not in the
+image too: nothing but its result can be in that register. Otherwise such a
+callee is not proven, and a call kuna does not
 resolve to its callee (an indirect call through a value it cannot follow, a
 MIPS PIC call to a preemptible function through its GOT slot in a shared
 object) reads no verdict, so both sides keep the old join.

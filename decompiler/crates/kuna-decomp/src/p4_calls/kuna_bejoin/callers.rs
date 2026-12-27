@@ -13,20 +13,20 @@
 //! size the symbol table states for it), its instructions reach
 //! a RETURN or a branch into another function, it writes the second register
 //! (itself, through a direct callee that does, or by an indirect or unknown
-//! call, which the ABI lets clobber it), and some direct call to it, inside
-//! another symbol's extent, is followed on some path by an instruction that
+//! call, which the ABI lets clobber it), and some direct call to it, at the
+//! start of an instruction inside another symbol's extent, is followed on some path by an instruction that
 //! reads the second register before anything writes it or another call
 //! clobbers it. A callee that never writes the register lets its caller keep
 //! a value of its own there across the call (gcc's IPA-RA does), so a read
 //! then says nothing. In a function with a register window, only a write of a
 //! register its `restore` moves into the second register counts, and calls
-//! do not. A RETURN the register reaches untouched (`return f();` in a
+//! do not. A RETURN both registers reach untouched (`return f();` in a
 //! function that keeps a frame) proves the callee when that caller is proven
 //! by its own callers.
 //!
 //! A call or tail branch to a compiler-runtime routine whose first parameter
 //! is a 64-bit integer ([`PAIR_ARG_ROUTINES`]) reads it: PowerPC, SPARC and
-//! ARM pass that argument in the two return registers (`bl f; bl
+//! ARM pass that argument in the two return registers, MIPS and OpenRISC do not (`bl f; bl
 //! __floatundidf`). Any other call (an argument the callee may not take), a
 //! RETURN, a branch, a register window's copy of every register, a register
 //! XORed with or subtracted from itself, and an instruction nothing of which
@@ -48,7 +48,8 @@
 //! its fall-through reaches, before any branch, an instruction a branch of
 //! the caller targets, when a branch after it tests a flag nothing set since
 //! the call (an ARM literal pool's words decode as `andeq r0,r1,..`), or when
-//! the caller jumps through a register, whose table may reach that code. Nor
+//! the caller jumps through a register, whose table may reach that code, unless the
+//! callee has a RETURN and the read comes before any branch. Nor
 //! does one whose walk reaches a word the caller loads as data (a Thumb
 //! literal pool's `0x0008` decodes as `movs r0,r1`), or, before any branch,
 //! the target of a direct call (a function whose symbol `strip -x` removed;
@@ -515,6 +516,8 @@ enum Use {
 struct Scan {
     /// A RETURN, or a branch into another function.
     ends: bool,
+    /// A RETURN.
+    returns: bool,
     /// It writes the second register as its caller sees it.
     writes: bool,
     /// An indirect call, or a call to an address no symbol starts.
@@ -587,7 +590,7 @@ impl Index {
                 named |= EH_NAMES.contains(&rec.name.as_slice());
                 sjlj |= rec.name.starts_with(b"_Unwind_SjLj_");
                 if rec.address.get_space().is_some_and(|s| Rc::ptr_eq(s, &code)) {
-                    if isa != Isa::Mips && PAIR_ARG_ROUTINES.contains(&rec.name.as_slice()) {
+                    if !matches!(isa, Isa::Mips | Isa::Or1k) && PAIR_ARG_ROUTINES.contains(&rec.name.as_slice()) {
                         pair_args.push(rec.address.get_offset() & mask);
                     }
                     starts.push(rec.address.get_offset() & mask);
@@ -759,7 +762,7 @@ impl Cache {
         let read = index.sites(key.1).take(MAX_SITES).any(|site| {
             let Some(caller) = index.containing(site) else { return false };
             let Some(layout) = layouts.entry(caller.0).or_insert_with(|| layout_of(arch, index, caller)) else { return false };
-            site_use(arch, index, hi, key.1, site, caller, layout) == Use::Read
+            !layout.jumps && site_use(arch, index, hi, None, key.1, site, caller, layout) == Use::Read
         });
         self.first_reads.insert(key.1, read);
         read
@@ -770,7 +773,7 @@ impl Cache {
     /// and the callers whose RETURN hands the pair back (it is proven when one
     /// of them is). Nothing for a function no symbol starts, that never ends
     /// or never writes the register.
-    pub(super) fn evidence(&mut self, arch: &Architecture, lo: Key, key: Entry) -> (bool, Vec<Entry>) {
+    pub(super) fn evidence(&mut self, arch: &Architecture, lo: Key, hi: Option<Key>, key: Entry) -> (bool, Vec<Entry>) {
         if self.index.is_none() {
             self.index = Some(Index::build(arch));
         }
@@ -781,7 +784,8 @@ impl Cache {
         let facts = match self.facts.get(&key.1) {
             Some(f) => f.clone(),
             None => {
-                let f = facts(arch, index, lo, key.1, &mut self.layouts);
+                let returns = scan(arch, index, lo, key.1, &mut self.scans).returns;
+                let f = facts(arch, index, lo, hi, key.1, returns, &mut self.layouts);
                 self.facts.insert(key.1, f.clone());
                 f
             }
@@ -808,7 +812,7 @@ impl Cache {
 }
 
 /// Read every call site of `callee` ([`site_use`]).
-fn facts(arch: &Architecture, index: &Index, lo: Key, callee: u64, layouts: &mut BTreeMap<u64, Option<Layout>>) -> Facts {
+fn facts(arch: &Architecture, index: &Index, lo: Key, first: Option<Key>, callee: u64, returns: bool, layouts: &mut BTreeMap<u64, Option<Layout>>) -> Facts {
     let mut out = Facts::default();
     if crate::p4_calls::kuna_calleenoreturn::is_no_return(arch, &index.at(callee)) {
         return out;
@@ -816,7 +820,10 @@ fn facts(arch: &Architecture, index: &Index, lo: Key, callee: u64, layouts: &mut
     for site in index.sites(callee).take(MAX_SITES) {
         let Some(caller) = index.containing(site) else { continue };
         let Some(layout) = layouts.entry(caller.0).or_insert_with(|| layout_of(arch, index, caller)) else { continue };
-        match site_use(arch, index, lo, callee, site, caller, layout) {
+        if layout.jumps && !returns {
+            continue;
+        }
+        match site_use(arch, index, lo, first, callee, site, caller, layout) {
             Use::Read => {
                 out.read = true;
                 out.returned.clear();
@@ -1136,6 +1143,8 @@ struct PathFacts {
     regs: BTreeMap<Key, u64>,
     conds: BTreeMap<Cond, bool>,
     set: BTreeSet<Key>,
+    /// Was the first return register written since the call?
+    first_set: bool,
 }
 
 impl PathFacts {
@@ -1282,8 +1291,12 @@ fn delay_slot(arch: &Architecture, index: &Index, at: u64, insn: &Insn) -> Optio
 /// the caller targets or a direct call's target ([`Layout`]), one whose walk
 /// reaches a word the caller loads as data, or one after which a branch tests
 /// a flag nothing set since the call: the call need not return there. A path
-/// that branches to a direct call's target is a tail call and ends there.
-fn site_use(arch: &Architecture, index: &Index, lo: Key, callee: u64, site: u64, caller: (u64, u64), layout: &Layout) -> Use {
+/// that branches to a direct call's target is a tail call and ends there. A RETURN
+/// after the first register, `first`, was written hands back no pair of the callee's.
+fn site_use(arch: &Architecture, index: &Index, lo: Key, first: Option<Key>, callee: u64, site: u64, caller: (u64, u64), layout: &Layout) -> Use {
+    if !layout.starts.contains(&site) {
+        return Use::Dead;
+    }
     let Some(insn) = decode(arch, &index.at(site)) else { return Use::Dead };
     let pic = index.pic.get(&site).copied();
     if pic.is_some_and(|load| layout.joins.range(load + 1..=site).next().is_some()) {
@@ -1320,6 +1333,9 @@ fn site_use(arch: &Architecture, index: &Index, lo: Key, callee: u64, site: u64,
         }
     };
     while let Some((at, insn, mut op, mut facts, mut deriv, branched)) = todo.pop() {
+        if layout.jumps && branched {
+            continue;
+        }
         if at != site && op == 0 {
             let end = at + insn.len.max(1);
             if layout.data.range(at..end).next().is_some() || index.eh.pad_in(at, end) || (!branched && layout.joins.contains(&at)) {
@@ -1353,9 +1369,12 @@ fn site_use(arch: &Architecture, index: &Index, lo: Key, callee: u64, site: u64,
                 fall = false;
                 break;
             }
+            facts.first_set |= first.is_some_and(|k| out.as_ref().and_then(key).is_some_and(|o| overlaps(&o, &k)));
             match opc {
                 OpCode::CPUI_RETURN => {
-                    result = Use::Returned;
+                    if !facts.first_set {
+                        result = Use::Returned;
+                    }
                     fall = false;
                     break;
                 }
@@ -1464,7 +1483,9 @@ fn scan_function(arch: &Architecture, index: &Index, lo: Key, entry: u64) -> Sca
                     _ => out.unknown = true,
                 },
                 OpCode::CPUI_CALLIND => out.unknown = true,
-                OpCode::CPUI_RETURN => out.ends = true,
+                OpCode::CPUI_RETURN => (out.ends, out.returns) = (true, true),
+                // A jump table's cases are not walked: one of them may return.
+                OpCode::CPUI_BRANCHIND => out.ends = true,
                 _ => {}
             }
         }
@@ -1479,7 +1500,7 @@ fn scan_function(arch: &Architecture, index: &Index, lo: Key, entry: u64) -> Sca
         if falls && at + insn.len < end {
             todo.push(at + insn.len);
         }
-        if !index.windows && out.ends && direct {
+        if !index.windows && out.returns && direct {
             break;
         }
     }
@@ -1497,13 +1518,17 @@ struct Layout {
     joins: BTreeSet<u64>,
     /// The bytes inside the function it reads as data (a literal pool).
     data: BTreeSet<u64>,
+    /// Where its instructions start.
+    starts: BTreeSet<u64>,
+    /// Does it jump through a register?
+    jumps: bool,
 }
 
 /// The instructions of the function `func` that a branch of its own targets,
 /// other than the next instruction (a conditional instruction's skip), and
-/// the bytes of its own extent it reads (an ARM literal pool's words); `None`
-/// when it jumps through a register (a jump table, whose targets the walk
-/// does not know), when it is the `.cold` part of a function (whose blocks
+/// the bytes of its own extent it reads (an ARM literal pool's words). A jump
+/// through a register may be a jump table, whose targets the walk does not know
+/// (`jumps`). `None` when it is the `.cold` part of a function (whose blocks
 /// the hot part enters), when its landing pads are not known (its exception
 /// data does not decode, or the image's cannot be placed), or when it is too
 /// long to walk.
@@ -1526,9 +1551,7 @@ fn layout_of(arch: &Architecture, index: &Index, func: (u64, u64)) -> Option<Lay
         }
         let Some(insn) = decode(arch, &index.at(at)) else { continue };
         let (ops, targets, falls) = reached(&insn, &base, index, &noreturn);
-        if ops.iter().any(|&i| insn.ops[i].0 == OpCode::CPUI_BRANCHIND) {
-            return None;
-        }
+        out.jumps |= ops.iter().any(|&i| insn.ops[i].0 == OpCode::CPUI_BRANCHIND);
         for &i in &ops {
             let (opc, _, ins) = &insn.ops[i];
             let skip = usize::from(matches!(opc, OpCode::CPUI_BRANCH | OpCode::CPUI_CBRANCH | OpCode::CPUI_CALL));
@@ -1551,6 +1574,7 @@ fn layout_of(arch: &Architecture, index: &Index, func: (u64, u64)) -> Option<Lay
             todo.push(next);
         }
     }
+    out.starts = seen;
     Some(out)
 }
 

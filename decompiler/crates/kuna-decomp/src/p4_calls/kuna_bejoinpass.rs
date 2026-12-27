@@ -282,6 +282,83 @@ pub fn settle_return(data: &Funcdata, active: &mut ParamActive, return_ops: &[Op
     }
 }
 
+/// Return the first register alone where the second holds only what a call left in it and
+/// the first was worked out from something else: `(u32)(((u64)x * x) >> 33) + y` calls the
+/// multiplication and shifts and adds its high word. No operation on the 64-bit value
+/// changes the high word that way and leaves the low one; a mask, a sign change or
+/// `copysign` does, so those stay a pair. So does what the function's callers read whole.
+pub fn drop_left_low(data: &Funcdata, active: &mut ParamActive, return_ops: &[OpId]) {
+    let Some(pair) = word_pair(data) else { return };
+    if data.get_func_proto().is_output_locked() || crate::kuna_bejoin::proven_here(data) {
+        return;
+    }
+    let (Some(hi), Some(lo)) = (trial_on(active, &pair.hi), trial_on(active, &pair.lo)) else { return };
+    if !(active.get_trial(hi).is_active() && active.get_trial(lo).is_active()) {
+        return;
+    }
+    let (hslot, lslot) = (active.get_trial(hi).get_slot(), active.get_trial(lo).get_slot());
+    let mut apart = false;
+    for &op in return_ops {
+        let Some(ret) = data.obank().get(op) else { return };
+        if ret.is_dead() || ret.get_halt_type() != 0 || crate::kuna_bejoin::never_reached(data, op) {
+            continue;
+        }
+        let (Some(h), Some(l)) = (ret.get_in(hslot), ret.get_in(lslot)) else { return };
+        let mut calls = Vec::new();
+        if !left_by_calls(data, l, &pair, MAX_DEPTH, &mut calls) {
+            return;
+        }
+        apart |= !calls.iter().any(|&call| keeps_high(data, h, call, &pair, MAX_DEPTH));
+    }
+    if apart {
+        active.get_trial_mut(lo).mark_inactive();
+    }
+}
+
+/// The call that left `vn`, the word of its result at `loc` (`offset` bytes into the whole).
+fn left_by(data: &Funcdata, vn: VarnodeId, loc: &(kuna_base::address::Address, int4), offset: u64) -> Option<OpId> {
+    let v = data.vbank().get(vn)?;
+    let op = data.obank().get(v.get_def()?)?;
+    let is_call = |c: OpId| data.obank().get(c).is_some_and(|o| matches!(o.code(), OpCode::CPUI_CALL | OpCode::CPUI_CALLIND));
+    if op.is_indirect_creation() {
+        let call = OpId::from(slotmap::KeyData::from_ffi(data.vbank().get(op.get_in(1)?)?.get_offset()));
+        return (is_call(call) && v.get_addr() == &loc.0 && v.get_size() == loc.1).then_some(call);
+    }
+    if op.code() != OpCode::CPUI_SUBPIECE || v.get_size() != loc.1 {
+        return None;
+    }
+    let at = data.vbank().get(op.get_in(1)?)?.get_offset();
+    let whole = data.vbank().get(op.get_in(0)?)?;
+    (at == offset && whole.get_size() == 2 * loc.1).then(|| whole.get_def()).flatten().filter(|&c| is_call(c))
+}
+
+/// Is `lo` on every path the second register as a call left it, or never set in a function
+/// that takes no argument there? `calls` gets those calls.
+fn left_by_calls(data: &Funcdata, lo: VarnodeId, pair: &crate::kuna_bejoin::WidePair, depth: u32, calls: &mut Vec<OpId>) -> bool {
+    let lo = strip(data, lo);
+    if let Some(call) = left_by(data, lo, &pair.lo, 0) {
+        calls.push(call);
+        return true;
+    }
+    if data.vbank().get(lo).is_some_and(|v| v.is_input() && !data.get_func_proto().model().possible_input_param(v.get_addr(), v.get_size())) {
+        return true;
+    }
+    let Some(op) = phi(data, lo).filter(|_| depth > 0).and_then(|d| data.obank().get(d)) else { return false };
+    (0..op.num_input()).all(|i| op.get_in(i).is_some_and(|vn| left_by_calls(data, vn, pair, depth - 1, calls)))
+}
+
+/// Does `hi` hold the high word that `call` left, with no more than bits of it changed?
+fn keeps_high(data: &Funcdata, hi: VarnodeId, call: OpId, pair: &crate::kuna_bejoin::WidePair, depth: u32) -> bool {
+    let hi = strip(data, hi);
+    if left_by(data, hi, &pair.hi, pair.lo.1 as u64) == Some(call) {
+        return true;
+    }
+    let Some(op) = data.vbank().get(hi).and_then(|v| v.get_def()).and_then(|d| data.obank().get(d)) else { return false };
+    depth > 0
+        && matches!(op.code(), OpCode::CPUI_MULTIEQUAL | OpCode::CPUI_INT_AND | OpCode::CPUI_INT_OR | OpCode::CPUI_INT_XOR)
+        && (0..op.num_input()).any(|i| op.get_in(i).is_some_and(|vn| keeps_high(data, vn, call, pair, depth - 1)))
+}
+
 /// The order a call's two output trials join in: `order` (the callee's verdict), or the
 /// ABI's order when the function's RETURN reads the call's two registers, untouched, as
 /// the high and low words of the pair it returns. `trialvn` holds each trial's INDIRECT

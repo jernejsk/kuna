@@ -1,6 +1,6 @@
 //! Objects and firmware of embedded toolchains: RISC-V with vendor instructions, Xtensa,
 //! NDS32, OpenRISC, ARMv8-M, and stripped ARM programs that mix A32 and Thumb. The fixtures are under
-//! `fixtures/{riscv_objects,xtensa,nds32,openrisc,arm_modes,dispatch_default}`.
+//! `fixtures/{riscv_objects,xtensa,nds32,openrisc,arm_modes,dispatch_default,result_pairs}`.
 
 use crate::common::{repo_root, run_kuna, scratch_file};
 
@@ -209,4 +209,57 @@ fn a_jump_table_without_a_switch_variable_ends() {
     for line in ["switch(", "*= 7;", "out(2);", ">>= 1;", "default:"] {
         assert!(stdout.contains(line), "{line}: {stdout}");
     }
+}
+
+const PAIRS: [&str; 3] = ["result_pairs/pairs_or1k.o", "result_pairs/pairs_ppc.o", "result_pairs/pairs_arceb.o"];
+
+/// The low word of a big-endian 64-bit result is in the second register. A caller that takes
+/// that one alone dropped the result and read a variable that nothing sets.
+#[test]
+fn a_caller_that_takes_the_low_word_reads_the_result() {
+    for name in PAIRS {
+        let output = decompile(name);
+        assert!(function(&output, "low").contains("return wide("), "{name}: {output}");
+        assert!(function(&output, "low_masked").contains("ext(a0 / 10 & wide(0,a0,3))"), "{name}: {output}");
+        assert!(function(&output, "low_extern").contains("return ext64() + 1;"), "{name}: {output}");
+    }
+}
+
+/// `narrow` and `high` return 32 bits, whatever a call left in the second register.
+#[test]
+fn a_leftover_in_the_second_register_is_no_low_word() {
+    for name in PAIRS {
+        let output = decompile(name);
+        assert!(function(&output, "scale").contains("3) * 0xc;"), "{name}: {output}");
+        assert!(function(&output, "high").contains("\nint high("), "{name}: {output}");
+        assert!(!function(&output, "high").contains("CONCAT44"), "{name}: {output}");
+    }
+}
+
+#[test]
+fn the_sign_beside_a_loaded_byte_makes_a_wide_result() {
+    for name in PAIRS {
+        let output = decompile(name);
+        assert!(function(&output, "sign_of_byte").contains("long long sign_of_byte("), "{name}: {output}");
+        assert!(function(&output, "sign_of_byte").contains("[0xd];"), "{name}: {output}");
+    }
+}
+
+/// A big-endian register holds a `char` parameter in its last byte.
+#[test]
+fn a_byte_argument_left_in_its_big_endian_register_is_passed() {
+    for name in PAIRS {
+        let output = decompile(name);
+        let body = function(&output, "hand_on");
+        assert!(body.contains("byte_sum(a2,a1)") || body.contains("byte_sum(a2,(unsigned char)a1)"), "{name}: {output}");
+    }
+}
+
+/// A callee that only returns its first argument reads it, though no instruction does.
+#[test]
+fn an_argument_that_the_callee_hands_back_is_passed() {
+    let output = decompile("result_pairs/kept_rv32.o");
+    let body = function(&output, "run");
+    assert!(body.contains("^= id(v1,"), "{output}");
+    assert!(!body.contains("id(0,"), "{output}");
 }

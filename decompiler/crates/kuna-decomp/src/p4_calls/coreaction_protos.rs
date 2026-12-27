@@ -2034,6 +2034,9 @@ impl Action for ActionReturnRecovery {
                     active.get_trial_mut(index).mark_active();
                 }
             }
+            if whole_pair.is_none() {
+                crate::p4_calls::kuna_bejoinpass::drop_left_low(data, &mut active, &return_ops);
+            }
             let handed_back =
                 whole_pair.is_none() && crate::p4_calls::kuna_bejoinpass::settle_return(data, &mut active, &return_ops);
             crate::p4_calls::kuna_passthrough::recover_declared_result(data, &mut active, &return_ops);

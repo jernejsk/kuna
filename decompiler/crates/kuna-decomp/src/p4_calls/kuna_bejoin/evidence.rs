@@ -13,7 +13,7 @@
 //! it as not proven; after the pass the driver takes that verdict, and if it
 //! is proven runs the pass again with it ([`missed_proven`]). A caller that
 //! reads only the first register of a proven callee reads the value's high
-//! word ([`build_high_read`]).
+//! word ([`build_half_read`]).
 //!
 //! The walk follows every path from the entry to a RETURN, a tail branch to
 //! another function, or a call that does not return, executing the p-code
@@ -55,7 +55,9 @@
 //!   high word keeps only the first register across the next call.
 //!
 //! Some path ends need not prove it but must not contradict it: a pair a
-//! call left where it put them, on the same condition, and two literals. A
+//! call left where it put them, on the same condition, two literals, and, where
+//! something else reads the low word too or it is the argument in its place, its sign or the carry of its sum in
+//! the high one. A
 //! tail branch proves it when its callee does. A function is proven when
 //! every path end proves or fits, at least one proves, and every callee those
 //! ends depend on is proven ([`verdict`] takes those first; a cycle is not
@@ -101,6 +103,9 @@ use crate::architecture::Architecture;
 use crate::context::VarnodeId;
 use crate::fspec::{effect_type, FuncCallSpecs, ParamActive, ProtoModel};
 use crate::funcdata::Funcdata;
+
+#[path = "unread.rs"]
+mod unread;
 
 #[path = "callers.rs"]
 mod callers;
@@ -160,6 +165,8 @@ impl WideCache {
 /// of each callee it calls directly (or that an earlier pass of the same
 /// decompile asked about), and each callee a call asked about without one.
 pub struct WideView {
+    /// The callees whose code is not in the image.
+    imports: Vec<Address>,
     pub pair: WidePair,
     verdicts: HashMap<Entry, bool>,
     missed: std::cell::RefCell<Vec<Entry>>,
@@ -302,7 +309,7 @@ fn by_callers(arch: &Architecture, cache: &mut WideCache, model: &Rc<ProtoModel>
             None
         };
         let alone = own.as_ref().is_some_and(|d| d.is_empty());
-        let (read, back) = if alone { (false, Vec::new()) } else { cache.callers.evidence(arch, lo, k) };
+        let (read, back) = if alone { (false, Vec::new()) } else { cache.callers.evidence(arch, lo, Some(hi), k) };
         let base = alone || read;
         if !base {
             let back_next = if back_depth < MAX_BACK { &back[..] } else { &[] };
@@ -477,9 +484,10 @@ struct Site {
     /// The low register was read since its last write, by the instruction
     /// that last wrote the high one.
     shifted: bool,
-    /// Only a carry comparison read the low word ([`Walk::branched_carry`]).
-    carried: bool,
     /// [`Path::dead_load`] on its path.
+    /// Something else reads the low word too, or it is the register's own entry value:
+    /// `site` fits a wide value at most.
+    loose: bool,
     dead_load: bool,
 }
 
@@ -614,10 +622,17 @@ pub fn seed(arch: &mut Architecture, data: &mut Funcdata) {
     let mut entries: Vec<Entry> = Vec::new();
     let key = |a: &Address| a.get_space().map(|sp| (sp.get_index(), a.get_offset()));
     entries.extend(key(data.get_address()));
+    let mut imports = Vec::new();
     for i in 0..data.num_calls() {
         let entry = data.get_call_specs(i).get_entry_address();
         if !entry.is_invalid() {
             entries.extend(key(entry));
+            // The executable ranges: an object's undefined symbol has a made-up address.
+            let ranges = &arch.litpool_const;
+            let outside = !ranges.is_empty() && !ranges.iter().any(|&(lo, hi)| (lo..=hi).contains(&entry.get_offset()));
+            if outside || crate::p4_calls::kuna_calleepurge::is_import(arch, entry) {
+                imports.push(entry.clone());
+            }
         }
     }
     if let Some(earlier) = data.kuna_wide() {
@@ -630,7 +645,7 @@ pub fn seed(arch: &mut Architecture, data: &mut Funcdata) {
             verdicts.insert(k, take(arch, &mut cache, &model, &pair, k));
         }
     }
-    data.kuna_set_wide(WideView { pair, verdicts, missed: Default::default() });
+    data.kuna_set_wide(WideView { pair, verdicts, imports, missed: Default::default() });
     arch.kuna_wide = cache;
 }
 
@@ -669,6 +684,9 @@ fn proves_wide(arch: &Architecture, model: &Rc<ProtoModel>, pair: &WidePair, ent
     let (Some(hi_key), Some(lo_key)) = (WidePair::key(&pair.hi), WidePair::key(&pair.lo)) else { return Local::No };
     if entry.get_space().is_none_or(|s| s.get_type() != spacetype::IPTR_PROCESSOR) || arch.kuna_is_import_slot(entry) {
         return Local::No;
+    }
+    if unread::leaves_low_word(arch, &hi_key, &lo_key, entry) {
+        return Local::Yes(Vec::new());
     }
     let sp = arch.manage().get_stack_space().and_then(|s| s.get_spacebase(0).ok()).and_then(|b| {
         let space = b.space.as_ref()?;
@@ -1218,8 +1236,9 @@ impl<'a> Walk<'a> {
     fn site(&mut self, path: &Path) -> Option<Site> {
         let written = |k: &Key| path.regs.iter().any(|(r, _, _)| r == k);
         let shifted = path.lo_read && path.lo_read_by.is_some() && path.lo_read_by == path.hi_at;
-        let carried = !shifted && path.lo_read && self.branched_carry(path);
-        if path.hi_read || (path.lo_read && !shifted && !carried) || !written(&self.hi) || !written(&self.lo) {
+        let kept = !written(&self.lo);
+        let loose = kept || path.lo_read && !shifted;
+        if path.hi_read || !written(&self.hi) {
             return None;
         }
         let (hi, lo) = (self.read(path, &self.hi.clone()), self.read(path, &self.lo.clone()));
@@ -1227,32 +1246,7 @@ impl<'a> Walk<'a> {
         let moved_back = |k: &Key| path.redundant.iter().filter(|r| overlaps(&r.0, k)).map(|r| r.1).max().unwrap_or(0);
         let (h, l) = (moved_back(&self.hi), moved_back(&self.lo));
         let redundant = h > l || (h == 0 && l > 0);
-        Some(Site { hi, lo, lo_writer, lo_made: path.made_at.get(&lo).copied(), redundant, shifted, carried, dead_load: path.dead_load })
-    }
-
-    /// OpenRISC: does a branch on the carry or borrow out of the low word make the high one?
-    /// Without `l.cmov` gcc adds a literal that a branch chose, `l.sfltu lo,a; l.bf; l.ori
-    /// r11,r0,1; l.movhi r11,0`, so the high word on a path is a sum, or a difference,
-    /// that the comparison is no part of.
-    fn branched_carry(&mut self, path: &Path) -> bool {
-        if !self.arch.archid.starts_with("OpenRISC:") {
-            return false;
-        }
-        let (hi, lo) = (self.read(path, &self.hi.clone()), self.read(path, &self.lo.clone()));
-        let sum = |t: usize| match self.terms.get(t) {
-            Term::Op(OpCode::CPUI_INT_ADD | OpCode::CPUI_INT_SUB, ins, _) => Some(ins.to_vec()),
-            _ => None,
-        };
-        let Some(addends) = sum(lo) else { return false };
-        let compares = |r: &&Read| {
-            path.lo_read_by == Some(r.insn) && matches!(r.opc, OpCode::CPUI_INT_LESS | OpCode::CPUI_INT_LESSEQUAL)
-        };
-        let flags: Vec<usize> = path.reads.iter().filter(|r| r.term == lo).filter(compares).filter_map(|r| r.out).collect();
-        let carry = flags.iter().any(|&flag| match self.terms.get(flag) {
-            Term::Op(_, ins, _) => ins.iter().any(|i| addends.contains(i)),
-            _ => false,
-        });
-        carry && (self.terms.literal(hi).is_some() || self.on_purpose(hi))
+        Some(Site { hi, lo, lo_writer, lo_made: path.made_at.get(&lo).copied(), redundant, shifted, loose, dead_load: path.dead_load })
     }
 
     /// What the path end `end` says: a RETURN holding one of the module
@@ -1268,16 +1262,19 @@ impl<'a> Walk<'a> {
         if site.dead_load && self.unwrap(site.lo) != site.lo {
             return Says::Nothing;
         }
-        if site.carried {
-            // A literal is what a wide value has where its high word is known, or a flag.
-            return if self.terms.literal(site.hi).is_none() { Says::Wide(None) } else { Says::Fits(None) };
+        if site.loose {
+            return if self.sign_of(site.hi, site.lo) || self.tied(site.hi, site.lo) { Says::Fits(None) } else { Says::Nothing };
         }
         if site.shifted {
-            let reloaded = self.unwrap(site.lo) != site.lo;
-            // ARCompact and OpenRISC: the compiler works a lone sign out in the first register. A
-            // pair keeps both registers, so a caller that takes only the sign still reads it.
-            let wide = reloaded || ["ARCompact:", "OpenRISC:"].iter().any(|id| self.arch.archid.starts_with(id));
-            return if wide && self.sign_extended(site.hi, site.lo, self.lo.2, false) { Says::Wide(None) } else { Says::Nothing };
+            // Compilers now and then work a lone sign out from the second register,
+            // `srawi r3,r4,31`. The pair is exact there too: a caller of that function
+            // reads the high word.
+            return match self.sign_of(site.hi, site.lo) {
+                // A byte loaded or cut into the second register for this is on purpose too.
+                true if !matches!(self.terms.get(site.lo), Term::Out(..)) && self.only_shifted(site.hi, site.lo, self.lo.2, false) => Says::Wide(None),
+                true => Says::Fits(None),
+                false => Says::Nothing,
+            };
         }
         if self.proves(site) {
             return Says::Wide(None);
@@ -1295,6 +1292,30 @@ impl<'a> Walk<'a> {
             return Says::Fits(None);
         }
         Says::Nothing
+    }
+
+    /// Is `hi` the sign of `lo`, whatever else reads `lo`?
+    fn sign_of(&self, hi: usize, lo: usize) -> bool {
+        matches!(self.terms.get(hi), Term::Op(OpCode::CPUI_INT_SRIGHT, ins, _)
+            if ins.len() == 2 && ins[0] == lo && self.terms.literal(ins[1]) == Some(8 * self.lo.2 as u64 - 1))
+    }
+
+    /// Is `lo` a sum or a difference whose carry or borrow `hi` is worked out from?
+    fn tied(&self, hi: usize, lo: usize) -> bool {
+        let Term::Op(OpCode::CPUI_INT_ADD | OpCode::CPUI_INT_SUB, addends, _) = self.terms.get(lo) else { return false };
+        let mut work = vec![(hi, 0)];
+        while let Some((t, depth)) = work.pop() {
+            let Term::Op(code, ins, _) = self.terms.get(t) else { continue };
+            if matches!(code, OpCode::CPUI_INT_LESS | OpCode::CPUI_INT_LESSEQUAL | OpCode::CPUI_INT_CARRY)
+                && ins.iter().all(|i| *i == lo || addends.contains(i))
+            {
+                return true;
+            }
+            if depth < 6 {
+                work.extend(ins.iter().map(|&i| (i, depth + 1)));
+            }
+        }
+        false
     }
 
     /// Follow a reload from the stack frame to the value stored there.
@@ -1411,8 +1432,13 @@ impl<'a> Walk<'a> {
     }
 
     fn sign_extended(&self, hi: usize, lo: usize, size: u32, reload: bool) -> bool {
+        self.on_purpose(lo) && self.only_shifted(hi, lo, size, reload)
+    }
+
+    /// Is `hi` the sign of `lo`, and the shift that made it all that reads `lo`?
+    fn only_shifted(&self, hi: usize, lo: usize, size: u32, reload: bool) -> bool {
         let Term::Op(OpCode::CPUI_INT_SRIGHT, ins, _) = self.terms.get(hi) else { return false };
-        if ins.len() != 2 || !self.is_value(ins[0], lo, reload) || self.terms.literal(ins[1]) != Some(8 * size as u64 - 1) || !self.on_purpose(lo) {
+        if ins.len() != 2 || !self.is_value(ins[0], lo, reload) || self.terms.literal(ins[1]) != Some(8 * size as u64 - 1) {
             return false;
         }
         let shifts: Vec<u64> = self
@@ -1517,42 +1543,48 @@ impl<'a> Walk<'a> {
             }
             Term::Const(..) | Term::Opaque(_) | Term::Out(..) => false,
             Term::Op(OpCode::CPUI_INT_ZEXT | OpCode::CPUI_INT_SEXT, x, _) => x.len() == 1 && self.on_purpose(x[0]),
-            Term::Op(OpCode::CPUI_SUBPIECE | OpCode::CPUI_PIECE, _, _) => false,
+            // The low bytes of a register's own value (`sexb`), not half of a wider one.
+            Term::Op(OpCode::CPUI_SUBPIECE, x, _) => {
+                x.len() == 2 && self.terms.literal(x[1]) == Some(0)
+                    && matches!(self.terms.get(x[0]), Term::Op(_, _, size) if *size <= self.lo.2) && self.on_purpose(x[0])
+            }
+            Term::Op(OpCode::CPUI_PIECE, _, _) => false,
             Term::Op(..) => true,
         }
     }
 }
 
 /// Give a call whose callee is proven to return its pair as one wide value
-/// ([`seed`]) that pair as its output when the caller reads only the first
-/// register: the read becomes the pair's high piece, `(int)(g() >> 32)`,
+/// ([`seed`]) that pair as its output when the caller reads only one of the two
+/// registers. A read of the first becomes the pair's high piece, `(int)(g() >> 32)`,
 /// rather than the whole of a narrower result, which C's truncation would
-/// read as the low word.
+/// read as the low word. A read of the second, `(int)g()`, becomes the low piece: the
+/// output fill-in takes no second register without the first, so the result was lost.
 ///
 /// Runs in `buildOutputFromTrials` while the unused trials are still present;
 /// `trialvn` holds each trial's INDIRECT creation, by original slot. Returns
 /// `false`, changing nothing, unless the pair is built.
-pub(crate) fn build_high_read(fc: &mut FuncCallSpecs, data: &mut Funcdata, trialvn: &[Option<VarnodeId>]) -> bool {
+pub(crate) fn build_half_read(fc: &mut FuncCallSpecs, data: &mut Funcdata, trialvn: &[Option<VarnodeId>]) -> bool {
     if !super::mode(data).proves() {
         return false;
     }
     let reads: Vec<(Address, int4, VarnodeId)> = {
         let active = fc.get_active_output();
-        (0..active.get_num_trials())
-            .map(|i| active.get_trial(i))
-            .filter(|t| t.is_used())
+        let trials = || (0..active.get_num_trials()).map(|i| active.get_trial(i));
+        let first = trials().any(|t| t.is_used());
+        trials()
+            .filter(|t| t.is_used() || !first)
             .filter_map(|t| trialvn.get((t.get_slot() - 1) as usize).copied().flatten().map(|vn| (t.get_address().clone(), t.get_size(), vn)))
             .collect()
     };
     let [(ref raddr, rsize, vn)] = reads[..] else { return false };
     let entry = fc.get_entry_address().clone();
-    if !proven(data, &entry) {
-        return false;
-    }
     let Some(pair) = data.kuna_wide().map(|w| w.pair.clone()) else { return false };
     let ((hi_addr, hi_size), (lo_addr, lo_size)) = (pair.hi, pair.lo);
-    let within = hi_addr.justified_contain(hi_size, raddr, rsize, false);
-    if within < 0 {
+    let high = hi_addr.justified_contain(hi_size, raddr, rsize, false);
+    let within = if high >= 0 { lo_size + high } else { lo_addr.justified_contain(lo_size, raddr, rsize, false) };
+    // What reads the second register after a call to code that is not here reads its result.
+    if within < 0 || !proven(data, &entry) && (high >= 0 || !data.kuna_wide().is_some_and(|w| w.imports.contains(&entry))) {
         return false;
     }
     let op = fc.get_op();
@@ -1568,7 +1600,7 @@ pub(crate) fn build_high_read(fc: &mut FuncCallSpecs, data: &mut Funcdata, trial
     let indop = data.vbank().get(vn).and_then(|v| v.get_def());
     let sub = data.new_op(2, call_addr);
     data.op_set_opcode_code(sub, OpCode::CPUI_SUBPIECE);
-    let c = data.new_constant(4, (lo_size + within) as u64);
+    let c = data.new_constant(4, within as u64);
     let _ = data.op_set_input(sub, whole, 0);
     let _ = data.op_set_input(sub, c, 1);
     let _ = data.op_set_output(sub, vn);

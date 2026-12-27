@@ -868,7 +868,7 @@ pub(crate) fn is_entry(arch: &Architecture, space: &Rc<AddrSpace>, at: uintb) ->
 
 /// An import's address-table slot, which a resolved `call [slot]` targets:
 /// data, not code to walk.
-fn is_import(arch: &Architecture, entry: &Address) -> bool {
+pub(crate) fn is_import(arch: &Architecture, entry: &Address) -> bool {
     let externref = crate::varnode::varnode_flags::externref;
     // In Ghidra mode the host's symbols mark the import slots; the local
     // database holds none of them.
