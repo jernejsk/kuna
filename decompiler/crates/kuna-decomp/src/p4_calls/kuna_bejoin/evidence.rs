@@ -477,6 +477,8 @@ struct Site {
     /// The low register was read since its last write, by the instruction
     /// that last wrote the high one.
     shifted: bool,
+    /// Only a carry comparison read the low word ([`Walk::branched_carry`]).
+    carried: bool,
     /// [`Path::dead_load`] on its path.
     dead_load: bool,
 }
@@ -601,7 +603,8 @@ pub fn seed(arch: &mut Architecture, data: &mut Funcdata) {
     let Some(model) = arch.default_fp().cloned() else { return };
     let mut cache = std::mem::take(&mut arch.kuna_wide);
     if cache.pair.is_none() {
-        let joined = || arch.archid.starts_with("ARCompact:BE:").then(|| joined_pair(&model)).flatten();
+        let fixed = ["ARCompact:BE:", "OpenRISC:BE:"].iter().any(|id| arch.archid.starts_with(id));
+        let joined = || fixed.then(|| joined_pair(&model)).flatten();
         cache.pair = Some(wide_pair(&model, arch.manage()).or_else(joined));
     }
     let Some(Some(pair)) = cache.pair.clone() else {
@@ -1215,7 +1218,8 @@ impl<'a> Walk<'a> {
     fn site(&mut self, path: &Path) -> Option<Site> {
         let written = |k: &Key| path.regs.iter().any(|(r, _, _)| r == k);
         let shifted = path.lo_read && path.lo_read_by.is_some() && path.lo_read_by == path.hi_at;
-        if path.hi_read || (path.lo_read && !shifted) || !written(&self.hi) || !written(&self.lo) {
+        let carried = !shifted && path.lo_read && self.branched_carry(path);
+        if path.hi_read || (path.lo_read && !shifted && !carried) || !written(&self.hi) || !written(&self.lo) {
             return None;
         }
         let (hi, lo) = (self.read(path, &self.hi.clone()), self.read(path, &self.lo.clone()));
@@ -1223,7 +1227,32 @@ impl<'a> Walk<'a> {
         let moved_back = |k: &Key| path.redundant.iter().filter(|r| overlaps(&r.0, k)).map(|r| r.1).max().unwrap_or(0);
         let (h, l) = (moved_back(&self.hi), moved_back(&self.lo));
         let redundant = h > l || (h == 0 && l > 0);
-        Some(Site { hi, lo, lo_writer, lo_made: path.made_at.get(&lo).copied(), redundant, shifted, dead_load: path.dead_load })
+        Some(Site { hi, lo, lo_writer, lo_made: path.made_at.get(&lo).copied(), redundant, shifted, carried, dead_load: path.dead_load })
+    }
+
+    /// OpenRISC: does a branch on the carry or borrow out of the low word make the high one?
+    /// Without `l.cmov` gcc adds a literal that a branch chose, `l.sfltu lo,a; l.bf; l.ori
+    /// r11,r0,1; l.movhi r11,0`, so the high word on a path is a sum, or a difference,
+    /// that the comparison is no part of.
+    fn branched_carry(&mut self, path: &Path) -> bool {
+        if !self.arch.archid.starts_with("OpenRISC:") {
+            return false;
+        }
+        let (hi, lo) = (self.read(path, &self.hi.clone()), self.read(path, &self.lo.clone()));
+        let sum = |t: usize| match self.terms.get(t) {
+            Term::Op(OpCode::CPUI_INT_ADD | OpCode::CPUI_INT_SUB, ins, _) => Some(ins.to_vec()),
+            _ => None,
+        };
+        let Some(addends) = sum(lo) else { return false };
+        let compares = |r: &&Read| {
+            path.lo_read_by == Some(r.insn) && matches!(r.opc, OpCode::CPUI_INT_LESS | OpCode::CPUI_INT_LESSEQUAL)
+        };
+        let flags: Vec<usize> = path.reads.iter().filter(|r| r.term == lo).filter(compares).filter_map(|r| r.out).collect();
+        let carry = flags.iter().any(|&flag| match self.terms.get(flag) {
+            Term::Op(_, ins, _) => ins.iter().any(|i| addends.contains(i)),
+            _ => false,
+        });
+        carry && (self.terms.literal(hi).is_some() || self.on_purpose(hi))
     }
 
     /// What the path end `end` says: a RETURN holding one of the module
@@ -1239,11 +1268,15 @@ impl<'a> Walk<'a> {
         if site.dead_load && self.unwrap(site.lo) != site.lo {
             return Says::Nothing;
         }
+        if site.carried {
+            // A literal is what a wide value has where its high word is known, or a flag.
+            return if self.terms.literal(site.hi).is_none() { Says::Wide(None) } else { Says::Fits(None) };
+        }
         if site.shifted {
             let reloaded = self.unwrap(site.lo) != site.lo;
-            // ARCompact: the compiler works a lone sign out in r0. A pair keeps both registers, so a
-            // caller that takes only the sign still reads it.
-            let wide = reloaded || self.arch.archid.starts_with("ARCompact:");
+            // ARCompact and OpenRISC: the compiler works a lone sign out in the first register. A
+            // pair keeps both registers, so a caller that takes only the sign still reads it.
+            let wide = reloaded || ["ARCompact:", "OpenRISC:"].iter().any(|id| self.arch.archid.starts_with(id));
             return if wide && self.sign_extended(site.hi, site.lo, self.lo.2, false) { Says::Wide(None) } else { Says::Nothing };
         }
         if self.proves(site) {

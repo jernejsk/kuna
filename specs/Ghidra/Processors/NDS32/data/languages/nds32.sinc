@@ -1,6 +1,7 @@
 ### General ###
 
-define endian=big;
+# The instructions are big-endian in either variant.
+define endian=$(ENDIAN);
 define alignment=2;
 define space ram type=ram_space size=4 wordsize=1 default;
 define space register type=register_space size=4;
@@ -19,19 +20,33 @@ define register offset=0x100 size=8
 [d0 d1];
 
 define register offset=0x100 size=4
+@if ENDIAN == "little"
+[d0.lo d0.hi d1.lo d1.hi];
+@else
 [d0.hi d0.lo d1.hi d1.lo];
+@endif
 
 define register offset=0x200 size=4
 [ itb lb lc le ifc_lp
   fpcsr  fpcfg
 ];
 
+# The even register of a pair is the upper half of the double.
+@if ENDIAN == "little"
+define register offset=0x1000 size=4
+[ fs1 fs0 fs3 fs2 fs5 fs4 fs7 fs6
+  fs9 fs8 fs11 fs10 fs13 fs12 fs15 fs14
+  fs17 fs16 fs19 fs18 fs21 fs20 fs23 fs22
+  fs25 fs24 fs27 fs26 fs29 fs28 fs31 fs30
+];
+@else
 define register offset=0x1000 size=4
 [ fs0 fs1 fs2 fs3 fs4 fs5 fs6 fs7
   fs8 fs9 fs10 fs11 fs12 fs13 fs14 fs15
   fs16 fs17 fs18 fs19 fs20 fs21 fs22 fs23
   fs24 fs25 fs26 fs27 fs28 fs29 fs30 fs31
 ];
+@endif
 
 define register offset=0x1000 size=8
 [ fd0 fd1 fd2 fd3 fd4 fd5 fd6 fd7
@@ -51,7 +66,7 @@ define context contextreg
 	regNum		= (27,31)	# register for load/store multiple instructions
 ;
 
-define token instr32(32)
+define token instr32(32) endian=big
     OpSz        = (31, 31)
     Opc         = (25, 30)
     Rt          = (20, 24)
@@ -59,6 +74,12 @@ define token instr32(32)
     Fdt         = (20, 24)
     Rth         = (21, 24)
     Rtl         = (21, 24)
+    Rae         = (16, 19)
+    Rao         = (16, 19)
+    Rbe         = (11, 14)
+    Rbo         = (11, 14)
+    ByteAt      = (10, 11)
+    InsbOp      = (12, 14)
     Ra          = (15, 19)
     Fsa         = (15, 19)
     Fda         = (15, 19)
@@ -163,11 +184,13 @@ attach variables [Rt Rs Ra Rb Rd LsmwRa LsmwRb LsmwRe] [
     a0 a1 a2 a3 a4 a5 s0 s1 s2 s3 s4 s5 s6 s7 s8 ta t0 t1 t2 t3 t4 t5 t6 t7 t8 t9 p0 p1 fp gp lp sp
 ];
 
-attach variables [Rtl] [
+# The registers of a 64-bit pair in instruction order; the even one holds the low word
+# of a little-endian program and the high word of a big-endian one.
+attach variables [Rtl Rae Rbe] [
     a0 a2 a4 s0 s2 s4 s6 s8 t0 t2 t4 t6 t8 p0 fp lp
 ];
 
-attach variables [Rth] [
+attach variables [Rth Rao Rbo] [
     a1 a3 a5 s1 s3 s5 s7 ta t1 t3 t5 t7 t9 p1 gp sp
 ];
 
@@ -660,16 +683,25 @@ SetendBE: "b" is Toggle=1 { setend(1:1); }
 :mulr64 Rt, Ra, Rb is $(I32) & $(ALU_2) & Rt & Ra & Rb & $(GPR) & Sub6=0b101001 & Rtl & Rth
 {
     res:8 = zext(Ra) * zext(Rb);
+@if ENDIAN == "little"
+    Rtl = res[0,32];
+    Rth = res[32,32];
+@else
     Rtl = res[32,32];
     Rth = res[0,32];
-
+@endif
 }
 
 :mulsr64 Rt, Ra, Rb is $(I32) & $(ALU_2) & Rt & Ra & Rb & $(GPR) & Sub6=0b101000 & Rtl & Rth
 {
     res:8 = sext(Ra) * sext(Rb);
+@if ENDIAN == "little"
+    Rtl = res[0,32];
+    Rth = res[32,32];
+@else
     Rtl = res[32,32];
     Rth = res[0,32];
+@endif
 }
 
 :maddr32 Rt, Ra, Rb is $(I32) & $(ALU_2) & Rt & Ra & Rb & $(GPR) & Sub6=0b110011 { Rt = Rt + (Ra * Rb); }
@@ -982,9 +1014,113 @@ macro add_abs_diff(dst, src1, src2, shift)
 @endif
 }
 
+:ffzmism Rt, Ra, Rb is $(I32) & $(ALU_2) & Rt & Ra & Rb & Sub3=0 & Sub7=0b0010111 {
+	m1:1 = (Ra[0,8] == 0) || (Ra[0,8] == Rb[0,8]);
+	m2:1 = (Ra[8,8] == 0) || (Ra[8,8] == Rb[8,8]);
+	m3:1 = (Ra[16,8] == 0) || (Ra[16,8] == Rb[16,8]);
+	m4:1 = (Ra[24,8] == 0) || (Ra[24,8] == Rb[24,8]);
+@if ENDIAN == "little"
+	Rt = -4;
+	if (m1) goto inst_next;
+	Rt = -3;
+	if (m2) goto inst_next;
+	Rt = -2;
+	if (m3) goto inst_next;
+	Rt = -1;
+	if (m4) goto inst_next;
+	Rt = 0;
+@else
+	Rt = -4;
+	if (m4) goto inst_next;
+	Rt = -3;
+	if (m3) goto inst_next;
+	Rt = -2;
+	if (m2) goto inst_next;
+	Rt = -1;
+	if (m1) goto inst_next;
+	Rt = 0;
+@endif
+}
+
+### DSP extension, the part that compilers use ###
+
+@if ENDIAN == "little"
+Ra64: Rae is Rae & Rao { local v:8 = (zext(Rao) << 32) | zext(Rae); export v; }
+Rb64: Rbe is Rbe & Rbo { local v:8 = (zext(Rbo) << 32) | zext(Rbe); export v; }
+@else
+Ra64: Rae is Rae & Rao { local v:8 = (zext(Rae) << 32) | zext(Rao); export v; }
+Rb64: Rbe is Rbe & Rbo { local v:8 = (zext(Rbe) << 32) | zext(Rbo); export v; }
+@endif
+
+macro set64(v, even, odd) {
+@if ENDIAN == "little"
+	even = v[0,32];
+	odd = v[32,32];
+@else
+	even = v[32,32];
+	odd = v[0,32];
+@endif
+}
+
+:add64 Rtl, Ra64, Rb64 is $(I32) & $(ALU_2) & Rtl & Rth & Ra64 & Rb64 & $(ALU2Z) & Sub6=0b110000 { local v:8 = Ra64 + Rb64; set64(v, Rtl, Rth); }
+:sub64 Rtl, Ra64, Rb64 is $(I32) & $(ALU_2) & Rtl & Rth & Ra64 & Rb64 & $(ALU2Z) & Sub6=0b110100 { local v:8 = Ra64 - Rb64; set64(v, Rtl, Rth); }
+
+@define DSP2 "(Alu2Mod=0b0010)"
+:wext  Rt, Ra64, Rb    is $(I32) & $(ALU_2) & Rt & Ra64 & Rb    & $(DSP2) & Sub6=0b000110 { local v:8 = Ra64 >> (Rb & 0x1f); Rt = v:4; }
+:wexti Rt, Ra64, Imm5u is $(I32) & $(ALU_2) & Rt & Ra64 & Imm5u & $(DSP2) & Sub6=0b000111 { local v:8 = Ra64 >> Imm5u; Rt = v:4; }
+
+:insb Rt, Ra, ByteAt is $(I32) & $(ALU_2) & Rt & Ra & InsbOp=0b100 & ByteAt & $(DSP2) & Sub6=0b001111 {
+	local at:4 = ByteAt * 8;
+	Rt = (Rt & ~(0xff << at)) | ((Ra & 0xff) << at);
+}
+:sunpkd810 Rt, Ra is $(I32) & $(ALU_2) & Rt & Ra & Imm5u=0 & $(DSP2) & Sub6=0b001111 {
+	local h:2 = sext(Ra[8,8]);
+	local l:2 = sext(Ra[0,8]);
+	Rt = (zext(h) << 16) | zext(l);
+}
+:zunpkd810 Rt, Ra is $(I32) & $(ALU_2) & Rt & Ra & Imm5u=4 & $(DSP2) & Sub6=0b001111 {
+	local h:2 = zext(Ra[8,8]);
+	local l:2 = zext(Ra[0,8]);
+	Rt = (zext(h) << 16) | zext(l);
+}
+:sunpkd820 Rt, Ra is $(I32) & $(ALU_2) & Rt & Ra & Imm5u=1 & $(DSP2) & Sub6=0b001111 {
+	local h:2 = sext(Ra[16,8]);
+	local l:2 = sext(Ra[0,8]);
+	Rt = (zext(h) << 16) | zext(l);
+}
+:zunpkd820 Rt, Ra is $(I32) & $(ALU_2) & Rt & Ra & Imm5u=5 & $(DSP2) & Sub6=0b001111 {
+	local h:2 = zext(Ra[16,8]);
+	local l:2 = zext(Ra[0,8]);
+	Rt = (zext(h) << 16) | zext(l);
+}
+:sunpkd830 Rt, Ra is $(I32) & $(ALU_2) & Rt & Ra & Imm5u=2 & $(DSP2) & Sub6=0b001111 {
+	local h:2 = sext(Ra[24,8]);
+	local l:2 = sext(Ra[0,8]);
+	Rt = (zext(h) << 16) | zext(l);
+}
+:zunpkd830 Rt, Ra is $(I32) & $(ALU_2) & Rt & Ra & Imm5u=6 & $(DSP2) & Sub6=0b001111 {
+	local h:2 = zext(Ra[24,8]);
+	local l:2 = zext(Ra[0,8]);
+	Rt = (zext(h) << 16) | zext(l);
+}
+:sunpkd831 Rt, Ra is $(I32) & $(ALU_2) & Rt & Ra & Imm5u=3 & $(DSP2) & Sub6=0b001111 {
+	local h:2 = sext(Ra[24,8]);
+	local l:2 = sext(Ra[8,8]);
+	Rt = (zext(h) << 16) | zext(l);
+}
+:zunpkd831 Rt, Ra is $(I32) & $(ALU_2) & Rt & Ra & Imm5u=7 & $(DSP2) & Sub6=0b001111 {
+	local h:2 = zext(Ra[24,8]);
+	local l:2 = zext(Ra[8,8]);
+	Rt = (zext(h) << 16) | zext(l);
+}
+:pktt16 Rt, Ra, Rb is $(I32) & $(ALU_2) & Rt & Ra & Rb & Alu2Mod=0b0011 & Sub6=0b001000 { Rt = (Ra & 0xffff0000) | (Rb >> 16); }
+:pktb16 Rt, Ra, Rb is $(I32) & $(ALU_2) & Rt & Ra & Rb & Alu2Mod=0b0011 & Sub6=0b001001 { Rt = (Ra & 0xffff0000) | (Rb & 0xffff); }
+:pkbt16 Rt, Ra, Rb is $(I32) & $(ALU_2) & Rt & Ra & Rb & Alu2Mod=0b0011 & Sub6=0b001010 { Rt = (Ra << 16) | (Rb >> 16); }
+:pkbb16 Rt, Ra, Rb is $(I32) & $(ALU_2) & Rt & Ra & Rb & Alu2Mod=0b0011 & Sub6=0b001011 { Rt = (Ra << 16) | (Rb & 0xffff); }
+
 ########### 16b ############
 
-define token instr16(16)
+define token instr16(16) endian=big
     opsz        = (15, 15)
     opc4        = (11, 14)
     opc5        = (10, 14)
@@ -1266,91 +1402,77 @@ define pcodeop ex9;
 # Floating Point Extension
 
 # FPU_FS1
-define pcodeop fadds;
 :fadds Fst, Fsa, Fsb is $(I32) & $(COP) & fop4=0x0 & Fst & Fsa & Fsb  & cop4=0x0 {
-	Fst = fadds(Fsa, Fsb);
+	Fst = Fsa f+ Fsb;
 }
 
-define pcodeop fsubs;
 :fsubs Fst, Fsa, Fsb is $(I32) & $(COP) & fop4=0x1 & Fst & Fsa & Fsb  & cop4=0x0 {
-	Fst = fsubs(Fsa, Fsb);
+	Fst = Fsa f- Fsb;
 }
 
-define pcodeop fcpynss;
 :fcpynss Fst, Fsa, Fsb is $(I32) & $(COP) & fop4=0x2 & Fst & Fsa & Fsb  & cop4=0x0 {
-	Fst = fcpynss(Fsa, Fsb);
+	Fst = (Fsa & ~0x80000000) | (~Fsb & 0x80000000);
 }
 
-define pcodeop fcpyss;
 :fcpyss Fst, Fsa, Fsb is $(I32) & $(COP) & fop4=0x3 & Fst & Fsa & Fsb  & cop4=0x0 {
-	Fst = fcpyss(Fsa, Fsb);
+	Fst = (Fsa & ~0x80000000) | (Fsb & 0x80000000);
 }
 
-define pcodeop fmadds;
 :fmadds Fst, Fsa, Fsb is $(I32) & $(COP) & fop4=0x4 & Fst & Fsa & Fsb  & cop4=0x0 {
-	Fst = fmadds(Fsa, Fsb);
+	Fst = Fst f+ (Fsa f* Fsb);
 }
 
-define pcodeop fmsubs;
 :fmsubs Fst, Fsa, Fsb is $(I32) & $(COP) & fop4=0x5 & Fst & Fsa & Fsb  & cop4=0x0 {
-	Fst = fmsubs(Fsa, Fsb);
+	Fst = Fst f- (Fsa f* Fsb);
 }
 
-define pcodeop fcmovns;
 :fcmovns Fst, Fsa, Fsb is $(I32) & $(COP) & fop4=0x6 & Fst & Fsa & Fsb  & cop4=0x0 {
-	Fst = fcmovns(Fsa, Fsb);
+	if (Fsb == 0) goto inst_next;
+	Fst = Fsa;
 }
 
-define pcodeop fcmovzs;
 :fcmovzs Fst, Fsa, Fsb is $(I32) & $(COP) & fop4=0x7 & Fst & Fsa & Fsb  & cop4=0x0 {
-	Fst = fcmovzs(Fsa, Fsb);
+	if (Fsb != 0) goto inst_next;
+	Fst = Fsa;
 }
 
-define pcodeop fnmadds;
 :fnmadds Fst, Fsa, Fsb is $(I32) & $(COP) & fop4=0x8 & Fst & Fsa & Fsb  & cop4=0x0 {
-	Fst = fnmadds(Fsa, Fsb);
+	Fst = f- (Fst f+ (Fsa f* Fsb));
 }
 
-define pcodeop fnmsubs;
 :fnmsubs Fst, Fsa, Fsb is $(I32) & $(COP) & fop4=0x9 & Fst & Fsa & Fsb  & cop4=0x0 {
-	Fst = fnmsubs(Fsa, Fsb);
+	Fst = (Fsa f* Fsb) f- Fst;
 }
 
-define pcodeop fmuls;
-:fmuls Fst, Fsa, Fsb is $(I32) & $(COP) & fop4=0xa & Fst & Fsa & Fsb  & cop4=0x0 {
-	Fst = fmuls(Fsa, Fsb);
+:fmuls Fst, Fsa, Fsb is $(I32) & $(COP) & fop4=0xc & Fst & Fsa & Fsb  & cop4=0x0 {
+	Fst = Fsa f* Fsb;
 }
 
-define pcodeop fdivs;
-:fdivs Fst, Fsa, Fsb is $(I32) & $(COP) & fop4=0xb & Fst & Fsa & Fsb  & cop4=0x0 {
-	Fst = fdivs(Fsa, Fsb);
+:fdivs Fst, Fsa, Fsb is $(I32) & $(COP) & fop4=0xd & Fst & Fsa & Fsb  & cop4=0x0 {
+	Fst = Fsa f/ Fsb;
 }
 
 # FPU_FS1_F2OP
 
-define pcodeop fs2d;
 :fs2d Fdt, Fsa is $(I32) & $(COP) & fop4=0xf & Fdt & Fsa & f2op=0 & cop4=0x0 {
-	Fdt = fs2d(Fsa);
+	Fdt = float2float(Fsa);
 }
 
-define pcodeop fsqrts;
 :fsqrts Fst, Fsa is $(I32) & $(COP) & fop4=0xf & Fst & Fsa & f2op=1 & cop4=0x0 {
-	Fst = fsqrts(Fsa);
+	Fst = sqrt(Fsa);
 }
 
-define pcodeop fabss;
 :fabss Fst, Fsa is $(I32) & $(COP) & fop4=0xf & Fst & Fsa & f2op=0x5 & cop4=0x0 {
-	Fst = fabss(Fsa);
+	Fst = abs(Fsa);
 }
 
-define pcodeop fui2s;
 :fui2s Fst, Fsa is $(I32) & $(COP) & fop4=0xf & Fst & Fsa & f2op=0x8 & cop4=0x0 {
-	Fst = fui2s(Fsa);
+	local wide:8 = zext(Fsa);
+	Fst = int2float(wide);
 }
 
-define pcodeop fsi2s;
 :fsi2s Fst, Fsa is $(I32) & $(COP) & fop4=0xf & Fst & Fsa & f2op=0xc & cop4=0x0 {
-	Fst = fsi2s(Fsa);
+	Fst = int2float(Fsa);
 }
 
 define pcodeop fs2ui;
@@ -1358,9 +1480,9 @@ define pcodeop fs2ui;
 	Fst = fs2ui(Fsa);
 }
 
-define pcodeop fs2ui.z;
 :fs2ui.z Fst, Fsa is $(I32) & $(COP) & fop4=0xf & Fst & Fsa & f2op=0x14 & cop4=0x0 {
-	Fst = fs2ui.z(Fsa);
+	local wide:8 = trunc(Fsa);
+	Fst = wide:4;
 }
 
 define pcodeop fs2si;
@@ -1368,110 +1490,91 @@ define pcodeop fs2si;
 	Fst = fs2si(Fsa);
 }
 
-define pcodeop fs2si.z;
 :fs2si.z Fst, Fsa is $(I32) & $(COP) & fop4=0xf & Fst & Fsa & f2op=0x1c & cop4=0x0 {
-	Fst = fs2si.z(Fsa);
+	Fst = trunc(Fsa);
 }
 
 # FPU_FS2
-fcond: "eq" is fcnd=0 { local tmp:1 = 0; export *[const]:1 tmp; }
-fcond: "lt" is fcnd=1 { local tmp:1 = 1; export *[const]:1 tmp; }
-fcond: "le" is fcnd=2 { local tmp:1 = 2; export *[const]:1 tmp; }
-fcond: "un" is fcnd=3 { local tmp:1 = 3; export *[const]:1 tmp; }
 
-fcmpe: "" is cmpe=0 { local tmp:1 = 0; export *[const]:1 tmp; }
-fcmpe: ".e" is cmpe=1 { local tmp:1 = 1; export *[const]:1 tmp; }
-define pcodeop fcmps;
-:fcmp^fcond^"s"^fcmpe Fst, Fsa, Fsb is $(I32) & $(COP) & Fst & Fsa & Fsb & cop4=0x4 & fcond & fcmpe {
-	Fst = fcmps(Fsa, Fsb, fcond, fcmpe);
-}
+fcmpe: "" is cmpe=0 { }
+fcmpe: ".e" is cmpe=1 { }
+:fcmpeqs^fcmpe Fst, Fsa, Fsb is $(I32) & $(COP) & Fst & Fsa & Fsb & cop4=0x4 & fcnd=0 & fcmpe { Fst = zext(Fsa f== Fsb); }
+:fcmplts^fcmpe Fst, Fsa, Fsb is $(I32) & $(COP) & Fst & Fsa & Fsb & cop4=0x4 & fcnd=1 & fcmpe { Fst = zext(Fsa f< Fsb); }
+:fcmples^fcmpe Fst, Fsa, Fsb is $(I32) & $(COP) & Fst & Fsa & Fsb & cop4=0x4 & fcnd=2 & fcmpe { Fst = zext(Fsa f<= Fsb); }
+:fcmpuns^fcmpe Fst, Fsa, Fsb is $(I32) & $(COP) & Fst & Fsa & Fsb & cop4=0x4 & fcnd=3 & fcmpe { Fst = zext(nan(Fsa) || nan(Fsb)); }
 
 # FPU_FD1
 
-define pcodeop faddd;
 :faddd Fdt, Fda, Fdb is $(I32) & $(COP) & fop4=0x0 & Fdt & Fda & Fdb  & cop4=0x8 {
-	Fdt = faddd(Fda, Fdb);
+	Fdt = Fda f+ Fdb;
 }
 
-define pcodeop fsubd;
 :fsubd Fdt, Fda, Fdb is $(I32) & $(COP) & fop4=0x1 & Fdt & Fda & Fdb  & cop4=0x8 {
-	Fdt = fsubd(Fda, Fdb);
+	Fdt = Fda f- Fdb;
 }
 
-define pcodeop fcpynsd;
 :fcpynsd Fdt, Fda, Fdb is $(I32) & $(COP) & fop4=0x2 & Fdt & Fda & Fdb  & cop4=0x8 {
-	Fdt = fcpynsd(Fda, Fdb);
+	Fdt = (Fda & ~0x8000000000000000) | (~Fdb & 0x8000000000000000);
 }
 
-define pcodeop fcpysd;
 :fcpysd Fdt, Fda, Fdb is $(I32) & $(COP) & fop4=0x3 & Fdt & Fda & Fdb  & cop4=0x8 {
-	Fdt = fcpysd(Fda, Fdb);
+	Fdt = (Fda & ~0x8000000000000000) | (Fdb & 0x8000000000000000);
 }
 
-define pcodeop fmaddd;
 :fmaddd Fdt, Fda, Fdb is $(I32) & $(COP) & fop4=0x4 & Fdt & Fda & Fdb  & cop4=0x8 {
-	Fdt = fmaddd(Fda, Fdb);
+	Fdt = Fdt f+ (Fda f* Fdb);
 }
 
-define pcodeop fmsubd;
 :fmsubd Fdt, Fda, Fdb is $(I32) & $(COP) & fop4=0x5 & Fdt & Fda & Fdb  & cop4=0x8 {
-	Fdt = fmsubd(Fda, Fdb);
+	Fdt = Fdt f- (Fda f* Fdb);
 }
 
-define pcodeop fcmovnd;
 :fcmovnd Fdt, Fda, Fdb is $(I32) & $(COP) & fop4=0x6 & Fdt & Fda & Fdb  & cop4=0x8 {
-	Fdt = fcmovnd(Fda, Fdb);
+	if (Fdb == 0) goto inst_next;
+	Fdt = Fda;
 }
 
-define pcodeop fcmovzd;
 :fcmovzd Fdt, Fda, Fdb is $(I32) & $(COP) & fop4=0x7 & Fdt & Fda & Fdb  & cop4=0x8 {
-	Fdt = fcmovzd(Fda, Fdb);
+	if (Fdb != 0) goto inst_next;
+	Fdt = Fda;
 }
 
-define pcodeop fnmaddd;
 :fnmaddd Fdt, Fda, Fdb is $(I32) & $(COP) & fop4=0x8 & Fdt & Fda & Fdb  & cop4=0x8 {
-	Fdt = fnmaddd(Fda, Fdb);
+	Fdt = f- (Fdt f+ (Fda f* Fdb));
 }
 
-define pcodeop fnmsubd;
 :fnmsubd Fdt, Fda, Fdb is $(I32) & $(COP) & fop4=0x9 & Fdt & Fda & Fdb  & cop4=0x8 {
-	Fdt = fnmsubd(Fda, Fdb);
+	Fdt = (Fda f* Fdb) f- Fdt;
 }
 
-define pcodeop fmuld;
-:fmuld Fdt, Fda, Fdb is $(I32) & $(COP) & fop4=0xa & Fdt & Fda & Fdb  & cop4=0x8 {
-	Fdt = fmuld(Fda, Fdb);
+:fmuld Fdt, Fda, Fdb is $(I32) & $(COP) & fop4=0xc & Fdt & Fda & Fdb  & cop4=0x8 {
+	Fdt = Fda f* Fdb;
 }
 
-define pcodeop fdivd;
-:fdivd Fdt, Fda, Fdb is $(I32) & $(COP) & fop4=0xb & Fdt & Fda & Fdb  & cop4=0x8 {
-	Fdt = fdivd(Fda, Fdb);
+:fdivd Fdt, Fda, Fdb is $(I32) & $(COP) & fop4=0xd & Fdt & Fda & Fdb  & cop4=0x8 {
+	Fdt = Fda f/ Fdb;
 }
 
 # FPU_FD1_F2OP
-define pcodeop fd2s;
 :fd2s Fst, Fda is $(I32) & $(COP) & fop4=0xf & Fst & Fda & f2op=0 & cop4=0x8 {
-	Fst = fd2s(Fda);
+	Fst = float2float(Fda);
 }
 
-define pcodeop fsqrtd;
 :fsqrtd Fdt, Fda is $(I32) & $(COP) & fop4=0xf & Fdt & Fda & f2op=1 & cop4=0x8 {
-	Fdt = fsqrtd(Fda);
+	Fdt = sqrt(Fda);
 }
 
-define pcodeop fabsd;
 :fabsd Fdt, Fda is $(I32) & $(COP) & fop4=0xf & Fdt & Fda & f2op=0x5 & cop4=0x8 {
-	Fdt = fabsd(Fda);
+	Fdt = abs(Fda);
 }
 
-define pcodeop fui2d;
 :fui2d Fdt, Fsa is $(I32) & $(COP) & fop4=0xf & Fdt & Fsa & f2op=0x8 & cop4=0x8 {
-	Fdt = fui2d(Fsa);
+	local wide:8 = zext(Fsa);
+	Fdt = int2float(wide);
 }
 
-define pcodeop fsi2d;
 :fsi2d Fdt, Fsa is $(I32) & $(COP) & fop4=0xf & Fdt & Fsa & f2op=0xc & cop4=0x8 {
-	Fdt = fsi2d(Fsa);
+	Fdt = int2float(Fsa);
 }
 
 define pcodeop fd2ui;
@@ -1479,9 +1582,9 @@ define pcodeop fd2ui;
 	Fst = fd2ui(Fda);
 }
 
-define pcodeop fd2ui.z;
 :fd2ui.z Fst, Fda is $(I32) & $(COP) & fop4=0xf & Fst & Fda & f2op=0x14 & cop4=0x8 {
-	Fst = fs2ui.z(Fda);
+	local wide:8 = trunc(Fda);
+	Fst = wide:4;
 }
 
 define pcodeop fd2si;
@@ -1489,37 +1592,28 @@ define pcodeop fd2si;
 	Fst = fd2si(Fda);
 }
 
-define pcodeop fd2si.z;
 :fd2si.z Fst, Fda is $(I32) & $(COP) & fop4=0xf & Fst & Fda & f2op=0x1c & cop4=0x8 {
-	Fst = fs2si.z(Fda);
+	Fst = trunc(Fda);
 }
 
 # FPU_FS2
-define pcodeop fcmpd;
-:fcmp^fcond^"d"^fcmpe Fst, Fda, Fdb is $(I32) & $(COP) & Fst & Fda & Fdb & cop4=0xc & fcond & fcmpe {
-	Fst = fcmpd(Fda, Fdb, fcond, fcmpe);
-}
+:fcmpeqd^fcmpe Fst, Fda, Fdb is $(I32) & $(COP) & Fst & Fda & Fdb & cop4=0xc & fcnd=0 & fcmpe { Fst = zext(Fda f== Fdb); }
+:fcmpltd^fcmpe Fst, Fda, Fdb is $(I32) & $(COP) & Fst & Fda & Fdb & cop4=0xc & fcnd=1 & fcmpe { Fst = zext(Fda f< Fdb); }
+:fcmpled^fcmpe Fst, Fda, Fdb is $(I32) & $(COP) & Fst & Fda & Fdb & cop4=0xc & fcnd=2 & fcmpe { Fst = zext(Fda f<= Fdb); }
+:fcmpund^fcmpe Fst, Fda, Fdb is $(I32) & $(COP) & Fst & Fda & Fdb & cop4=0xc & fcnd=3 & fcmpe { Fst = zext(nan(Fda) || nan(Fdb)); }
 
 # FPU_MFCP
-define pcodeop fmfsr;
-:fmfsr Rt, Fsa is $(I32) & $(COP) & fop4=0x0 & Rt & Fsa & f2op=0x0 & cop4=0x1 {
-	Rt = fmfsr(Fsa);
-}
-
-define pcodeop fmfdr;
-:fmfdr Rt, Fda is $(I32) & $(COP) & fop4=0x1 & Rt & Fda & f2op=0x0 & cop4=0x1 {
-	Rt = fmfdr(Fda);
-}
+:fmfsr Rt, Fsa is $(I32) & $(COP) & fop4=0x0 & Rt & Fsa & f2op=0x0 & cop4=0x1 { Rt = Fsa; }
+:fmfdr Rtl, Fda is $(I32) & $(COP) & fop4=0x1 & Rtl & Rth & Fda & f2op=0x0 & cop4=0x1 { local v:8 = Fda; set64(v, Rtl, Rth); }
 
 # FPU_MTCP
-define pcodeop fmtsr;
-:fmtsr Rt, Fsa is $(I32) & $(COP) & fop4=0x0 & Rt & Fsa & f2op=0x0 & cop4=0x9 {
-	Fsa = fmtsr(Rt);
-}
-
-define pcodeop fmtdr;
-:fmtdr Rt, Fda is $(I32) & $(COP) & fop4=0x1 & Rt & Fda & f2op=0x0 & cop4=0x9 {
-	Fda = fmtdr(Rt);
+:fmtsr Rt, Fsa is $(I32) & $(COP) & fop4=0x0 & Rt & Fsa & f2op=0x0 & cop4=0x9 { Fsa = Rt; }
+:fmtdr Rtl, Fda is $(I32) & $(COP) & fop4=0x1 & Rtl & Rth & Fda & f2op=0x0 & cop4=0x9 {
+@if ENDIAN == "little"
+	Fda = (zext(Rth) << 32) | zext(Rtl);
+@else
+	Fda = (zext(Rtl) << 32) | zext(Rth);
+@endif
 }
 
 # FPU_FLS

@@ -33,6 +33,7 @@
 pub mod arm_markers;
 pub mod kuna_arcsda;
 pub(crate) mod kuna_arctarget;
+pub(crate) mod kuna_elfmachine;
 pub(crate) mod kuna_ppcaputarget;
 pub(crate) mod kuna_ppc64elfv2target;
 #[cfg(test)]

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<processor_spec>
+  <programcounter register="pc"/>
+  <volatile outputop="write_volatile" inputop="read_volatile">
+    <range space="spr" first="0x0" last="0x1F"/>
+    <range space="spr" first="0x30" last="0x2800"/>
+    <range space="spr" first="0x2803" last="0xFFFF"/>
+  </volatile>
+  <default_memory_blocks>
+    <memory_block name="SPR" start_address="spr:0000" length="0x5800" initialized="false"/>
+  </default_memory_blocks>
+  <default_symbols>
+    <symbol name="VR" address="spr:0000"/>
+    <symbol name="UPR" address="spr:0001"/>
+    <symbol name="CPUCFGR" address="spr:0002"/>
+    <symbol name="DMMUCFGR" address="spr:0003"/>
+    <symbol name="IMMUCFGR" address="spr:0004"/>
+    <symbol name="DCCFGR" address="spr:0005"/>
+    <symbol name="ICCFGR" address="spr:0006"/>
+    <symbol name="DCFGR" address="spr:0007"/>
+    <symbol name="PCCFGR" address="spr:0008"/>
+    <symbol name="VR2" address="spr:0009"/>
+    <symbol name="AVR" address="spr:000A"/>
+    <symbol name="EVBAR" address="spr:000B"/>
+    <symbol name="NPC" address="spr:0010"/>
+    <symbol name="SR" address="spr:0011"/>
+    <symbol name="PPC" address="spr:0012"/>
+    <symbol name="FPCSR" address="spr:0014"/>
+    <symbol name="EEAR0" address="spr:0030"/>
+    <symbol name="ESR0" address="spr:0040"/>
+    <symbol name="DMMUCR" address="spr:0800"/>
+    <symbol name="IMMUCR" address="spr:1000"/>
+    <symbol name="DCCR" address="spr:1800"/>
+    <symbol name="DCBFR" address="spr:1802"/>
+    <symbol name="DCBIR" address="spr:1803"/>
+    <symbol name="DCBWR" address="spr:1804"/>
+    <symbol name="ICCR" address="spr:2000"/>
+    <symbol name="ICBIR" address="spr:2002"/>
+    <symbol name="PMR" address="spr:4000"/>
+    <symbol name="PICMR" address="spr:4800"/>
+    <symbol name="PICSR" address="spr:4802"/>
+    <symbol name="TTMR" address="spr:5000"/>
+    <symbol name="TTCR" address="spr:5001"/>
+  </default_symbols>
+</processor_spec>

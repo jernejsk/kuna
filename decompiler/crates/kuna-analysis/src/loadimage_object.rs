@@ -3167,6 +3167,12 @@ fn language_id_for(
     if let Some(id) = crate::loader::kuna_arctarget::language_id(file) {
         return Ok(id.into_bytes());
     }
+    if let Some(id) = crate::loader::kuna_armfloatabi::v8m_language_id(file) {
+        return Ok(id.into_bytes());
+    }
+    if let Some(id) = crate::loader::kuna_elfmachine::language_id(file) {
+        return Ok(id.into_bytes());
+    }
     if let Some(id) = crate::loader::kuna_ppcaputarget::language_id(file) {
         return Ok(id.into_bytes());
     }
@@ -3482,6 +3488,7 @@ pub(crate) fn compose_language_id(arch: Architecture, endian: &str, model: Optio
         }
         Architecture::Sparc64 => format!("sparc:{endian}:64:default:{}", model.unwrap_or("default")),
         Architecture::Bpf => format!("eBPF:{endian}:64:default:{}", model.unwrap_or("default")),
+        Architecture::Xtensa => format!("Xtensa:{endian}:32:default:{}", model.unwrap_or("default")),
         _ => return None,
     })
 }
@@ -3536,6 +3543,7 @@ pub fn elf_language_ids() -> Vec<String> {
         (Architecture::Sparc, &["BE"]),
         (Architecture::Sparc64, &["BE"]),
         (Architecture::Bpf, &["LE", "BE"]),
+        (Architecture::Xtensa, &["LE", "BE"]),
     ];
     let mut out = Vec::new();
     for &(arch, endians) in arches {
@@ -3554,6 +3562,8 @@ pub fn elf_language_ids() -> Vec<String> {
         }
     }
     out.extend(crate::loader::kuna_arctarget::language_ids());
+    out.extend(crate::loader::kuna_elfmachine::language_ids());
+    out.extend(["ARM:LE:32:v8-m:default", "ARM:BE:32:v8-m:default"].map(String::from));
     out.extend(crate::loader::kuna_ppcaputarget::language_ids());
     out.extend(crate::loader::kuna_ppc64elfv2target::language_ids());
     out.extend(crate::loader::kuna_mipstarget::language_ids());

@@ -31,6 +31,16 @@ use arm_thumb::ThumbRelocation;
 #[path = "reloc_arc.rs"]
 mod arc;
 use arc::ArcRelocation;
+#[path = "reloc_riscv.rs"]
+mod riscv;
+use riscv::RiscvRelocation;
+pub use riscv::HighParts;
+#[path = "reloc_xtensa.rs"]
+mod xtensa;
+use xtensa::XtensaRelocation;
+#[path = "reloc_or1k.rs"]
+mod or1k;
+use or1k::Or1kRelocation;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum RelocationFailure {
@@ -88,6 +98,9 @@ enum Specific {
     BpfImm64,
     BpfCall,
     Arc(ArcRelocation),
+    Riscv(RiscvRelocation),
+    Xtensa(XtensaRelocation),
+    Or1k(Or1kRelocation),
     Generic { bits: u8 },
 }
 
@@ -124,6 +137,20 @@ struct RelocationInfo {
     addend: i64,
     implicit_addend: bool,
     r_type: Option<u32>,
+}
+
+impl RelocationInfo {
+    /// A relocation without an addend, for a value that is already complete.
+    fn plain() -> Self {
+        Self {
+            kind: RelocationKind::Unknown,
+            encoding: RelocationEncoding::Generic,
+            size: 0,
+            addend: 0,
+            implicit_addend: false,
+            r_type: None,
+        }
+    }
 }
 
 impl From<&Relocation> for RelocationInfo {
@@ -167,6 +194,13 @@ impl RelocationSpec {
         {
             self.call = read_u32(field, little_endian) & 1 != 0;
         }
+        if let Specific::Or1k(kind) = self.specific {
+            self.call = kind.calls(field, little_endian);
+        }
+        if let Specific::Xtensa(kind) = self.specific {
+            let (kind, call) = kind.refine(field, little_endian);
+            (self.specific, self.call) = (Specific::Xtensa(kind), call);
+        }
         self
     }
 
@@ -181,6 +215,9 @@ impl RelocationSpec {
         self.is_call()
             || matches!(self.specific, Specific::Thumb(kind) if kind.targets_code())
             || matches!(self.specific, Specific::Arc(kind) if kind.targets_code())
+            || matches!(self.specific, Specific::Riscv(kind) if kind.targets_code())
+            || matches!(self.specific, Specific::Xtensa(kind) if kind.targets_code())
+            || matches!(self.specific, Specific::Or1k(kind) if kind.targets_code())
             || matches!(
                 self.specific,
                 Specific::ArmBranch24
@@ -202,6 +239,17 @@ pub fn classify_arc(reloc: &Relocation) -> Result<Option<RelocationSpec>, Reloca
         r_type => r_type
             .and_then(ArcRelocation::from_type)
             .map(|kind| Some(RelocationSpec { specific: Specific::Arc(kind), width: kind.width(), call: kind.is_call() }))
+            .ok_or(RelocationFailure::Unsupported),
+    }
+}
+
+/// [`classify`] for an OpenRISC object, whose machine `object` does not know either.
+pub fn classify_or1k(reloc: &Relocation) -> Result<Option<RelocationSpec>, RelocationFailure> {
+    match RelocationInfo::from(reloc).r_type {
+        Some(0) => Ok(None),
+        r_type => r_type
+            .and_then(Or1kRelocation::from_type)
+            .map(|kind| Some(RelocationSpec { specific: Specific::Or1k(kind), width: kind.width(), call: false }))
             .ok_or(RelocationFailure::Unsupported),
     }
 }
@@ -388,12 +436,24 @@ fn classify_info(
         (Architecture::Bpf, Some(R_BPF_64_ABS32 | R_BPF_64_NODYLD32)) => {
             Some((Specific::Data { bytes: 4, pc: false }, false))
         }
+        (Architecture::Riscv32 | Architecture::Riscv64, Some(kind)) => match riscv::from_type(kind) {
+            Some(None) => return Ok(None),
+            Some(Some(kind)) => Some((Specific::Riscv(kind), kind.is_call())),
+            None => return Err(RelocationFailure::Unsupported),
+        },
+        (Architecture::Xtensa, Some(kind)) => match xtensa::from_type(kind) {
+            Some(None) => return Ok(None),
+            Some(Some(kind)) => Some((Specific::Xtensa(kind), false)),
+            None => return Err(RelocationFailure::Unsupported),
+        },
         _ => None,
     };
 
     if let Some((specific, call)) = specific {
         let width = match specific {
             Specific::Thumb(kind) => kind.width(),
+            Specific::Riscv(kind) => kind.width(),
+            Specific::Xtensa(kind) => kind.width(),
             Specific::Ppc64Toc16 { .. } | Specific::PpcHalf16 { .. } => 2,
             Specific::Ppc64Toc64 | Specific::BpfCall => 8,
             Specific::BpfImm64 => 16,
@@ -521,6 +581,9 @@ fn apply_info(
             sparc_lo10(field, little_endian, reloc, symbol, pc.then_some(place))
         }
         Specific::Arc(kind) => kind.apply(field, little_endian, reloc, symbol, place, toc),
+        Specific::Riscv(kind) => kind.apply(field, little_endian, reloc, symbol, place),
+        Specific::Xtensa(kind) => kind.apply(field, little_endian, reloc, symbol, place),
+        Specific::Or1k(kind) => kind.apply(field, little_endian, reloc, symbol, place),
         Specific::BpfImm64 => bpf_imm64(field, little_endian, reloc, symbol),
         Specific::BpfCall => bpf_call(field, little_endian, reloc, symbol, place),
         Specific::Generic { bits } => generic(field, little_endian, reloc, symbol, place, bits),

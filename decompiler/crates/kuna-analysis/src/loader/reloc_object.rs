@@ -382,6 +382,7 @@ pub fn layout_relocatable(file: &object::File, fmt: &dyn ObjectFormat) -> RelocL
     // MIPS: the linker's `$gp` and GOT, which sit between the other sections
     // and the small data `$gp` reaches.
     let arc = super::kuna_arctarget::is_arcompact(file);
+    let or1k = super::kuna_elfmachine::is_openrisc(file);
     let mips = matches!(
         architecture,
         Architecture::Mips | Architecture::Mips64 | Architecture::Mips64_N32
@@ -604,11 +605,29 @@ pub fn layout_relocatable(file: &object::File, fmt: &dyn ObjectFormat) -> RelocL
                 little_endian,
             ));
         }
+        let mut high_parts = reloc_apply::HighParts::default();
+        if matches!(architecture, Architecture::Riscv32 | Architecture::Riscv64) {
+            for (offset, reloc) in &relocs {
+                let r_type = kuna_mipsreloc::r_type_of(reloc);
+                let RelocationTarget::Symbol(idx) = reloc.target() else { continue };
+                if !reloc_apply::HighParts::is_high(r_type) {
+                    continue;
+                }
+                let to = resolve_symbol(file, idx, &vma_of, &mut extern_of, &mut extern_order, &mut extern_cursor, &mut common_allocator, architecture);
+                if let Some(to) = to {
+                    high_parts.insert(r_type, sec_vma.wrapping_add(*offset), to.address.wrapping_add(reloc.addend() as u64));
+                }
+            }
+        }
         // Unwind tables refer to all of the code and state no address of it.
         let unwinds = sec.name().is_ok_and(|name| [".eh_frame", ".ARM.exidx", ".pdata", ".xdata"].iter().any(|at| name.starts_with(at)));
         for (offset, reloc) in relocs {
             let r_type = kuna_mipsreloc::r_type_of(&reloc);
-            let classified = if arc { reloc_apply::classify_arc(&reloc) } else { reloc_apply::classify(architecture, &reloc) };
+            let classified = match () {
+                _ if arc => reloc_apply::classify_arc(&reloc),
+                _ if or1k => reloc_apply::classify_or1k(&reloc),
+                _ => reloc_apply::classify(architecture, &reloc),
+            };
             let spec = match classified {
                 Ok(Some(spec)) => spec,
                 Ok(None) => continue,
@@ -636,6 +655,19 @@ pub fn layout_relocatable(file: &object::File, fmt: &dyn ObjectFormat) -> RelocL
                     sec_vma,
                     offset,
                 );
+                continue;
+            }
+            if reloc_apply::HighParts::is_low(r_type) && matches!(architecture, Architecture::Riscv32 | Architecture::Riscv64) {
+                let label = match reloc.target() {
+                    RelocationTarget::Symbol(idx) => file.symbol_by_index(idx).ok().map(|sym| sec_vma.wrapping_add(sym.address())),
+                    _ => None,
+                };
+                let done = label
+                    .ok_or(RelocationFailure::UnresolvedTarget)
+                    .and_then(|label| high_parts.complete(r_type, &mut laid[li].data[off..end], little_endian, label));
+                if let Err(reason) = done {
+                    diagnostics.record(architecture, r_type, reason, sec_vma, offset);
+                }
                 continue;
             }
             let spec = spec.refine_call_from_field(&laid[li].data[off..end], little_endian);

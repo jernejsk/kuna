@@ -15,3 +15,4 @@ define endian=little;
 
 @include "riscv.rv64k.sinc"    # current encoding is in custom space
 @include "riscv.custom.sinc"
+@include "riscv.xthead.sinc"

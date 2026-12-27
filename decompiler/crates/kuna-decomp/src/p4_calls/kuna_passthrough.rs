@@ -852,12 +852,12 @@ fn takes_short_of_stack(data: &Funcdata, idx: int4) -> bool {
 
 /// Does the target pass a stack argument only as a register it stores, having
 /// no push to pass one with, and keep nothing of its own in the first
-/// stack-argument slot? ARM, AArch64, PowerPC and RISC-V compilers store every
+/// stack-argument slot? ARM, AArch64, PowerPC, RISC-V and OpenRISC compilers store every
 /// stack argument from a register (`str r4,[sp]`), so there the register a
 /// store names is no save by itself. MIPS is not one: o32 code saves the global
 /// pointer it computed into that slot (`sw gp,16(sp)`) around each call.
 pub(crate) fn stores_registers_as_arguments(archid: &str) -> bool {
-    ["ARM:", "AARCH64:", "PowerPC:", "RISCV:"].iter().any(|p| archid.starts_with(p))
+    ["ARM:", "AARCH64:", "PowerPC:", "RISCV:", "OpenRISC:"].iter().any(|p| archid.starts_with(p))
 }
 
 /// The offset from the stack pointer of the raw address `addr` a STORE at

@@ -1,6 +1,7 @@
-//! (kuna) The arithmetic helpers of libgcc that ARCompact code calls. The cores
-//! have no divide instruction and an ARC600 may have no multiplier, so `a / b` is
-//! `__divsi3(a, b)`. The names are reserved and the machine modes in them fix each
+//! (kuna) The arithmetic helpers of libgcc that ARCompact and 32-bit RISC-V code
+//! calls. The ARC cores have no divide instruction and an ARC600 may have no
+//! multiplier, so `a / b` is `__divsi3(a, b)`; 64-bit division is a call on either.
+//! The names are reserved and the machine modes in them fix each
 //! prototype. ARC passes `float` and `double` in core registers, as declared here.
 
 use super::{Sig, Ty};

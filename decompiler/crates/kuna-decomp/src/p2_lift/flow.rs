@@ -419,6 +419,12 @@ pub trait FlowEnvironment {
         false
     }
 
+    /// (kuna) The constant target of the CALLIND `op`, formed by the instruction before it
+    /// ([`super::kuna_auipccall`]).
+    fn paired_call_target(&self, _fd: &Funcdata, _op: OpId) -> Option<Address> {
+        None
+    }
+
     /// (kuna `msvcsig`) The import slot the CALLIND `op` calls through, when that
     /// slot carries a locked MSVC prototype, so the call is direct from the flow
     /// on. See [`kuna_msvcimportcall`](crate::kuna_msvcimportcall). The default
@@ -3840,6 +3846,10 @@ truncating the fall-through here"
         if direct.is_none() {
             direct = self.env.noreturn_import_slot(&self.data, op);
         }
+        let paired = direct.is_none();
+        if paired {
+            direct = self.env.paired_call_target(&self.data, op);
+        }
 
         // C++ flow.cc:730-731: `if (fc != 0 && fc->getEntryAddress() ==
         // res->getEntryAddress()) res->setAddress(Address());` — while weaving a
@@ -3857,7 +3867,7 @@ truncating the fall-through here"
             self.data.op_set_opcode_code(op, OpCode::CPUI_CALL);
             self.build_call_specs(op, entry.clone(), false)?;
             // (kuna `passthrough`) Its target is read at run time.
-            if let Some(idx) = self.data.get_call_specs_index(op) {
+            if let Some(idx) = self.data.get_call_specs_index(op).filter(|_| !paired) {
                 self.data.get_call_specs_mut(idx).set_through_slot();
             }
             self.qlst_count += 1;

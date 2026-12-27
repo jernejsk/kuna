@@ -1142,6 +1142,7 @@ define context CONTEXT
   reserved=(0,3)
   MXL=(4,5)   # MXL - Machine XLEN  {1: 32, 2: 64, 3: 128}
   Zcmp=(6,6)  # 1: decode Zcmp/Zcmt in the c.fsdsp space (no Zcd)
+  XThead=(7,7)  # 1: decode T-Head's instructions in the custom-0 opcode
 ;
 
 
@@ -1182,6 +1183,7 @@ define token instr (32)
   succ=(20,23)
   op2023=(20,23)
   op2024=(20,24)
+  sop2024=(20,24) signed
   r2024=(20,24)
   fr2024=(20,24)
   v2024=(20,24)

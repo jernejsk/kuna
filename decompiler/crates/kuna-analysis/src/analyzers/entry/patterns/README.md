@@ -19,6 +19,7 @@ default-off) — see `mod.rs`'s module doc.
 | `AARCH64_LE_patterns.xml` | `AARCH64/data/patterns/` | AArch64 (∅: all `<possiblefuncstart/>`) |
 | `ARM_LE_patterns.xml` / `ARM_BE_patterns.xml` | `ARM/data/patterns/` | ARM (LE wired) |
 | `riscv_gc_patterns.xml` | `RISCV/data/patterns/` | RISC-V |
+| `xtensa_le_patterns.xml` | none, kuna's own | Xtensa, little-endian |
 | `MIPS_LE_patterns.xml` / `MIPS_BE_patterns.xml` | `MIPS/data/patterns/` | MIPS |
 | `PPC_LE_patterns.xml` / `PPC_BE_patterns.xml` | `PowerPC/data/patterns/` | PowerPC (∅: all `<possiblefuncstart/>`) |
 

@@ -4,6 +4,7 @@ define endian=little;
 @define XLEN2 8
 @define FLEN 8
 @define CONTEXTLEN 8
+@define ANDES ""
 
 @define ADDRSIZE "32"
 @define FPSIZE "64"

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<language_definitions>
+  <language processor="OpenRISC"
+            endian="big"
+            size="32"
+            variant="default"
+            version="1.0"
+            slafile="or1k.sla"
+            processorspec="or1k.pspec"
+            id="OpenRISC:BE:32:default">
+    <description>OpenRISC 1000 (ORBIS32, ORFPX32)</description>
+    <compiler name="default" spec="or1k.cspec" id="default"/>
+    <external_name tool="DWARF.register.mapping.file" name="or1k.dwarf"/>
+    <external_name tool="gnu" name="or1k"/>
+  </language>
+</language_definitions>

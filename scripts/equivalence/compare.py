@@ -12,8 +12,10 @@ class Target:
     compiler: tuple[str, ...]
     host: str  # -m32 or -m64: the width the printed C is compiled for
     big: bool = False  # big-endian: the printed C runs on an emulated PowerPC, not on this machine
+    signs: bool = False  # RV64: a register holds a narrow argument extended, a 32-bit one by its sign even if unsigned
 
 
+THEAD = "_".join(f"xthead{name}" for name in ("ba", "bb", "bs", "condmov", "mac", "memidx", "mempair"))
 TARGETS = {
     "x64": Target(("gcc", "-O2", "-fcf-protection=none"), "-m64"),
     "x64-O0": Target(("gcc", "-O0"), "-m64"),
@@ -28,6 +30,12 @@ TARGETS = {
     "arc700": Target(("arc-linux-gnu-gcc", "-mcpu=arc700", "-O2", "-mno-sdata"), "-m32"),
     "arc600": Target(("arc-linux-gnu-gcc", "-mcpu=arc600", "-Os", "-mmillicode", "-mno-sdata"), "-m32"),
     "arc700-eb": Target(("arc-linux-gnu-gcc", "-EB", "-mcpu=arc700", "-O1", "-mno-sdata"), "-m32", big=True),
+    "or1k": Target(("or1k-elf-gcc", "-O2"), "-m32", big=True),
+    "or1k-Os": Target(("or1k-elf-gcc", "-Os", "-mcmov", "-msext", "-msfimm", "-mshftimm", "-mror"), "-m32", big=True),
+    "riscv64": Target(("riscv64-linux-gnu-gcc", "-march=rv64gc", "-O2"), "-m64", signs=True),
+    "riscv64-thead": Target(("riscv64-linux-gnu-gcc", "-mtune=thead-c906", f"-march=rv64gc_{THEAD}", "-O2"), "-m64", signs=True),
+    "riscv32": Target(("riscv64-linux-gnu-gcc", "-march=rv32gc", "-mabi=ilp32d", "-O2"), "-m32"),
+    "riscv32-thead": Target(("riscv64-linux-gnu-gcc", "-march=rv32gc_" + THEAD, "-mabi=ilp32d", "-Os"), "-m32"),
 }
 # What compiles and runs the C printed for a big-endian target: a byte of a word is another one here.
 BIG_PREFIX, BIG_RUNNER = "powerpc-linux-gnu-", "qemu-ppc-static"
@@ -161,7 +169,7 @@ def positions(arguments: list[str], declared: list[str], words: bool) -> list[in
     return out
 
 
-def driver(signatures, functions: dict[str, str], prelude: str, words: bool = False, big: bool = False) -> str:
+def driver(signatures, functions: dict[str, str], prelude: str, words: bool = False, big: bool = False, signs: bool = False) -> str:
     """A program that calls each function and its printed form, `K_name`, on the same inputs."""
     out = [prelude, DRIVER]
     for name, result, arguments in signatures:
@@ -178,12 +186,14 @@ def driver(signatures, functions: dict[str, str], prelude: str, words: bool = Fa
         if big:
             kinds = ["u32, u32" if source in ("u64", "i64") and not (at < len(declared) and "long long" in declared[at]) else kind
                      for at, kind, source in zip(places, kinds, arguments)]
+        if signs:
+            kinds = ["i64" if kind in ("u8", "u16", "u32", "i8", "i16", "i32") else kind for kind in kinds]
         out.append(f"{result} {name}({', '.join(arguments)}); {printed} K_{name}({', '.join(kinds)});\n")
         scalars = [at for at, kind in enumerate(arguments) if kind != "S*"]
         make = "".join(f"{arguments[at]} x{at} = ({arguments[at]})pick(); " for at in scalars)
         left = ", ".join("&m" if kind == "S*" else f"x{at}" for at, kind in enumerate(arguments))
         # The caller of a `bool` parameter passes 0 or 1, for the byte the function tests.
-        right = ", ".join("&o" if kind == "S*" else f"(u8)x{at} != 0" if kind == "bool" else f"(u8)x{at} != 0, (u32)((u64)x{at} >> 32)" if kind == "bool, u32" else f"(u32)((u64)x{at} >> 32), (u32)x{at}" if kind == "u32, u32" else f"x{at}" for at, kind in enumerate(kinds))
+        right = ", ".join("&o" if kind == "S*" else f"(u8)x{at} != 0" if kind == "bool" else f"(u8)x{at} != 0, (u32)((u64)x{at} >> 32)" if kind == "bool, u32" else f"(u32)((u64)x{at} >> 32), (u32)x{at}" if kind == "u32, u32" else f"(i32)x{at}" if signs and arguments[at] == "u32" else f"x{at}" for at, kind in enumerate(kinds))
         shown, values = " ".join(f"x{at}=%llx" for at in scalars), "".join(f", (u64)x{at}" for at in scalars)
         width = f"sizeof(K_{name}({right}))"
         out.append(f"""static int test_{name}(void) {{
@@ -193,7 +203,7 @@ def driver(signatures, functions: dict[str, str], prelude: str, words: bool = Fa
     o = m; {make}
     calls = count = 0; {result} want = {name}({left}); u32 c = calls, n = count;
     calls = count = 0; {result} got = K_{name}({right});
-    int value = {width} == 1 ? (u8)want != (u8)got : {width} == 2 ? (u16)want != (u16)got : {width} == 4 ? (u32)want != (u32)got : want != got;
+    int value = {int(signs and result == "u32")} ? (u32)want != (u32)got : {width} == 1 ? (u8)want != (u8)got : {width} == 2 ? (u16)want != (u16)got : {width} == 4 ? (u32)want != (u32)got : want != got;
     int called = c != calls || n != count, memory = memcmp(&m, &o, sizeof m) != 0;
     if (value || called || memory) {{
       printf("{name} differs {shown} want=%llx got=%llx%s%s\\n"{values}, (u64)want, (u64)got, called ? " calls" : "", memory ? " memory" : "");
@@ -289,7 +299,7 @@ def check(kuna: str, source: str, target: Target, work: Path, options: list[str]
         if done.returncode:
             raise RuntimeError(done.stderr[:400])
     prelude = SIGNATURE.split(source)[0].replace("u32 ext1(u32 x); u32 ext2(u32 x, u32 y);", "")
-    (work / "driver.c").write_text(driver([s for s in signatures if s[0] in usable], functions, prelude, target.host == "-m32", target.big))
+    (work / "driver.c").write_text(driver([s for s in signatures if s[0] in usable], functions, prelude, target.host == "-m32", target.big, target.signs))
     linked = run([*host, "-no-pie", "-Wl,--unresolved-symbols=ignore-all", work / "driver.c", work / "source.c", work / "printed.o",
                   "-o", work / "driver"])
     if linked.returncode:

@@ -212,6 +212,14 @@ The RISC-V entry includes the Zcmp/Zcmt constructors (`riscv.zc.sinc`), the
 `Zcmp` context bit and the `c.fsdsp` guard on it. Its digest was regenerated
 with `slacomp`, which reproduces the previous RISC-V digest on the unmodified
 sources.
+It also includes T-Head's instructions (`riscv.xthead.sinc`) and the `XThead` context
+bit that selects them; the digest was regenerated the same way.
+
+The NDS32 entries include the little-endian data order of `nds32le` (its instructions
+stay big-endian), the register order of 64-bit pairs that follows from it, the opcodes of
+`fmul` and `fdiv`, p-code for the FPU's arithmetic in place of user ops, and the DSP
+instructions compilers use. Their digests were regenerated with `slacomp`, which
+reproduces the previous ones on the previous sources.
 
 The ARMv8 little-endian entry includes the Thumb `stmia` base writeback that
 applies when the base is in the register list. Its digest was regenerated with

@@ -18,6 +18,7 @@
 		<entry size="8" alignment="8" />
 	</size_alignment_map>
   </data_organization>
+  <funcptr align="2"/>        <!-- jalr clears bit 0 -->
   
   <global>
     <range space="ram"/>

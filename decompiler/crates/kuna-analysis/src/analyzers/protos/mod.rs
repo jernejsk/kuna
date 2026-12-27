@@ -735,7 +735,7 @@ impl AnalysisPass for LibProtoPass {
             seed_named_prototypes(&mut out, &present, kuna_aeabisigs::AEABI, types, word_size, L);
             seed_resolved_prototypes(&mut out, &imports, kuna_aeabisigs::AEABI, types, word_size, L);
         }
-        if ctx.arch.archid.starts_with("ARCompact:") {
+        if ["ARCompact:", "OpenRISC:", "RISCV:LE:32:"].iter().any(|p| ctx.arch.archid.starts_with(p)) {
             seed_named_prototypes(&mut out, &present, kuna_arcsigs::LIBGCC, types, word_size, L);
             seed_resolved_prototypes(&mut out, &imports, kuna_arcsigs::LIBGCC, types, word_size, L);
         }

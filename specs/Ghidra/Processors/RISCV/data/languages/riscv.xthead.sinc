@@ -1,0 +1,724 @@
+# T-Head (XuanTie) vendor extensions in the custom-0 opcode: XTheadBa, XTheadBb, XTheadBs,
+# XTheadCondMov, XTheadMac, XTheadMemIdx, XTheadMemPair, XTheadFMemIdx, XTheadFmv, XTheadInt,
+# XTheadCmo and XTheadSync, as GNU binutils 2.42 encodes them. The XThead context bit selects them.
+
+@define THEAD "XThead=1 & op0006=0x0b"
+
+define pcodeop th.dcache;
+define pcodeop th.icache;
+define pcodeop th.l2cache;
+define pcodeop th.sync;
+define pcodeop th.sfence.vmas;
+define pcodeop th.ipush;
+define pcodeop th.ipop;
+
+thsh: op2526 is op2526 { export *[const]:$(XLEN) op2526; }
+thimm: val is sop2024 & op2526 [ val = sop2024 << op2526; ] { export *[const]:$(XLEN) val; }
+thinc: sop2024,op2526 is sop2024 & op2526 { }
+# The stored register, and the second one of a loaded pair.
+rs3v: r0711 is r0711 { export r0711; }
+rs3v: zero is zero & op0711=0 { export 0:$(XLEN); }
+rs2r: r2024 is r2024 { export r2024; }
+rs2r: zero is zero & op2024=0 { local tmp:$(XLEN) = 0; export tmp; }
+thidx: rs2,op2526 is rs2 & op2526 { local off:$(XLEN) = rs2 << op2526; export off; }
+@if ADDRSIZE == "64"
+thuidx: rs2W,op2526 is rs2W & op2526 { local off:$(XLEN) = zext(rs2W) << op2526; export off; }
+@else
+thuidx: rs2,op2526 is rs2 & op2526 { local off:$(XLEN) = rs2 << op2526; export off; }
+@endif
+
+:th.addsl rd,rs1,rs2,thsh is $(THEAD) & op1214=1 & op2731=0 & thsh & rd & rs1 & rs2
+{
+	rd = rs1 + (rs2 << thsh);
+}
+
+# The bits op2631 to op2025, sign- or zero-extended.
+:th.ext rd,rs1,op2631,op2025 is $(THEAD) & op1214=2 & op2631 & op2025 & rd & rs1
+{
+	local up:$(XLEN) = $(XLEN) * 8 - 1 - op2631;
+	rd = (rs1 << up) s>> (up + op2025);
+}
+
+:th.extu rd,rs1,op2631,op2025 is $(THEAD) & op1214=3 & op2631 & op2025 & rd & rs1
+{
+	local up:$(XLEN) = $(XLEN) * 8 - 1 - op2631;
+	rd = (rs1 << up) >> (up + op2025);
+}
+
+:th.srri rd,rs1,op2025 is $(THEAD) & op1214=1 & op2631=4 & op2025 & rd & rs1
+{
+	rd = (rs1 >> op2025) | (rs1 << ($(XLEN) * 8 - op2025));
+}
+
+:th.tst rd,rs1,op2025 is $(THEAD) & op1214=1 & op2631=0x22 & op2025 & rd & rs1
+{
+	rd = (rs1 >> op2025) & 1;
+}
+
+# The leading zeros, and the leading ones.
+:th.ff1 rd,rs1 is $(THEAD) & op1214=1 & op2531=0x43 & op2024=0 & rd & rs1
+{
+	rd = lzcount(rs1);
+}
+
+:th.ff0 rd,rs1 is $(THEAD) & op1214=1 & op2531=0x42 & op2024=0 & rd & rs1
+{
+	rd = lzcount(~rs1);
+}
+
+@if ADDRSIZE == "64"
+:th.rev rd,rs1 is $(THEAD) & op1214=1 & op2531=0x41 & op2024=0 & rd & rs1
+{
+	local v:8 = rs1;
+	v = ((v >> 8) & 0x00ff00ff00ff00ff) | ((v & 0x00ff00ff00ff00ff) << 8);
+	v = ((v >> 16) & 0x0000ffff0000ffff) | ((v & 0x0000ffff0000ffff) << 16);
+	rd = (v >> 32) | (v << 32);
+}
+
+:th.revw rd,rs1W is $(THEAD) & op1214=1 & op2531=0x48 & op2024=0 & rd & rs1W
+{
+	local v:4 = rs1W;
+	v = ((v >> 8) & 0x00ff00ff) | ((v & 0x00ff00ff) << 8);
+	v = (v >> 16) | (v << 16);
+	rd = sext(v);
+}
+
+:th.srriw rd,rs1W,op2024 is $(THEAD) & op1214=1 & op2531=0x0a & op2024 & rd & rs1W
+{
+	local v:4 = (rs1W >> op2024) | (rs1W << (32 - op2024));
+	rd = sext(v);
+}
+
+@else
+:th.rev rd,rs1 is $(THEAD) & op1214=1 & op2531=0x41 & op2024=0 & rd & rs1
+{
+	local v:4 = rs1;
+	v = ((v >> 8) & 0x00ff00ff) | ((v & 0x00ff00ff) << 8);
+	rd = (v >> 16) | (v << 16);
+}
+
+@endif
+
+# 0xff for each zero byte.
+@if ADDRSIZE == "64"
+:th.tstnbz rd,rs1 is $(THEAD) & op1214=1 & op2531=0x40 & op2024=0 & rd & rs1
+{
+	local z:$(XLEN) = 0;
+	z = z | (zext(rs1[0,8] == 0) * 0xff);
+	z = z | (zext(rs1[8,8] == 0) * 0xff00);
+	z = z | (zext(rs1[16,8] == 0) * 0xff0000);
+	z = z | (zext(rs1[24,8] == 0) * 0xff000000);
+	z = z | (zext(rs1[32,8] == 0) * 0xff00000000);
+	z = z | (zext(rs1[40,8] == 0) * 0xff0000000000);
+	z = z | (zext(rs1[48,8] == 0) * 0xff000000000000);
+	z = z | (zext(rs1[56,8] == 0) * 0xff00000000000000);
+	rd = z;
+}
+
+@else
+:th.tstnbz rd,rs1 is $(THEAD) & op1214=1 & op2531=0x40 & op2024=0 & rd & rs1
+{
+	local z:$(XLEN) = 0;
+	z = z | (zext(rs1[0,8] == 0) * 0xff);
+	z = z | (zext(rs1[8,8] == 0) * 0xff00);
+	z = z | (zext(rs1[16,8] == 0) * 0xff0000);
+	z = z | (zext(rs1[24,8] == 0) * 0xff000000);
+	rd = z;
+}
+
+@endif
+
+:th.mveqz rd,rs1,rs2 is $(THEAD) & op1214=1 & op2531=0x20 & rd & rs1 & rs2
+{
+	local v:$(XLEN) = rs1;
+	if (rs2 != 0) goto inst_next;
+	rd = v;
+}
+
+:th.mvnez rd,rs1,rs2 is $(THEAD) & op1214=1 & op2531=0x21 & rd & rs1 & rs2
+{
+	local v:$(XLEN) = rs1;
+	if (rs2 == 0) goto inst_next;
+	rd = v;
+}
+
+:th.mula rd,rs1,rs2 is $(THEAD) & op1214=1 & op2531=0x10 & rd & rs1 & rs2
+{
+	rd = rd + rs1 * rs2;
+}
+
+:th.muls rd,rs1,rs2 is $(THEAD) & op1214=1 & op2531=0x11 & rd & rs1 & rs2
+{
+	rd = rd - rs1 * rs2;
+}
+
+:th.mulah rd,rs1,rs2 is $(THEAD) & op1214=1 & op2531=0x14 & rd & rs1 & rs2
+{
+	local a:4 = sext(rs1:2);
+	local b:4 = sext(rs2:2);
+	local v:4 = rd:4 + a * b;
+	assignW(rd, v);
+}
+
+:th.mulsh rd,rs1,rs2 is $(THEAD) & op1214=1 & op2531=0x15 & rd & rs1 & rs2
+{
+	local a:4 = sext(rs1:2);
+	local b:4 = sext(rs2:2);
+	local v:4 = rd:4 - a * b;
+	assignW(rd, v);
+}
+
+@if ADDRSIZE == "64"
+:th.mulaw rd,rs1W,rs2W is $(THEAD) & op1214=1 & op2531=0x12 & rd & rs1W & rs2W
+{
+	local v:4 = rd:4 + rs1W * rs2W;
+	rd = sext(v);
+}
+
+:th.mulsw rd,rs1W,rs2W is $(THEAD) & op1214=1 & op2531=0x13 & rd & rs1W & rs2W
+{
+	local v:4 = rd:4 - rs1W * rs2W;
+	rd = sext(v);
+}
+
+@endif
+
+:th.lbia rd,(rs1),thinc is $(THEAD) & op1214=4 & op2731=3 & thinc & thimm & rd & rs1
+{
+	local ea:$(XLEN) = rs1;
+	rs1 = rs1 + thimm;
+	rd = sext(*[ram]:1 ea);
+}
+
+:th.lbib rd,(rs1),thinc is $(THEAD) & op1214=4 & op2731=1 & thinc & thimm & rd & rs1
+{
+	local ea:$(XLEN) = rs1 + thimm;
+	rs1 = ea;
+	rd = sext(*[ram]:1 ea);
+}
+
+:th.lrb rd,rs1,thidx is $(THEAD) & op1214=4 & op2731=0 & thidx & rd & rs1
+{
+	local ea:$(XLEN) = rs1 + thidx;
+	rd = sext(*[ram]:1 ea);
+}
+
+:th.lurb rd,rs1,thuidx is $(THEAD) & op1214=4 & op2731=2 & thuidx & rd & rs1
+{
+	local ea:$(XLEN) = rs1 + thuidx;
+	rd = sext(*[ram]:1 ea);
+}
+
+:th.sbia rs3v,(rs1),thinc is $(THEAD) & op1214=5 & op2731=3 & thinc & thimm & rs3v & rs1
+{
+	local ea:$(XLEN) = rs1;
+	*[ram]:1 ea = rs3v:1;
+	rs1 = rs1 + thimm;
+}
+
+:th.sbib rs3v,(rs1),thinc is $(THEAD) & op1214=5 & op2731=1 & thinc & thimm & rs3v & rs1
+{
+	local ea:$(XLEN) = rs1 + thimm;
+	*[ram]:1 ea = rs3v:1;
+	rs1 = ea;
+}
+
+:th.srb rs3v,rs1,thidx is $(THEAD) & op1214=5 & op2731=0 & thidx & rs3v & rs1
+{
+	local ea:$(XLEN) = rs1 + thidx;
+	*[ram]:1 ea = rs3v:1;
+}
+
+:th.surb rs3v,rs1,thuidx is $(THEAD) & op1214=5 & op2731=2 & thuidx & rs3v & rs1
+{
+	local ea:$(XLEN) = rs1 + thuidx;
+	*[ram]:1 ea = rs3v:1;
+}
+
+:th.lhia rd,(rs1),thinc is $(THEAD) & op1214=4 & op2731=7 & thinc & thimm & rd & rs1
+{
+	local ea:$(XLEN) = rs1;
+	rs1 = rs1 + thimm;
+	rd = sext(*[ram]:2 ea);
+}
+
+:th.lhib rd,(rs1),thinc is $(THEAD) & op1214=4 & op2731=5 & thinc & thimm & rd & rs1
+{
+	local ea:$(XLEN) = rs1 + thimm;
+	rs1 = ea;
+	rd = sext(*[ram]:2 ea);
+}
+
+:th.lrh rd,rs1,thidx is $(THEAD) & op1214=4 & op2731=4 & thidx & rd & rs1
+{
+	local ea:$(XLEN) = rs1 + thidx;
+	rd = sext(*[ram]:2 ea);
+}
+
+:th.lurh rd,rs1,thuidx is $(THEAD) & op1214=4 & op2731=6 & thuidx & rd & rs1
+{
+	local ea:$(XLEN) = rs1 + thuidx;
+	rd = sext(*[ram]:2 ea);
+}
+
+:th.shia rs3v,(rs1),thinc is $(THEAD) & op1214=5 & op2731=7 & thinc & thimm & rs3v & rs1
+{
+	local ea:$(XLEN) = rs1;
+	*[ram]:2 ea = rs3v:2;
+	rs1 = rs1 + thimm;
+}
+
+:th.shib rs3v,(rs1),thinc is $(THEAD) & op1214=5 & op2731=5 & thinc & thimm & rs3v & rs1
+{
+	local ea:$(XLEN) = rs1 + thimm;
+	*[ram]:2 ea = rs3v:2;
+	rs1 = ea;
+}
+
+:th.srh rs3v,rs1,thidx is $(THEAD) & op1214=5 & op2731=4 & thidx & rs3v & rs1
+{
+	local ea:$(XLEN) = rs1 + thidx;
+	*[ram]:2 ea = rs3v:2;
+}
+
+:th.surh rs3v,rs1,thuidx is $(THEAD) & op1214=5 & op2731=6 & thuidx & rs3v & rs1
+{
+	local ea:$(XLEN) = rs1 + thuidx;
+	*[ram]:2 ea = rs3v:2;
+}
+
+:th.lwia rd,(rs1),thinc is $(THEAD) & op1214=4 & op2731=11 & thinc & thimm & rd & rs1
+{
+	local ea:$(XLEN) = rs1;
+	rs1 = rs1 + thimm;
+	assignW(rd, *[ram]:4 ea);
+}
+
+:th.lwib rd,(rs1),thinc is $(THEAD) & op1214=4 & op2731=9 & thinc & thimm & rd & rs1
+{
+	local ea:$(XLEN) = rs1 + thimm;
+	rs1 = ea;
+	assignW(rd, *[ram]:4 ea);
+}
+
+:th.lrw rd,rs1,thidx is $(THEAD) & op1214=4 & op2731=8 & thidx & rd & rs1
+{
+	local ea:$(XLEN) = rs1 + thidx;
+	assignW(rd, *[ram]:4 ea);
+}
+
+:th.lurw rd,rs1,thuidx is $(THEAD) & op1214=4 & op2731=10 & thuidx & rd & rs1
+{
+	local ea:$(XLEN) = rs1 + thuidx;
+	assignW(rd, *[ram]:4 ea);
+}
+
+:th.swia rs3v,(rs1),thinc is $(THEAD) & op1214=5 & op2731=11 & thinc & thimm & rs3v & rs1
+{
+	local ea:$(XLEN) = rs1;
+	*[ram]:4 ea = rs3v:4;
+	rs1 = rs1 + thimm;
+}
+
+:th.swib rs3v,(rs1),thinc is $(THEAD) & op1214=5 & op2731=9 & thinc & thimm & rs3v & rs1
+{
+	local ea:$(XLEN) = rs1 + thimm;
+	*[ram]:4 ea = rs3v:4;
+	rs1 = ea;
+}
+
+:th.srw rs3v,rs1,thidx is $(THEAD) & op1214=5 & op2731=8 & thidx & rs3v & rs1
+{
+	local ea:$(XLEN) = rs1 + thidx;
+	*[ram]:4 ea = rs3v:4;
+}
+
+:th.surw rs3v,rs1,thuidx is $(THEAD) & op1214=5 & op2731=10 & thuidx & rs3v & rs1
+{
+	local ea:$(XLEN) = rs1 + thuidx;
+	*[ram]:4 ea = rs3v:4;
+}
+
+@if ADDRSIZE == "64"
+:th.ldia rd,(rs1),thinc is $(THEAD) & op1214=4 & op2731=15 & thinc & thimm & rd & rs1
+{
+	local ea:$(XLEN) = rs1;
+	rs1 = rs1 + thimm;
+	rd = *[ram]:8 ea;
+}
+
+:th.ldib rd,(rs1),thinc is $(THEAD) & op1214=4 & op2731=13 & thinc & thimm & rd & rs1
+{
+	local ea:$(XLEN) = rs1 + thimm;
+	rs1 = ea;
+	rd = *[ram]:8 ea;
+}
+
+:th.lrd rd,rs1,thidx is $(THEAD) & op1214=4 & op2731=12 & thidx & rd & rs1
+{
+	local ea:$(XLEN) = rs1 + thidx;
+	rd = *[ram]:8 ea;
+}
+
+:th.lurd rd,rs1,thuidx is $(THEAD) & op1214=4 & op2731=14 & thuidx & rd & rs1
+{
+	local ea:$(XLEN) = rs1 + thuidx;
+	rd = *[ram]:8 ea;
+}
+
+:th.sdia rs3v,(rs1),thinc is $(THEAD) & op1214=5 & op2731=15 & thinc & thimm & rs3v & rs1
+{
+	local ea:$(XLEN) = rs1;
+	*[ram]:8 ea = rs3v;
+	rs1 = rs1 + thimm;
+}
+
+:th.sdib rs3v,(rs1),thinc is $(THEAD) & op1214=5 & op2731=13 & thinc & thimm & rs3v & rs1
+{
+	local ea:$(XLEN) = rs1 + thimm;
+	*[ram]:8 ea = rs3v;
+	rs1 = ea;
+}
+
+:th.srd rs3v,rs1,thidx is $(THEAD) & op1214=5 & op2731=12 & thidx & rs3v & rs1
+{
+	local ea:$(XLEN) = rs1 + thidx;
+	*[ram]:8 ea = rs3v;
+}
+
+:th.surd rs3v,rs1,thuidx is $(THEAD) & op1214=5 & op2731=14 & thuidx & rs3v & rs1
+{
+	local ea:$(XLEN) = rs1 + thuidx;
+	*[ram]:8 ea = rs3v;
+}
+
+@endif
+
+:th.lbuia rd,(rs1),thinc is $(THEAD) & op1214=4 & op2731=19 & thinc & thimm & rd & rs1
+{
+	local ea:$(XLEN) = rs1;
+	rs1 = rs1 + thimm;
+	rd = zext(*[ram]:1 ea);
+}
+
+:th.lbuib rd,(rs1),thinc is $(THEAD) & op1214=4 & op2731=17 & thinc & thimm & rd & rs1
+{
+	local ea:$(XLEN) = rs1 + thimm;
+	rs1 = ea;
+	rd = zext(*[ram]:1 ea);
+}
+
+:th.lrbu rd,rs1,thidx is $(THEAD) & op1214=4 & op2731=16 & thidx & rd & rs1
+{
+	local ea:$(XLEN) = rs1 + thidx;
+	rd = zext(*[ram]:1 ea);
+}
+
+:th.lurbu rd,rs1,thuidx is $(THEAD) & op1214=4 & op2731=18 & thuidx & rd & rs1
+{
+	local ea:$(XLEN) = rs1 + thuidx;
+	rd = zext(*[ram]:1 ea);
+}
+
+:th.lhuia rd,(rs1),thinc is $(THEAD) & op1214=4 & op2731=23 & thinc & thimm & rd & rs1
+{
+	local ea:$(XLEN) = rs1;
+	rs1 = rs1 + thimm;
+	rd = zext(*[ram]:2 ea);
+}
+
+:th.lhuib rd,(rs1),thinc is $(THEAD) & op1214=4 & op2731=21 & thinc & thimm & rd & rs1
+{
+	local ea:$(XLEN) = rs1 + thimm;
+	rs1 = ea;
+	rd = zext(*[ram]:2 ea);
+}
+
+:th.lrhu rd,rs1,thidx is $(THEAD) & op1214=4 & op2731=20 & thidx & rd & rs1
+{
+	local ea:$(XLEN) = rs1 + thidx;
+	rd = zext(*[ram]:2 ea);
+}
+
+:th.lurhu rd,rs1,thuidx is $(THEAD) & op1214=4 & op2731=22 & thuidx & rd & rs1
+{
+	local ea:$(XLEN) = rs1 + thuidx;
+	rd = zext(*[ram]:2 ea);
+}
+
+@if ADDRSIZE == "64"
+:th.lwuia rd,(rs1),thinc is $(THEAD) & op1214=4 & op2731=27 & thinc & thimm & rd & rs1
+{
+	local ea:$(XLEN) = rs1;
+	rs1 = rs1 + thimm;
+	rd = zext(*[ram]:4 ea);
+}
+
+:th.lwuib rd,(rs1),thinc is $(THEAD) & op1214=4 & op2731=25 & thinc & thimm & rd & rs1
+{
+	local ea:$(XLEN) = rs1 + thimm;
+	rs1 = ea;
+	rd = zext(*[ram]:4 ea);
+}
+
+:th.lrwu rd,rs1,thidx is $(THEAD) & op1214=4 & op2731=24 & thidx & rd & rs1
+{
+	local ea:$(XLEN) = rs1 + thidx;
+	rd = zext(*[ram]:4 ea);
+}
+
+:th.lurwu rd,rs1,thuidx is $(THEAD) & op1214=4 & op2731=26 & thuidx & rd & rs1
+{
+	local ea:$(XLEN) = rs1 + thuidx;
+	rd = zext(*[ram]:4 ea);
+}
+
+@endif
+
+# Two registers from or to consecutive memory.
+@if ADDRSIZE == "64"
+:th.ldd rd,rs2r,(rs1),thsh,4 is $(THEAD) & op1214=4 & op2731=31 & thsh & rd & rs2r & rs1
+{
+	local ea:$(XLEN) = rs1 + (thsh << 4);
+	local a:$(XLEN) = *[ram]:8 ea;
+	local b:$(XLEN) = *[ram]:8 (ea + 8);
+	rd = a;
+	rs2r = b;
+}
+
+:th.lwud rd,rs2r,(rs1),thsh,3 is $(THEAD) & op1214=4 & op2731=30 & thsh & rd & rs2r & rs1
+{
+	local ea:$(XLEN) = rs1 + (thsh << 3);
+	local a:$(XLEN) = zext(*[ram]:4 ea);
+	local b:$(XLEN) = zext(*[ram]:4 (ea + 4));
+	rd = a;
+	rs2r = b;
+}
+
+:th.sdd rs3v,rs2,(rs1),thsh,4 is $(THEAD) & op1214=5 & op2731=31 & thsh & rs3v & rs2 & rs1
+{
+	local ea:$(XLEN) = rs1 + (thsh << 4);
+	*[ram]:8 ea = rs3v;
+	*[ram]:8 (ea + 8) = rs2;
+}
+
+@endif
+
+:th.lwd rd,rs2r,(rs1),thsh,3 is $(THEAD) & op1214=4 & op2731=28 & thsh & rd & rs2r & rs1
+{
+	local ea:$(XLEN) = rs1 + (thsh << 3);
+	local a:4 = *[ram]:4 ea;
+	local b:4 = *[ram]:4 (ea + 4);
+	assignW(rd, a);
+	assignW(rs2r, b);
+}
+
+:th.swd rs3v,rs2,(rs1),thsh,3 is $(THEAD) & op1214=5 & op2731=28 & thsh & rs3v & rs2 & rs1
+{
+	local ea:$(XLEN) = rs1 + (thsh << 3);
+	*[ram]:4 ea = rs3v:4;
+	*[ram]:4 (ea + 4) = rs2:4;
+}
+
+:th.flrw frd,rs1,thidx is $(THEAD) & op1214=6 & op2731=8 & thidx & frd & rs1
+{
+	local ea:$(XLEN) = rs1 + thidx;
+	fassignS(frd, *[ram]:4 ea);
+}
+
+:th.fsrw fr0711,rs1,thidx is $(THEAD) & op1214=7 & op2731=8 & thidx & fr0711 & rs1
+{
+	local ea:$(XLEN) = rs1 + thidx;
+	*[ram]:4 ea = fr0711:4;
+}
+
+:th.flrd frd,rs1,thidx is $(THEAD) & op1214=6 & op2731=12 & thidx & frd & rs1
+{
+	local ea:$(XLEN) = rs1 + thidx;
+	frd = *[ram]:$(DFLEN) ea;
+}
+
+:th.fsrd fr0711,rs1,thidx is $(THEAD) & op1214=7 & op2731=12 & thidx & fr0711 & rs1
+{
+	local ea:$(XLEN) = rs1 + thidx;
+	*[ram]:$(DFLEN) ea = fr0711;
+}
+
+:th.flurw frd,rs1,thuidx is $(THEAD) & op1214=6 & op2731=10 & thuidx & frd & rs1
+{
+	local ea:$(XLEN) = rs1 + thuidx;
+	fassignS(frd, *[ram]:4 ea);
+}
+
+:th.fsurw fr0711,rs1,thuidx is $(THEAD) & op1214=7 & op2731=10 & thuidx & fr0711 & rs1
+{
+	local ea:$(XLEN) = rs1 + thuidx;
+	*[ram]:4 ea = fr0711:4;
+}
+
+:th.flurd frd,rs1,thuidx is $(THEAD) & op1214=6 & op2731=14 & thuidx & frd & rs1
+{
+	local ea:$(XLEN) = rs1 + thuidx;
+	frd = *[ram]:$(DFLEN) ea;
+}
+
+:th.fsurd fr0711,rs1,thuidx is $(THEAD) & op1214=7 & op2731=14 & thuidx & fr0711 & rs1
+{
+	local ea:$(XLEN) = rs1 + thuidx;
+	*[ram]:$(DFLEN) ea = fr0711;
+}
+
+@if ADDRSIZE == "32"
+# The upper half of a double.
+:th.fmv.hw.x fr0711,rs1 is $(THEAD) & op1214=1 & op2531=0x50 & op2024=0 & fr0711 & rs1
+{
+	fr0711[32,32] = rs1;
+}
+
+:th.fmv.x.hw rd,fr1519 is $(THEAD) & op1214=1 & op2531=0x60 & op2024=0 & rd & fr1519
+{
+	rd = fr1519[32,32];
+}
+
+@endif
+
+# The caller-saved registers of an interrupt handler.
+:th.ipush is $(THEAD) & op1214=0 & op0711=0 & op1519=0 & op2024=4 & op2531=0
+{
+	th.ipush();
+}
+
+:th.ipop is $(THEAD) & op1214=0 & op0711=0 & op1519=0 & op2024=5 & op2531=0
+{
+	th.ipop();
+}
+
+:th.dcache.call is $(THEAD) & op1214=0 & op0711=0 & op1519=0 & op2531=0 & op2024=1
+{
+	th.dcache(1:1);
+}
+
+:th.dcache.ciall is $(THEAD) & op1214=0 & op0711=0 & op1519=0 & op2531=0 & op2024=3
+{
+	th.dcache(3:1);
+}
+
+:th.dcache.iall is $(THEAD) & op1214=0 & op0711=0 & op1519=0 & op2531=0 & op2024=2
+{
+	th.dcache(2:1);
+}
+
+:th.icache.iall is $(THEAD) & op1214=0 & op0711=0 & op1519=0 & op2531=0 & op2024=16
+{
+	th.icache(16:1);
+}
+
+:th.icache.ialls is $(THEAD) & op1214=0 & op0711=0 & op1519=0 & op2531=0 & op2024=17
+{
+	th.icache(17:1);
+}
+
+:th.l2cache.call is $(THEAD) & op1214=0 & op0711=0 & op1519=0 & op2531=0 & op2024=21
+{
+	th.l2cache(21:1);
+}
+
+:th.l2cache.ciall is $(THEAD) & op1214=0 & op0711=0 & op1519=0 & op2531=0 & op2024=23
+{
+	th.l2cache(23:1);
+}
+
+:th.l2cache.iall is $(THEAD) & op1214=0 & op0711=0 & op1519=0 & op2531=0 & op2024=22
+{
+	th.l2cache(22:1);
+}
+
+:th.sync is $(THEAD) & op1214=0 & op0711=0 & op1519=0 & op2531=0 & op2024=24
+{
+	th.sync(24:1);
+}
+
+:th.sync.s is $(THEAD) & op1214=0 & op0711=0 & op1519=0 & op2531=0 & op2024=25
+{
+	th.sync(25:1);
+}
+
+:th.sync.i is $(THEAD) & op1214=0 & op0711=0 & op1519=0 & op2531=0 & op2024=26
+{
+	th.sync(26:1);
+}
+
+:th.sync.is is $(THEAD) & op1214=0 & op0711=0 & op1519=0 & op2531=0 & op2024=27
+{
+	th.sync(27:1);
+}
+
+:th.dcache.cpa rs1 is $(THEAD) & op1214=0 & op0711=0 & op2531=1 & op2024=9 & rs1
+{
+	th.dcache(9:1, rs1);
+}
+
+:th.dcache.cipa rs1 is $(THEAD) & op1214=0 & op0711=0 & op2531=1 & op2024=11 & rs1
+{
+	th.dcache(11:1, rs1);
+}
+
+:th.dcache.ipa rs1 is $(THEAD) & op1214=0 & op0711=0 & op2531=1 & op2024=10 & rs1
+{
+	th.dcache(10:1, rs1);
+}
+
+:th.dcache.cva rs1 is $(THEAD) & op1214=0 & op0711=0 & op2531=1 & op2024=5 & rs1
+{
+	th.dcache(5:1, rs1);
+}
+
+:th.dcache.civa rs1 is $(THEAD) & op1214=0 & op0711=0 & op2531=1 & op2024=7 & rs1
+{
+	th.dcache(7:1, rs1);
+}
+
+:th.dcache.iva rs1 is $(THEAD) & op1214=0 & op0711=0 & op2531=1 & op2024=6 & rs1
+{
+	th.dcache(6:1, rs1);
+}
+
+:th.dcache.csw rs1 is $(THEAD) & op1214=0 & op0711=0 & op2531=1 & op2024=1 & rs1
+{
+	th.dcache(1:1, rs1);
+}
+
+:th.dcache.cisw rs1 is $(THEAD) & op1214=0 & op0711=0 & op2531=1 & op2024=3 & rs1
+{
+	th.dcache(3:1, rs1);
+}
+
+:th.dcache.isw rs1 is $(THEAD) & op1214=0 & op0711=0 & op2531=1 & op2024=2 & rs1
+{
+	th.dcache(2:1, rs1);
+}
+
+:th.dcache.cpal1 rs1 is $(THEAD) & op1214=0 & op0711=0 & op2531=1 & op2024=8 & rs1
+{
+	th.dcache(8:1, rs1);
+}
+
+:th.dcache.cval1 rs1 is $(THEAD) & op1214=0 & op0711=0 & op2531=1 & op2024=4 & rs1
+{
+	th.dcache(4:1, rs1);
+}
+
+:th.icache.ipa rs1 is $(THEAD) & op1214=0 & op0711=0 & op2531=1 & op2024=24 & rs1
+{
+	th.icache(24:1, rs1);
+}
+
+:th.icache.iva rs1 is $(THEAD) & op1214=0 & op0711=0 & op2531=1 & op2024=16 & rs1
+{
+	th.icache(16:1, rs1);
+}
+
+:th.sfence.vmas rs1,rs2 is $(THEAD) & op1214=0 & op0711=0 & op2531=2 & rs1 & rs2
+{
+	th.sfence.vmas(rs1, rs2);
+}

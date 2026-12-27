@@ -648,6 +648,10 @@ impl FlowEnvironment for ArchFlowEnv {
         }
         crate::kuna_msvcimportcall::locked_import_slot(fd, op, locked)
     }
+    fn paired_call_target(&self, fd: &Funcdata, op: crate::context::OpId) -> Option<Address> {
+        let riscv = self.arch().archid.starts_with("RISCV:");
+        riscv.then(|| crate::p2_lift::kuna_auipccall::target(fd, op)).flatten()
+    }
     fn noreturn_import_slot(&self, fd: &Funcdata, op: crate::context::OpId) -> Option<Address> {
         let slots = &self.arch().noreturn_import_slots;
         if slots.is_empty() {

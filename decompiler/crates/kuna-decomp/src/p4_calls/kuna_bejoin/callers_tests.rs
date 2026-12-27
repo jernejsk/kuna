@@ -145,3 +145,11 @@ fn arcompact_calls_count_from_the_word_they_start_in() {
     Isa::of("ARCompact:BE:32:default:default").unwrap().calls(0x1000, &code, code.len(), &mut calls);
     assert_eq!(calls, [(0x1000, 0x1002), (0x1000, 0x1004)]);
 }
+
+/// GNU as: `l.jal .+8` and `l.jal .-4` at 0x1000; `l.j` is no call.
+#[test]
+fn openrisc_calls_count_words_from_the_call() {
+    assert_eq!(or1k(0x1000, 0x0400_0002), Some(0x1008));
+    assert_eq!(or1k(0x1000, 0x07ff_ffff), Some(0xffc));
+    assert_eq!(or1k(0x1000, 0x0000_0002), None);
+}

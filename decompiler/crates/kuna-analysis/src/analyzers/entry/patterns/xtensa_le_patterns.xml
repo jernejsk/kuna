@@ -1,0 +1,16 @@
+<patternlist>
+  <!-- kuna's own: `entry a1,N` of the windowed ABI, on the word boundary behind a return -->
+  <patternpairs totalbits="28" postbits="12">
+    <prepatterns>
+      <data>00011101 11110000</data>                    <!-- retw.n -->
+      <data>00011101 11110000 00000000</data>
+      <data>00011101 11110000 00000000 00000000</data>
+      <data>00011101 11110000 00000000 00000000 00000000</data>
+      <data>10010000 00000000 00000000</data>           <!-- retw -->
+    </prepatterns>
+    <postpatterns>
+      <data>00110110 ....0001 ........</data>           <!-- entry a1,N -->
+      <funcstart/>
+    </postpatterns>
+  </patternpairs>
+</patternlist>

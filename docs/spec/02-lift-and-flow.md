@@ -2697,6 +2697,16 @@ instruction behind the test (`kuna_loopend.rs (branch_back)`, `flow.rs
 (FlowInfo::landing)`), and only the fall-through, a skip inside the instruction
 before the end included, runs it.
 
+**(kuna) RISC-V far calls.** `auipc ra,hi; jalr ra,lo(ra)` is how a compiler spells every
+call of a relocatable object and each call past `jal`'s reach. `FlowInfo` makes the CALLIND
+of the `jalr` direct when its instruction and the one before it form the target from
+constants (`decompiler/crates/kuna-decomp/src/p2_lift/kuna_auipccall.rs (target)`).
+`ActionDeindirect` resolved it too late: the callee's declaration came after the
+arguments were recovered, `atoi()` for `atoi(s)`, and the flow had run past a callee that
+does not return. The compiler specs state `<funcptr align="2"/>`, so the `& ~1` that `jalr`
+applies to a function pointer is not printed. `kuna-cli/tests/embedded_objects_cli.rs`
+pins both.
+
 **(kuna) ARCompact register save helpers.** Code built for size saves and restores
 r13 and up through helpers (libgcc's millicode, `__st_r13_to_r20`), which follow no
 calling convention. The compiler spec has call fixups for libgcc's names. A callee

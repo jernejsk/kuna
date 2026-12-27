@@ -445,6 +445,7 @@ const AARCH64_LE: &str = include_str!("AARCH64_LE_patterns.xml");
 const ARM_LE: &str = include_str!("ARM_LE_patterns.xml");
 const ARM_BE: &str = include_str!("ARM_BE_patterns.xml");
 const RISCV_GC: &str = include_str!("riscv_gc_patterns.xml");
+const XTENSA_LE: &str = include_str!("xtensa_le_patterns.xml");
 const MIPS_LE: &str = include_str!("MIPS_LE_patterns.xml");
 const MIPS_BE: &str = include_str!("MIPS_BE_patterns.xml");
 const PPC_LE: &str = include_str!("PPC_LE_patterns.xml");
@@ -533,6 +534,8 @@ pub fn for_arch(
         A::Arm => cached!(ARMLE, compile(&[ARM_LE], 2)),
         // RISC-V: 2-byte alignment (the compressed C extension).
         A::Riscv32 | A::Riscv64 => cached!(RISCV, compile(&[RISCV_GC], 2)),
+        // Xtensa: functions are word-aligned, for `call` counts words.
+        A::Xtensa if little_endian => cached!(XTENSA, compile(&[XTENSA_LE], 4)),
         // MIPS: 4-byte fixed-width; pick endianness.
         arch if crate::loader::kuna_mipsabi::is_mips(arch) => {
             if little_endian {

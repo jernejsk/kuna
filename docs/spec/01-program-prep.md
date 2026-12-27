@@ -390,6 +390,12 @@ together with `d`, has no bundled language and requires an explicit target.
 Every other RISC-V image keeps the default selection, including one whose
 attribute blobs are malformed, truncated or conflicting, and `--target` always
 wins.
+The same pass selects two vendor variants. An attribute that lists `xandes` takes
+`RISCV:LE:32:AndeStar_v5`, whose instructions share the custom opcodes with the draft
+scalar crypto encodings of the default language. One that lists an `xthead*` extension
+takes `RISCV:LE:<size>:XThead`, whose `XThead` context bit decodes T-Head's instructions
+in the custom-0 opcode (`riscv.xthead.sinc`). So does an image whose `.comment` names
+T-Head's GCC: its older versions use the instructions without declaring them.
 
 (kuna) PowerPC32 ELF APU requirements are read by
 `decompiler/crates/kuna-analysis/src/loader/kuna_ppcaputarget.rs` unless the
@@ -419,6 +425,12 @@ selects `ARCompact:LE:32:default` or `ARCompact:BE:32:default` by its byte order
 (`decompiler/crates/kuna-analysis/src/loader/kuna_arctarget.rs`). The `object`
 crate names no ARC architecture, so the machine is read from the header.
 ARCv2 (machine 195) has no language and is refused.
+
+(kuna) An ELF image of machine 167 selects `NDS32:LE:32:default` or `NDS32:BE:32:default`
+the same way, one of machine 92 `OpenRISC:BE:32:default` (`kuna_elfmachine.rs`), and an Xtensa one the `Xtensa` language of its byte
+order. An ARM image whose `Tag_CPU_arch` is ARMv8-M takes `ARM:<endian>:32:v8-m`
+(`kuna_armfloatabi.rs (v8m_language_id)`): the A-profile language does not decode the
+stack limit registers and the security instructions.
 
 (kuna) A PowerPC64 ELF image's compiler spec follows the ABI version in its
 `e_flags` (`decompiler/crates/kuna-analysis/src/loader/kuna_ppc64elfv2target.rs`).
@@ -1110,6 +1122,19 @@ the section-flag translation, import resolution (§1.3), and extra constant rang
   `mov gp,limm` of the code states the base, or else `__SDATA_BEGIN__`
   (`kuna_arcsda.rs`). Either value is `gp`'s at every function's entry
   (`engine.rs (state_small_data_base)`).
+  RISC-V relocations are in `reloc_riscv.rs (RiscvRelocation)`. The assembler leaves every
+  branch, call and label difference to the linker, which may shorten the code, so an
+  unlinked field states nothing even inside one section: each is computed, and
+  `R_RISCV_RELAX` and `R_RISCV_ALIGN` are notes. `R_RISCV_PCREL_LO12_*` names the
+  `auipc` it completes, so the targets of a section's `R_RISCV_PCREL_HI20` and
+  `R_RISCV_GOT_HI20` are collected first (`HighParts`). An object has no GOT: the load
+  through one becomes the `addi` that the linker relaxes it to.
+  Xtensa relocations are in `reloc_xtensa.rs (XtensaRelocation)`: `R_XTENSA_SLOT0_OP`
+  patches the PC-relative operand where the instruction at the site holds it, and
+  `R_XTENSA_32` adds to the word. The operand of a FLIX bundle, whose encoding belongs to
+  the core's configuration, stays reported.
+  OpenRISC relocations are in `reloc_or1k.rs (Or1kRelocation)`: the halves of an address,
+  of which a store splits the low one, and the word displacement of a jump.
   MIPS relocations go through
   `decompiler/crates/kuna-analysis/src/loader/kuna_mipsreloc.rs (Gp)`. An o32
   or N32 REL object keeps each addend in the field it patches, so a `HI16`, or a
@@ -4035,7 +4060,7 @@ moves.
   division returns its remainder in `r2`/`r3`, which no output covers, so
   `__aeabi_uldivmod` and `__aeabi_ldivmod` are call fixups instead
   (`ARM.cspec`, `uldivmod_le`), whose bodies are the `/` and the `%`; on ARCompact,
-  which has no divide instruction, libgcc's arithmetic helpers are listed
+  which has no divide instruction, and on OpenRISC and 32-bit RISC-V libgcc's arithmetic helpers are listed
   (`protos/kuna_arcsigs.rs`); a name in
   `_le` is not installed on a big-endian core. A Thumb function is installed at
   its symbol's odd address and at its even entry, and a fact keyed by name

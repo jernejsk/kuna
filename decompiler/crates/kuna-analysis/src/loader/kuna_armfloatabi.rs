@@ -2,6 +2,9 @@
 //! call standard (`Tag_ABI_VFP_args`) and whether the image can hold A32 code.
 use object::{Object, ObjectSection};
 
+/// `Tag_CPU_arch`, and its values for ARMv8-M: baseline, mainline and 8.1.
+const TAG_CPU_ARCH: u32 = 6;
+const V8M: [u32; 3] = [16, 17, 21];
 /// `Tag_CPU_arch_profile`; the value is a character, `'M'` for a microcontroller.
 const TAG_CPU_ARCH_PROFILE: u32 = 7;
 /// `Tag_ARM_ISA_use`; 0 says the image may not use A32 instructions.
@@ -11,21 +14,27 @@ const TAG_ARM_ISA_USE: u32 = 8;
 /// only Thumb, and `Tag_ARM_ISA_use` 0 forbids A32 outright. Only an explicit
 /// tag counts; an image without attributes may hold either.
 pub fn thumb_only(file: &object::File<'_>) -> bool {
-    if file.format() != object::BinaryFormat::Elf
-        || file.architecture() != object::Architecture::Arm
-    {
+    any_attributes(file, |tag| tag(TAG_CPU_ARCH_PROFILE) == Some(u32::from(b'M')) || tag(TAG_ARM_ISA_USE) == Some(0))
+}
+
+/// The language of an image built for ARMv8-M, whose stack limit registers and security
+/// instructions the A-profile language does not decode.
+pub(crate) fn v8m_language_id(file: &object::File<'_>) -> Option<String> {
+    let endian = if file.is_little_endian() { "LE" } else { "BE" };
+    any_attributes(file, |tag| tag(TAG_CPU_ARCH).is_some_and(|arch| V8M.contains(&arch)))
+        .then(|| format!("ARM:{endian}:32:v8-m:default"))
+}
+
+/// Whether `accept` takes the tags of one of the image's attribute sections.
+fn any_attributes(file: &object::File<'_>, accept: impl Fn(&dyn Fn(u32) -> Option<u32>) -> bool) -> bool {
+    if file.format() != object::BinaryFormat::Elf || file.architecture() != object::Architecture::Arm {
         return false;
     }
-    file.sections()
-        .filter(|s| s.name() == Ok(".ARM.attributes"))
-        .any(|section| {
-            let Ok(data) = section.data() else {
-                return false;
-            };
-            let little = file.is_little_endian();
-            let tag = |wanted| file_attribute(data, little, wanted, |v| v, None).flatten();
-            tag(TAG_CPU_ARCH_PROFILE) == Some(u32::from(b'M')) || tag(TAG_ARM_ISA_USE) == Some(0)
-        })
+    file.sections().filter(|s| s.name() == Ok(".ARM.attributes")).any(|section| {
+        let Ok(data) = section.data() else { return false };
+        let little = file.is_little_endian();
+        accept(&|wanted| file_attribute(data, little, wanted, |v| v, None).flatten())
+    })
 }
 
 pub fn vfp_args(file: &object::File<'_>) -> bool {

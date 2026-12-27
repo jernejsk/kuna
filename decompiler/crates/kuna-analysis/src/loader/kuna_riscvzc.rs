@@ -2,7 +2,9 @@
 //! attribute. The Zc code-size extensions reuse the `c.fsdsp` encoding space
 //! and exclude Zcd, so an image that declares `zcmp` or `zcmt` takes the
 //! `RISCV:LE:<size>:Zcmp` language, whose processor spec sets the `Zcmp`
-//! context bit; every other RISC-V image keeps the default selection.
+//! context bit. One that declares Andes' `xandes` takes the AndeStar V5 language,
+//! which decodes the custom opcodes, and one that declares a T-Head `xthead*` extension,
+//! or that T-Head's own GCC compiled, the `RISCV:LE:<size>:XThead` language; every other RISC-V image keeps the default selection.
 use super::macho_trie::uleb;
 use object::read::elf::{ElfFile, FileHeader, ProgramHeader};
 use object::{Architecture, BinaryFormat, Object, ObjectSection};
@@ -10,6 +12,7 @@ use object::{Architecture, BinaryFormat, Object, ObjectSection};
 const PT_RISCV_ATTRIBUTES: u32 = 0x7000_0003;
 const TAG_FILE: u8 = 1;
 const TAG_RISCV_ARCH: u64 = 5;
+const ANDES: &str = "RISCV:LE:32:AndeStar_v5:gcc";
 const MALFORMED: &str = "malformed .riscv.attributes";
 
 fn ntbs<'a>(data: &'a [u8], at: &mut usize, end: usize) -> Option<&'a str> {
@@ -138,6 +141,13 @@ fn extensions(arch: &str) -> Vec<String> {
     names
 }
 
+/// T-Head's GCC, which uses the instructions of its cores and older versions of which
+/// do not declare them.
+fn thead_compiler(file: &object::File<'_>) -> bool {
+    let comment = file.section_by_name(".comment").and_then(|s| s.data().ok()).unwrap_or_default();
+    [&b"(T-HEAD "[..], b"(Xuantie"].iter().any(|name| comment.windows(name.len()).any(|at| at == *name))
+}
+
 /// `None` leaves non-Zc RISC-V selection alone, including an image whose
 /// attributes are malformed or conflicting; a declaration of both Zcmp and
 /// Zcd has no language and requires an explicit target.
@@ -147,22 +157,26 @@ pub fn language_id(file: &object::File<'_>) -> Result<Option<String>, &'static s
     {
         return Ok(None);
     }
-    let Ok(Some(arch)) = arch_string(file) else { return Ok(None) };
-    let names = extensions(&arch);
+    let size = if file.is_64() { "64" } else { "32" };
+    let endian = if file.is_little_endian() { "LE" } else { "BE" };
+    let names = arch_string(file).ok().flatten().map(|arch| extensions(&arch)).unwrap_or_default();
     let has = |name: &str| names.iter().any(|n| n == name);
+    // Andes' own instructions; its 64-bit cores have no language.
+    if has("xandes") && !file.is_64() && file.is_little_endian() {
+        return Ok(Some(ANDES.to_string()));
+    }
     if !has("zcmp") && !has("zcmt") {
-        return Ok(None);
+        let thead = names.iter().any(|n| n.starts_with("xthead")) || thead_compiler(file);
+        return Ok(thead.then(|| format!("RISCV:{endian}:{size}:XThead:gcc")));
     }
     if has("zcd") || (has("c") && (has("d") || has("g") || has("q"))) {
         return Err("Tag_RISCV_arch declares both Zcmp/Zcmt and Zcd");
     }
-    let size = if file.is_64() { "64" } else { "32" };
-    let endian = if file.is_little_endian() { "LE" } else { "BE" };
     Ok(Some(format!("RISCV:{endian}:{size}:Zcmp:gcc")))
 }
 
 pub fn language_ids() -> Vec<String> {
-    vec!["RISCV:LE:32:Zcmp:gcc".to_string(), "RISCV:LE:64:Zcmp:gcc".to_string()]
+    ["RISCV:LE:32:Zcmp:gcc", "RISCV:LE:64:Zcmp:gcc", "RISCV:LE:32:XThead:gcc", "RISCV:LE:64:XThead:gcc", ANDES].map(String::from).to_vec()
 }
 
 #[cfg(test)]
@@ -220,6 +234,27 @@ mod tests {
                 let bytes = elf(elf64, &[(b".riscv.attributes", attributes(arch))]);
                 assert_eq!(select(&bytes), Ok(Some(id.to_string())), "{arch}");
             }
+        }
+    }
+
+    #[test]
+    fn xandes_selects_the_andestar_language() {
+        let arch = attributes("rv32i2p0_m2p0_a2p0_c2p0_xandes5p0");
+        assert_eq!(select(&elf(false, &[(b".riscv.attributes", arch.clone())])), Ok(Some(ANDES.to_string())));
+        assert_eq!(select(&elf(true, &[(b".riscv.attributes", arch)])), Ok(None));
+    }
+
+    #[test]
+    fn a_thead_extension_or_compiler_selects_its_language() {
+        for arch in ["rv64i2p0_m2p0_c2p0_xthead2p0", "rv64imafdc_xtheadc", "rv64gc_xtheadba1p0_xtheadbb1p0"] {
+            let bytes = elf(true, &[(b".riscv.attributes", attributes(arch))]);
+            assert_eq!(select(&bytes), Ok(Some("RISCV:LE:64:XThead:gcc".to_string())), "{arch}");
+        }
+        let plain = attributes("rv32i2p0_m2p0_a2p0_f2p0_c2p0");
+        for (compiler, id) in [("(T-HEAD RISCV Tools V1.10.2) 8.4.0", Some("RISCV:LE:32:XThead:gcc")), ("(GNU) 13.2.0", None)] {
+            let comment = format!("GCC: {compiler}\0").into_bytes();
+            let bytes = elf(false, &[(b".riscv.attributes", plain.clone()), (b".comment", comment)]);
+            assert_eq!(select(&bytes), Ok(id.map(String::from)), "{compiler}");
         }
     }
 

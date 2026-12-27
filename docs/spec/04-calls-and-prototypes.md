@@ -4234,7 +4234,7 @@ The (kuna) `returnpair` gate intercepts this join — §4.4.
 A wider heritaged register range can contain several separate output entries.
 On a model whose four-byte register pair returns the high word first
 (`kuna_bejoin`'s `wide_pair`: 32-bit SPARC, PowerPC, MIPS and ARM big-endian, and
-ARCompact big-endian, whose compiler spec states the pair as one joined entry),
+ARCompact big-endian and OpenRISC, whose compiler specs state the pair as one joined entry),
 `Heritage::guard_returns_overlapping` keeps the extra entries as inactive
 candidates instead of dropping their bytes or treating the range alone as
 evidence that the caller returns every word. Every other model keeps
@@ -4268,6 +4268,12 @@ registers is not a return. The ABI supplies the join order. Explicit
 caller outputs and competing output classes are unchanged. Provenance rejects
 single-word truncations that move a different word into the return storage,
 including the SPARC register-window controls in the regression.
+
+(kuna) Without `l.cmov` GCC makes the carry of an OpenRISC 64-bit sum with a branch, `l.sfltu
+r12,a; l.bf; l.ori r11,r0,1; l.movhi r11,0`. The comparison that reads the low word is then no
+part of the high one, so a path whose low word is a sum or difference that such a comparison
+tests against one of its terms returns one wide value, and fits one where its high word is a
+literal (`kuna_bejoin/evidence.rs (branched_carry)`).
 
 This does not prove an unknown caller's C return width from its callee's width.
 On a high-first ABI, returning the whole result and returning only its high

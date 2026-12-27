@@ -172,6 +172,7 @@ pub(super) enum Isa {
     Sparc,
     Arm { little: bool },
     Arc,
+    Or1k,
 }
 
 impl Isa {
@@ -187,6 +188,7 @@ impl Isa {
             ("MIPS", "BE") => Some(Isa::Mips),
             ("sparc", "BE") => Some(Isa::Sparc),
             ("ARCompact", "BE") => Some(Isa::Arc),
+            ("OpenRISC", "BE") => Some(Isa::Or1k),
             ("ARM", "BE") => Some(Isa::Arm { little: false }),
             ("ARM", "LEBE") => Some(Isa::Arm { little: true }),
             _ => None,
@@ -215,6 +217,7 @@ impl Isa {
                     Isa::Mips => mips(site, w),
                     Isa::Sparc => sparc(site, w),
                     Isa::Arm { .. } => a32(site, w),
+                    Isa::Or1k => or1k(site, w),
                     Isa::Arc => None,
                 };
                 out.extend(target.map(|t| (t, site)));
@@ -271,6 +274,11 @@ pub(super) fn mips(site: u64, w: u32) -> Option<u64> {
 /// SPARC `call`.
 pub(super) fn sparc(site: u64, w: u32) -> Option<u64> {
     (w >> 30 == 1).then(|| (site as i64).wrapping_add(sext((w as u64) << 2, 32)) as u64 & M32)
+}
+
+/// OpenRISC `l.jal`.
+pub(super) fn or1k(site: u64, w: u32) -> Option<u64> {
+    (w >> 26 == 1).then(|| (site as i64).wrapping_add(sext((u64::from(w) & 0x03ff_ffff) << 2, 28)) as u64 & M32)
 }
 
 /// ARCompact `bl<cc>` (21 bits) and `bl` (25 bits), counted from the word of the call.

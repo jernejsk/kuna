@@ -6,7 +6,9 @@
 @include "riscv.rv32m.sinc"
 @include "riscv.rv32b.sinc"
 @include "riscv.rv32p.sinc"
-@include "riscv.rv32k.sinc"
+@ifndef ANDES
+@include "riscv.rv32k.sinc"    # a draft encoding, in the space of custom-1
+@endif
 
 @if FPSIZE == "32" || FPSIZE == "64" || FPSIZE == "128"
 @include "riscv.rv32f.sinc"

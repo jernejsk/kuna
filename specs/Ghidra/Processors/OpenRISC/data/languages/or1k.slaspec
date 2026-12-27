@@ -1,0 +1,223 @@
+# OpenRISC 1000, 32-bit (ORBIS32 and ORFPX32), written from the OpenRISC 1000 architecture
+# manual 1.3. Instructions and data are big-endian. A jump or branch executes the
+# instruction behind it first.
+
+define endian=big;
+define alignment=4;
+define space ram type=ram_space size=4 default;
+define space register type=register_space size=4;
+# Special purpose registers, 32 bits each, by number.
+define space spr type=ram_space size=2 wordsize=4;
+
+define register offset=0 size=4 [ r0 sp fp r3 r4 r5 r6 r7 r8 lr r10 r11 r12 r13 r14 r15 r16 r17 r18 r19 r20 r21 r22 r23 r24 r25 r26 r27 r28 r29 r30 r31 ];
+define register offset=0x80 size=4 [ pc ];
+define register offset=0x84 size=1 [ F CY OV ];
+
+define spr offset=0x0020 size=4 [ EPCR0 ];
+define spr offset=0x2801 size=4 [ MACLO MACHI ];
+
+define token insn (32)
+	op      = (26,31)
+	op2431  = (24,31)
+	op1631  = (16,31)
+	all     = (0,31)
+	n26     = (0,25) signed
+	rDx     = (21,25)
+	rAx     = (16,20)
+	rBx     = (11,15)
+	dnum    = (21,25)
+	anum    = (16,20)
+	bnum    = (11,15)
+	cc      = (21,25)
+	bit16   = (16,16)
+	z1720   = (17,20)
+	z0010   = (0,10)
+	z1125   = (11,25)
+	z1625   = (16,25)
+	z0410   = (4,10)
+	z1015   = (10,15)
+	z0815   = (8,15)
+	z0007   = (0,7)
+	z1010   = (10,10)
+	z0405   = (4,5)
+	imm16   = (0,15)
+	simm16  = (0,15) signed
+	z0015   = (0,15)
+	immhi   = (21,25) signed
+	uimmhi  = (21,25)
+	immlo   = (0,10)
+	shop    = (6,7)
+	shamt   = (0,5)
+	aluhi   = (8,9)
+	alumid  = (6,7)
+	alulo   = (0,3)
+	fop     = (0,7)
+	macop   = (0,3)
+;
+
+attach variables [ rDx rAx rBx ] [ r0 sp fp r3 r4 r5 r6 r7 r8 lr r10 r11 r12 r13 r14 r15 r16 r17 r18 r19 r20 r21 r22 r23 r24 r25 r26 r27 r28 r29 r30 r31 ];
+
+# r0 holds zero by convention, which every compiler relies on.
+rA: rAx is rAx { export rAx; }
+rA: "r0" is anum=0 { export 0:4; }
+rB: rBx is rBx { export rBx; }
+rB: "r0" is bnum=0 { export 0:4; }
+rD: rDx is rDx { export rDx; }
+rD: "r0" is dnum=0 { local ignored:4 = 0; export ignored; }
+
+target: dest is n26 [ dest = inst_start + n26 * 4; ] { export *[ram]:4 dest; }
+simm: simm16 is simm16 { export *[const]:4 simm16; }
+uimm: imm16 is imm16 { export *[const]:4 imm16; }
+addr: simm16(rA) is simm16 & rA { local ea:4 = rA + simm16; export ea; }
+addr: simm16(rA) is simm16 & rA & z0015=0 { export rA; }
+saddr: val(rA) is immhi & immlo & rA [ val = (immhi << 11) | immlo; ] { local ea:4 = rA + val; export ea; }
+saddr: val(rA) is rA & uimmhi=0 & z0010=0 [ val = 0; ] { export rA; }
+
+# The register whose number is rA | K.
+mfspr: K is rA & imm16 [ K = imm16 + 0; ] { local at:4 = rA | K; local n:2 = at:2; export *[spr]:4 n; }
+mfspr: K is anum=0 & imm16 [ K = imm16 + 0; ] { export *[spr]:4 K; }
+mtspr: K is rA & uimmhi & immlo [ K = (uimmhi << 11) | immlo; ] { local at:4 = rA | K; local n:2 = at:2; export *[spr]:4 n; }
+mtspr: K is anum=0 & uimmhi & immlo [ K = (uimmhi << 11) | immlo; ] { export *[spr]:4 K; }
+
+define pcodeop syscall;
+define pcodeop trap;
+define pcodeop msync;
+define pcodeop psync;
+define pcodeop csync;
+define pcodeop nopcode;
+define pcodeop store_conditional;
+define pcodeop load_reserved;
+define pcodeop round;
+
+:l.j target is op=0x00 & target { delayslot(1); goto target; }
+:l.jal target is op=0x01 & target { lr = inst_start + 8; delayslot(1); call target; }
+:l.bnf target is op=0x03 & target { local taken:1 = F == 0; delayslot(1); if (taken) goto target; }
+:l.bf target is op=0x04 & target { local taken:1 = F != 0; delayslot(1); if (taken) goto target; }
+:l.jr rB is op=0x11 & z1625=0 & z0010=0 & rB { local to:4 = rB; delayslot(1); goto [to]; }
+:l.jr rB is op=0x11 & z1625=0 & z0010=0 & rB & bnum=9 { local to:4 = rB; delayslot(1); return [to]; }
+:l.jalr rB is op=0x12 & z1625=0 & z0010=0 & rB { local to:4 = rB; lr = inst_start + 8; delayslot(1); call [to]; }
+:l.rfe is all=0x24000000 { return [EPCR0]; }
+
+# `l.nop K` is a hint to a simulator.
+:l.nop imm16 is op2431=0x15 & imm16 { }
+:l.sys imm16 is op1631=0x2000 & imm16 { syscall(imm16:4); }
+:l.trap imm16 is op1631=0x2100 & imm16 { trap(imm16:4); }
+:l.msync is all=0x22000000 { msync(); }
+:l.psync is all=0x22800000 { psync(); }
+:l.csync is all=0x23000000 { csync(); }
+
+:l.movhi rD, imm16 is op=0x06 & z1720=0 & bit16=0 & rD & imm16 { rD = imm16 << 16; }
+:l.macrc rD is op=0x06 & z1720=0 & bit16=1 & imm16=0 & rD { rD = MACLO; MACLO = 0; MACHI = 0; }
+:l.mfspr rD, rA, mfspr is op=0x2d & rD & rA & mfspr { rD = mfspr; }
+:l.mtspr rA, rB, mtspr is op=0x30 & rA & rB & mtspr { mtspr = rB; }
+
+:l.lwz rD, addr is op=0x21 & rD & addr { rD = *addr; }
+:l.lws rD, addr is op=0x22 & rD & addr { rD = *addr; }
+:l.lbz rD, addr is op=0x23 & rD & addr { rD = zext(*:1 addr); }
+:l.lbs rD, addr is op=0x24 & rD & addr { rD = sext(*:1 addr); }
+:l.lhz rD, addr is op=0x25 & rD & addr { rD = zext(*:2 addr); }
+:l.lhs rD, addr is op=0x26 & rD & addr { rD = sext(*:2 addr); }
+:l.lwa rD, addr is op=0x1b & rD & addr { load_reserved(addr); rD = *addr; }
+:l.sw saddr, rB is op=0x35 & saddr & rB { *saddr = rB; }
+:l.sb saddr, rB is op=0x36 & saddr & rB { *:1 saddr = rB:1; }
+:l.sh saddr, rB is op=0x37 & saddr & rB { *:2 saddr = rB:2; }
+:l.swa saddr, rB is op=0x33 & saddr & rB {
+	F = store_conditional(saddr);
+	if (F == 0) goto inst_next;
+	*saddr = rB;
+}
+
+macro addflags(a, b) {
+	CY = carry(a, b);
+	OV = scarry(a, b);
+}
+
+:l.addi rD, rA, simm is op=0x27 & rD & rA & simm { local a:4 = rA; addflags(a, simm); rD = a + simm; }
+:l.addic rD, rA, simm is op=0x28 & rD & rA & simm {
+	local a:4 = rA; local c:4 = zext(CY); local s:4 = a + simm;
+	CY = carry(a, simm) || carry(s, c); OV = scarry(a, simm) ^^ scarry(s, c); rD = s + c;
+}
+:l.andi rD, rA, uimm is op=0x29 & rD & rA & uimm { rD = rA & uimm; }
+:l.ori rD, rA, uimm is op=0x2a & rD & rA & uimm { rD = rA | uimm; }
+:l.xori rD, rA, simm is op=0x2b & rD & rA & simm { rD = rA ^ simm; }
+:l.muli rD, rA, simm is op=0x2c & rD & rA & simm { rD = rA * simm; }
+
+:l.slli rD, rA, shamt is op=0x2e & rD & rA & z0815=0 & shop=0 & shamt { rD = rA << shamt; }
+:l.srli rD, rA, shamt is op=0x2e & rD & rA & z0815=0 & shop=1 & shamt { rD = rA >> shamt; }
+:l.srai rD, rA, shamt is op=0x2e & rD & rA & z0815=0 & shop=2 & shamt { rD = rA s>> shamt; }
+:l.rori rD, rA, shamt is op=0x2e & rD & rA & z0815=0 & shop=3 & shamt { rD = (rA >> shamt) | (rA << ((32 - shamt) & 31)); }
+
+:l.sfeq rA, rB is op=0x39 & cc=0 & rA & rB & z0010=0 { F = rA == rB; }
+:l.sfeqi rA, simm is op=0x2f & cc=0 & rA & simm { F = rA == simm; }
+:l.sfne rA, rB is op=0x39 & cc=1 & rA & rB & z0010=0 { F = rA != rB; }
+:l.sfnei rA, simm is op=0x2f & cc=1 & rA & simm { F = rA != simm; }
+:l.sfgtu rA, rB is op=0x39 & cc=2 & rA & rB & z0010=0 { F = rA > rB; }
+:l.sfgtui rA, simm is op=0x2f & cc=2 & rA & simm { F = rA > simm; }
+:l.sfgeu rA, rB is op=0x39 & cc=3 & rA & rB & z0010=0 { F = rA >= rB; }
+:l.sfgeui rA, simm is op=0x2f & cc=3 & rA & simm { F = rA >= simm; }
+:l.sfltu rA, rB is op=0x39 & cc=4 & rA & rB & z0010=0 { F = rA < rB; }
+:l.sfltui rA, simm is op=0x2f & cc=4 & rA & simm { F = rA < simm; }
+:l.sfleu rA, rB is op=0x39 & cc=5 & rA & rB & z0010=0 { F = rA <= rB; }
+:l.sfleui rA, simm is op=0x2f & cc=5 & rA & simm { F = rA <= simm; }
+:l.sfgts rA, rB is op=0x39 & cc=10 & rA & rB & z0010=0 { F = rA s> rB; }
+:l.sfgtsi rA, simm is op=0x2f & cc=10 & rA & simm { F = rA s> simm; }
+:l.sfges rA, rB is op=0x39 & cc=11 & rA & rB & z0010=0 { F = rA s>= rB; }
+:l.sfgesi rA, simm is op=0x2f & cc=11 & rA & simm { F = rA s>= simm; }
+:l.sflts rA, rB is op=0x39 & cc=12 & rA & rB & z0010=0 { F = rA s< rB; }
+:l.sfltsi rA, simm is op=0x2f & cc=12 & rA & simm { F = rA s< simm; }
+:l.sfles rA, rB is op=0x39 & cc=13 & rA & rB & z0010=0 { F = rA s<= rB; }
+:l.sflesi rA, simm is op=0x2f & cc=13 & rA & simm { F = rA s<= simm; }
+
+:l.add rD, rA, rB is op=0x38 & z1010=0 & z0405=0 & aluhi=0 & alumid=0 & alulo=0 & rD & rA & rB { local a:4 = rA; local b:4 = rB; addflags(a, b); rD = a + b; }
+:l.addc rD, rA, rB is op=0x38 & z1010=0 & z0405=0 & aluhi=0 & alumid=0 & alulo=1 & rD & rA & rB { local a:4 = rA; local b:4 = rB; local c:4 = zext(CY); local s:4 = a + b; CY = carry(a, b) || carry(s, c); OV = scarry(a, b) ^^ scarry(s, c); rD = s + c; }
+:l.sub rD, rA, rB is op=0x38 & z1010=0 & z0405=0 & aluhi=0 & alumid=0 & alulo=2 & rD & rA & rB { local a:4 = rA; local b:4 = rB; CY = a < b; OV = sborrow(a, b); rD = a - b; }
+:l.and rD, rA, rB is op=0x38 & z1010=0 & z0405=0 & aluhi=0 & alumid=0 & alulo=3 & rD & rA & rB { rD = rA & rB; }
+:l.or rD, rA, rB is op=0x38 & z1010=0 & z0405=0 & aluhi=0 & alumid=0 & alulo=4 & rD & rA & rB { rD = rA | rB; }
+:l.xor rD, rA, rB is op=0x38 & z1010=0 & z0405=0 & aluhi=0 & alumid=0 & alulo=5 & rD & rA & rB { rD = rA ^ rB; }
+:l.mul rD, rA, rB is op=0x38 & z1010=0 & z0405=0 & aluhi=3 & alumid=0 & alulo=6 & rD & rA & rB { rD = rA * rB; }
+:l.mulu rD, rA, rB is op=0x38 & z1010=0 & z0405=0 & aluhi=3 & alumid=0 & alulo=11 & rD & rA & rB { rD = rA * rB; }
+:l.muld rA, rB is op=0x38 & z1010=0 & z0405=0 & aluhi=3 & alumid=0 & alulo=7 & rA & rB { local p:8 = sext(rA) * sext(rB); MACLO = p:4; MACHI = p(4); }
+:l.muldu rA, rB is op=0x38 & z1010=0 & z0405=0 & aluhi=3 & alumid=0 & alulo=13 & rA & rB { local p:8 = zext(rA) * zext(rB); MACLO = p:4; MACHI = p(4); }
+:l.div rD, rA, rB is op=0x38 & z1010=0 & z0405=0 & aluhi=3 & alumid=0 & alulo=9 & rD & rA & rB { rD = rA s/ rB; }
+:l.divu rD, rA, rB is op=0x38 & z1010=0 & z0405=0 & aluhi=3 & alumid=0 & alulo=10 & rD & rA & rB { rD = rA / rB; }
+:l.sll rD, rA, rB is op=0x38 & z1010=0 & z0405=0 & aluhi=0 & alumid=0 & alulo=8 & rD & rA & rB { rD = rA << (rB & 31); }
+:l.srl rD, rA, rB is op=0x38 & z1010=0 & z0405=0 & aluhi=0 & alumid=1 & alulo=8 & rD & rA & rB { rD = rA >> (rB & 31); }
+:l.sra rD, rA, rB is op=0x38 & z1010=0 & z0405=0 & aluhi=0 & alumid=2 & alulo=8 & rD & rA & rB { rD = rA s>> (rB & 31); }
+:l.ror rD, rA, rB is op=0x38 & z1010=0 & z0405=0 & aluhi=0 & alumid=3 & alulo=8 & rD & rA & rB { local n:4 = rB & 31; rD = (rA >> n) | (rA << ((32 - n) & 31)); }
+:l.exths rD, rA is op=0x38 & z1010=0 & z0405=0 & aluhi=0 & alumid=0 & alulo=12 & rD & rA & bnum=0 { rD = sext(rA:2); }
+:l.extbs rD, rA is op=0x38 & z1010=0 & z0405=0 & aluhi=0 & alumid=1 & alulo=12 & rD & rA & bnum=0 { rD = sext(rA:1); }
+:l.exthz rD, rA is op=0x38 & z1010=0 & z0405=0 & aluhi=0 & alumid=2 & alulo=12 & rD & rA & bnum=0 { rD = rA & 0xffff; }
+:l.extbz rD, rA is op=0x38 & z1010=0 & z0405=0 & aluhi=0 & alumid=3 & alulo=12 & rD & rA & bnum=0 { rD = rA & 0xff; }
+:l.extws rD, rA is op=0x38 & z1010=0 & z0405=0 & aluhi=0 & alumid=0 & alulo=13 & rD & rA & bnum=0 { rD = rA; }
+:l.extwz rD, rA is op=0x38 & z1010=0 & z0405=0 & aluhi=0 & alumid=1 & alulo=13 & rD & rA & bnum=0 { rD = rA; }
+:l.cmov rD, rA, rB is op=0x38 & z1010=0 & z0405=0 & aluhi=0 & alumid=0 & alulo=14 & rD & rA & rB { local v:4 = rB; if (F == 0) goto <no>; v = rA; <no> rD = v; }
+:l.ff1 rD, rA is op=0x38 & z1010=0 & z0405=0 & aluhi=0 & alumid=0 & alulo=15 & rD & rA & bnum=0 { local a:4 = rA; rD = (32 - lzcount(a & -a)) * zext(a != 0); }
+:l.fl1 rD, rA is op=0x38 & z1010=0 & z0405=0 & aluhi=1 & alumid=0 & alulo=15 & rD & rA & bnum=0 { rD = 32 - lzcount(rA); }
+
+macro accumulate(product) {
+	local sum:8 = ((zext(MACHI) << 32) | zext(MACLO)) + product;
+	MACLO = sum:4;
+	MACHI = sum(4);
+}
+:l.mac rA, rB is op=0x31 & dnum=0 & z0410=0 & macop=1 & rA & rB { accumulate(sext(rA) * sext(rB)); }
+:l.msb rA, rB is op=0x31 & dnum=0 & z0410=0 & macop=2 & rA & rB { accumulate(-(sext(rA) * sext(rB))); }
+:l.macu rA, rB is op=0x31 & dnum=0 & z0410=0 & macop=3 & rA & rB { accumulate(zext(rA) * zext(rB)); }
+:l.msbu rA, rB is op=0x31 & dnum=0 & z0410=0 & macop=4 & rA & rB { accumulate(-(zext(rA) * zext(rB))); }
+:l.maci rA, simm is op=0x13 & dnum=0 & rA & simm { accumulate(sext(rA) * sext(simm)); }
+
+# ORFPX32: single precision in general registers.
+
+:lf.add.s rD, rA, rB is op=0x32 & z1010=0 & fop=0 & aluhi=0 & rD & rA & rB { rD = rA f+ rB; }
+:lf.sub.s rD, rA, rB is op=0x32 & z1010=0 & fop=1 & aluhi=0 & rD & rA & rB { rD = rA f- rB; }
+:lf.mul.s rD, rA, rB is op=0x32 & z1010=0 & fop=2 & aluhi=0 & rD & rA & rB { rD = rA f* rB; }
+:lf.div.s rD, rA, rB is op=0x32 & z1010=0 & fop=3 & aluhi=0 & rD & rA & rB { rD = rA f/ rB; }
+:lf.itof.s rD, rA is op=0x32 & bnum=0 & z0010=4 & rD & rA { rD = int2float(rA); }
+# Rounds as FPCSR says, to the nearest by default.
+:lf.ftoi.s rD, rA is op=0x32 & bnum=0 & z0010=5 & rD & rA { rD = trunc(round(rA)); }
+:lf.madd.s rD, rA, rB is op=0x32 & z0010=7 & rD & rA & rB { rD = rD f+ (rA f* rB); }
+:lf.sfeq.s rA, rB is op=0x32 & dnum=0 & z0010=8 & rA & rB { F = rA f== rB; }
+:lf.sfne.s rA, rB is op=0x32 & dnum=0 & z0010=9 & rA & rB { F = rA f!= rB; }
+:lf.sfgt.s rA, rB is op=0x32 & dnum=0 & z0010=10 & rA & rB { F = rA f> rB; }
+:lf.sfge.s rA, rB is op=0x32 & dnum=0 & z0010=11 & rA & rB { F = rA f>= rB; }
+:lf.sflt.s rA, rB is op=0x32 & dnum=0 & z0010=12 & rA & rB { F = rA f< rB; }
+:lf.sfle.s rA, rB is op=0x32 & dnum=0 & z0010=13 & rA & rB { F = rA f<= rB; }

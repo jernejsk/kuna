@@ -1,0 +1,11 @@
+<dwarf>
+	<register_mappings>
+		<register_mapping dwarf="0" ghidra="r0"/>
+		<register_mapping dwarf="1" ghidra="sp" stackpointer="true"/>
+		<register_mapping dwarf="2" ghidra="fp"/>
+		<register_mapping dwarf="3" ghidra="r3" auto_count="6"/> <!-- r3..r8 -->
+		<register_mapping dwarf="9" ghidra="lr"/>
+		<register_mapping dwarf="10" ghidra="r10" auto_count="22"/> <!-- r10..r31 -->
+	</register_mappings>
+	<call_frame_cfa value="0"/>
+</dwarf>

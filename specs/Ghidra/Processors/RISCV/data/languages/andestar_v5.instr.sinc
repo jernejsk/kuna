@@ -25,7 +25,7 @@ simm18_lw: val is sop3131 & op2121 & op1516 & op1719 & op2020 & op2230 [ val = (
 	export *[const]:$(XLEN) val;
 }
 
-simm18_ld: val is sop3131 & op1516 & op1719 & op2020 & op2122 & op2330 [ val = (sop3131<<19) | (op2122<<17) | (op1516<<15) | (op1719<<12) | (op2330<<3); ] {
+simm18_ld: val is sop3131 & op1516 & op1719 & op2020 & op2122 & op2330 [ val = (sop3131<<19) | (op2122<<17) | (op1516<<15) | (op1719<<12) | (op2020<<11) | (op2330<<3); ] {
 	export *[const]:$(XLEN) val;
 }
 
@@ -72,7 +72,7 @@ ra_imm10: dest is sop3131 & op2529 & op0811 [ dest = inst_start + (sop3131 << 10
 
 :bbs rs1,cimm,ra_imm10 is rs1 & cimm & ra_imm10 & op3030=1 & op1214=0b111 & op0707=0 & $(CUSTOM2)
 {
-	tst:1 = (rs1 & (1 << cimm)) == 1;
+	tst:1 = (rs1 & (1 << cimm)) != 0;
 	if (tst) goto ra_imm10;
 }
 
@@ -95,7 +95,7 @@ lsb: "#"^op2025 is op2025 { export *[const]:$(XLEN) op2025; }
 {
 	# msb==0  Rd[LSB] = sext(Rs1[0])
 	shift:$(XLEN) = ($(XLEN)*8-1);
-	val:$(XLEN) = (rs1 & 1 << shift) s>> (shift);
+	val:$(XLEN) = (rs1 << shift) s>> shift;
 	val = val << lsb;
 	rd = val;
 }
