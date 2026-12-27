@@ -168,6 +168,13 @@ fn code_another_function_branches_to_is_no_entry() {
 }
 
 /// Nothing decoded after the symbol, or an entry already there, adds nothing.
+/// `b .` at the entry branches to itself, which is no way in from elsewhere.
+#[test]
+fn an_endless_loop_after_a_symbol_is_an_entry() {
+    let spin = [insn(0x110, FlowKind::UnconditionalBranch, &[0x110])];
+    assert_eq!(run(body().into_iter().chain(spin).collect(), &[]), Ok(0x110));
+}
+
 #[test]
 fn undecoded_or_known_code_is_left_alone() {
     assert_eq!(run(body(), &[]), Err(Guard::NotDecoded));
