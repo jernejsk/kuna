@@ -293,6 +293,7 @@ mod tests {
         assert!(is_known_noreturn_name("exit"));
         assert!(is_known_noreturn_name("_exit"));
         assert!(is_known_noreturn_name("__assert_fail"));
+        assert!(is_known_noreturn_name("__assert_func") && is_known_noreturn_name("__assert2"));
     }
 
     #[test]
