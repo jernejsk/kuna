@@ -26,10 +26,12 @@ pub fn cut_to_tested_byte(data: &mut Funcdata) -> i32 {
             continue;
         }
         let Some(stated) = data.kuna_protoorder_types(fc.get_entry_address()) else { continue };
-        for (slot, ((addr, _), (stated_at, size, ty))) in (1..).zip(storage.iter().zip(&stated.inputs)) {
+        for (slot, ((addr, width), (stated_at, size, ty))) in (1..).zip(storage.iter().zip(&stated.inputs)) {
             let Some(vn) = call.get_in(slot) else { continue };
             let wide = data.vbank().get(vn).is_some_and(|value| value.get_size() > 1 && value.get_nz_mask() > 1);
-            if wide && *size == 1 && ty.get_metatype() == type_metatype::TYPE_BOOL && addr == stated_at && !addr.is_big_endian() {
+            // A big-endian register holds the byte at its end.
+            let same = addr == stated_at || addr.is_big_endian() && addr.justified_contain(*width, stated_at, *size, false) == 0;
+            if wide && *size == 1 && ty.get_metatype() == type_metatype::TYPE_BOOL && same {
                 cuts.push((at as usize, fc.get_op(), slot, vn));
             }
         }
@@ -43,7 +45,11 @@ pub fn cut_to_tested_byte(data: &mut Funcdata) -> i32 {
         let ninputs = data.obank().get(op).map_or(0, |call| call.num_input());
         let spec = data.get_call_specs_mut(at as _);
         let mut storage = spec.final_input_storage().to_vec();
-        storage[slot as usize - 1].1 = 1;
+        let (at, width) = &mut storage[slot as usize - 1];
+        if at.is_big_endian() {
+            *at = &*at + (*width - 1) as i64;
+        }
+        *width = 1;
         spec.set_final_input_storage(storage);
         spec.note_trimmed_input(slot, 1, ninputs, true);
         count += 1;

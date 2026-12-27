@@ -23,8 +23,12 @@ pub fn hold(fc: &mut FuncCallSpecs, data: &mut Funcdata) {
         return;
     }
     let Some(stated) = data.kuna_protoorder_types(&entry) else { return };
-    let trial_at = |fc: &FuncCallSpecs, at: &Address| {
-        (0..fc.active_input().get_num_trials()).find(|&i| fc.active_input().get_trial(i).get_address() == at)
+    // A big-endian register holds a narrow parameter in its last bytes: `char` in `r4` is at `r4+3`.
+    let trial_at = |fc: &FuncCallSpecs, at: &Address, size: int4| {
+        let trials = || (0..fc.active_input().get_num_trials()).map(|i| (i, fc.active_input().get_trial(i)));
+        let last = |trial: &crate::fspec::ParamTrial| at.is_big_endian() && !trial.get_address().is_invalid()
+            && trial.get_address().justified_contain(trial.get_size(), at, size, false) == 0;
+        trials().find(|(_, trial)| trial.get_address() == at).or_else(|| trials().find(|(_, trial)| last(trial))).map(|(i, _)| i)
     };
     // Each place to fill: its trial if there is one, and whether the callee reads it.
     let mut gaps: Vec<(Address, Option<int4>, bool)> = Vec::new();
@@ -40,7 +44,8 @@ pub fn hold(fc: &mut FuncCallSpecs, data: &mut Funcdata) {
         if saves && on_stack(at) || !stated.arity_sound && stated.spilled.contains(at) {
             break;
         }
-        let found = trial_at(fc, at);
+        let found = trial_at(fc, at, *size);
+        let home = &found.map_or_else(|| at.clone(), |i| fc.active_input().get_trial(i).get_address().clone());
         if let Some(trial) = found.map(|i| fc.active_input().get_trial(i)) {
             if trial.is_active() || trial.is_forwarded() {
                 taken.append(&mut gaps);
@@ -58,16 +63,19 @@ pub fn hold(fc: &mut FuncCallSpecs, data: &mut Funcdata) {
             let trials = || (0..fc.active_input().get_num_trials()).map(|i| fc.active_input().get_trial(i));
             let behind = stated.inputs.iter().skip_while(|(place, _, _)| place != at).skip(1);
             !trials().any(|trial| crate::p4_calls::kuna_entryreads::overlaps(&[(trial.get_address().clone(), trial.get_size())], at, *size))
-                && !behind.filter_map(|(place, _, _)| Some((place, trial_at(fc, place)?))).any(|(place, i)| given(i).is_some_and(|vn| vn.is_input() && vn.get_addr() == place))
+                && !behind.filter_map(|(place, size, _)| Some((place, trial_at(fc, place, *size)?))).any(|(place, i)| given(i).is_some_and(|vn| vn.is_input() && vn.get_addr() == place))
         };
-        if never_taken(data, &entry, at, *size) || (upper || stated.unread.contains(at)) && (found.is_some() || vacant()) {
+        // A register that is the result too is read where a path returns it as it came:
+        // `id(x)` is a bare return. The finished body names it as a parameter it uses.
+        let returned = !stated.unread.contains(at) && fc.proto().model().possible_output_param(at, *size);
+        if !returned && never_taken(data, &entry, at, *size) || (!returned && upper || stated.unread.contains(at)) && (found.is_some() || vacant()) {
             gaps.push((at.clone(), found, false));
             continue;
         }
         // Written by the caller, and read by the callee: other uses of the value are no
         // reason against the argument.
         let written = found.map(|i| fc.active_input().get_trial(i)).filter(|trial| !trial.is_unref() && trial.get_slot() > 0).is_some_and(|trial| {
-            data.obank().get(fc.get_op()).and_then(|call| call.get_in(trial.get_slot())).and_then(|vn| data.vbank().get(vn)).is_some_and(|vn| set(data, vn, at) || vn.is_constant() && !trial.is_definitely_not_used() || passed_elsewhere(data, fc, vn, at) || vn.is_input() && vn.get_addr() == at && (own_parameter(data, vn) || moved_to_call(data, vn, at)) || data.kuna_cleared_for(fc.get_op(), at))
+            data.obank().get(fc.get_op()).and_then(|call| call.get_in(trial.get_slot())).and_then(|vn| data.vbank().get(vn)).is_some_and(|vn| set(data, vn, home) || vn.is_constant() && !trial.is_definitely_not_used() || passed_elsewhere(data, fc, vn, home) || vn.is_input() && vn.get_addr() == home && (own_parameter(data, vn) || moved_to_call(data, vn, home)) || data.kuna_cleared_for(fc.get_op(), home))
         });
         // A list that fills the registers may be a variadic's, which stores them all.
         // A slot that the caller filled and the callee computes with is an argument, however many
@@ -80,7 +88,7 @@ pub fn hold(fc: &mut FuncCallSpecs, data: &mut Funcdata) {
         // gcc -Os reserves stack with `push {r0, r1, r4, lr}`, whatever `r1` holds.
         let stacked = data.kuna_callee_entry_dead(&entry).is_some_and(|callee| callee.stores_below_another(at, *size));
         let computes = pushed || stated.arity_sound || stated.computed.contains(at) || data.kuna_callee_entry_dead(&entry).is_some_and(|callee| callee.consumes_low_byte(at, *size));
-        let reads = computes && (pushed || crate::p4_calls::kuna_entryreads::callee_takes(data, &entry, at, *size, true)
+        let reads = returned && !stacked || computes && (pushed || crate::p4_calls::kuna_entryreads::callee_takes(data, &entry, at, *size, true)
             || stated.computed.contains(at) || stated.arity_sound && (stated.idle.contains(at) && !stacked || crate::p4_calls::kuna_entryreads::overlaps(&stated.reads, at, *size)));
         if !written || !reads {
             break;

@@ -329,8 +329,8 @@ fn stated_width_any(data: &Funcdata, fc: &FuncCallSpecs, addr: &Address, size: i
     let (stated_size, stated_type) = stated
         .inputs
         .iter()
-        .find(|(a, _, _)| a == addr)
-        .map(|(_, s, t)| (*s, t))?;
+        .find(|(a, s, _)| a == addr || in_last_bytes(a, *s, addr, size))
+        .map(|(a, s, t)| (if a == addr { *s } else { size }, t))?;
     if crate::kuna_armfloatargs::partial_float(data, stated_size, stated_type, size) {
         return None;
     }
@@ -604,6 +604,12 @@ fn stated_registers(data: &Funcdata, proto: &crate::fspec::FuncProto, entry: &Ad
         return Some(out);
     }
     Some(data.kuna_protoorder_types(entry)?.inputs.iter().map(|(a, _, _)| a.clone()).collect())
+}
+
+/// Is `[at, at+size)` a `char` or `short` parameter in the big-endian register, or its
+/// `int` part, `[register, +width)`, which holds it in its last bytes?
+fn in_last_bytes(at: &Address, size: int4, register: &Address, width: int4) -> bool {
+    at.is_big_endian() && size < width.min(4) && is_register(at) && register.justified_contain(width, at, size, false) == 0
 }
 
 /// Does `[addr, addr+size)` hold nothing a call takes but something it gives
@@ -1449,7 +1455,11 @@ fn claim_untouched_registers_mode(data: &mut Funcdata, pass: ClaimPass) {
                 );
                 list
             }
-            Some(s) => s.inputs.iter().map(|(a, sz, _)| (a.clone(), *sz)).collect(),
+            Some(s) => {
+                let registers = general_arg_registers(proto.model());
+                let whole = |a: &Address, sz: int4| registers.iter().map(|(r, n)| (r + i64::from((*n - 4).max(0)), (*n).min(4))).find(|(r, n)| in_last_bytes(a, sz, r, *n));
+                s.inputs.iter().map(|(a, sz, _)| whole(a, *sz).unwrap_or_else(|| (a.clone(), *sz))).collect()
+            }
             None => match body_registers(data, proto, &entry, op) {
                 Some(run) => run,
                 None => continue,
