@@ -341,6 +341,10 @@ pub fn pointer_entry_seeds(
     // bytes beside a stub's Thumb entry decode and run into the entry.
     let stubs = crate::loader::elf_plt::arm_thumb_entries(file);
     sites.retain(|&target, _| !crate::loader::elf_plt::beside_arm_thumb_entry(&stubs, target));
+    // An offset in A32 code decodes as `andeq pc,..`, a computed jump: a word that code
+    // loads as a constant is data, whatever else holds its address.
+    let literals = literal_words(listing);
+    sites.retain(|target, _| !literals.contains(target));
     let mut decoder = GapDecoder::new(translate, code_space, exec_ranges);
     let mut accepted: BTreeSet<u64> = BTreeSet::new();
     let mut claimed: BTreeSet<u64> = BTreeSet::new();
@@ -355,6 +359,15 @@ pub fn pointer_entry_seeds(
     }
 
     accepted.into_iter().collect()
+}
+
+/// The words that decoded instructions load at a fixed address, `ldr r0,[0x8000200]`.
+fn literal_words(listing: &Listing) -> BTreeSet<u64> {
+    listing
+        .instructions()
+        .filter(|(_, insn)| insn.mnemonic.as_str().starts_with("ldr"))
+        .filter_map(|(_, insn)| super::kuna_poolentry::absolute_literal_target(&insn.operands))
+        .collect()
 }
 
 /// Ghidra's `AddressTableAnalyzer` default minimum pointer value: a smaller

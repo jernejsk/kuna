@@ -13,7 +13,8 @@
 //! symbol and at the section's end (a linker moves an exported Thumb function's
 //! symbol onto its A32 interworking stub and keeps the function's size). Past
 //! the extent the Thumb mode resumes, as the Thumb symbol's paint gave it
-//! before, so unsymbolized Thumb code after an A32 function keeps its mode. A
+//! before, so unsymbolized Thumb code after an A32 function keeps its mode, except in
+//! a section whose bytes are A32 code ([`crate::analyzers::entry::kuna_armbasemode`]). A
 //! symbol with size 0 says nothing about its extent and is skipped, and an
 //! image whose function symbols are all even keeps the language default it
 //! already has.
@@ -95,6 +96,8 @@ pub fn arm_func_mode_paints(file: &object::File) -> Vec<ContextPaint> {
     let little = file.is_little_endian()
         || matches!(file.flags(), object::FileFlags::Elf { e_flags, .. } if e_flags & EF_ARM_BE8 != 0);
     let noreturn = super::noreturn::known_noreturn_addrs(file);
+    let sections = crate::analyzers::entry::kuna_armbasemode::base_modes(file);
+    let a32_section = |at: u64| sections.iter().any(|s| s.2 == 0 && (s.0..s.1).contains(&at));
     let mut paints = Vec::new();
     for (addr, (end, limit, index)) in arm.into_iter().filter(|(addr, (end, ..))| end > addr) {
         let end = file
@@ -103,7 +106,7 @@ pub fn arm_func_mode_paints(file: &object::File) -> Vec<ContextPaint> {
             .and_then(|section| Some((section.address(), section.data().ok()?)))
             .map_or(end, |(base, data)| a32_reach(data, base, little, addr, end, limit, &noreturn));
         paints.push(ContextPaint { addr, end: Some(end), var: TMODE, value: 0 });
-        if end < next_start(addr) {
+        if end < next_start(addr) && !a32_section(end) {
             paints.push(ContextPaint { addr: end, end: None, var: TMODE, value: 1 });
         }
     }

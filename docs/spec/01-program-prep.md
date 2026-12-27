@@ -9537,6 +9537,21 @@ named before it: `crackme0x04` lists tool `LD`, and the three built for macOS
 COFF target, which is also why neither parity corpus can observe it in either
 direction: both are symbol-less ELF bytechunks.
 
+(kuna) **The instruction set of a stripped ARM section**
+(`decompiler/crates/kuna-analysis/src/analyzers/entry/kuna_armbasemode.rs (base_modes)`,
+always on). The point paint of a Thumb function that only a pointer or a dynamic symbol
+names fills up to the next stated mode. That suits a Thumb program, except for the code in
+front of its first such function, and is wrong in an A32 program behind a C runtime built
+for Thumb, whose `_start` and `.init_array` functions come first: all of its code read as
+Thumb. A linked ARM ELF without mapping symbols is therefore decided section by section,
+by the share of its words that start with the condition `al`: at least half in A32 code,
+at most 35% in Thumb code (over 249 images it was 55% to 99% and 1% to 30%); any other
+share decides nothing. A Thumb section is Thumb from its start. In an A32 one the paint of a Thumb
+function ends where A32 code resumes, five of eight words with that condition, and
+`armfuncmode` does not turn Thumb back on behind an A32 symbol. The Listing walk
+(`armwalkmode`) carries the mode of a decided section from an entry whose mode nothing
+states, where the context database agrees.
+
 (kuna) **The non-PIE ARM crt1 entry** (`armlibcmain`, always on, DIV-132;
 `decompiler/crates/kuna-analysis/src/analyzers/entry/kuna_armlibcmain.rs
 (ArmLibcMainPass)`) is oracle 4's question again on the container that answers it
@@ -9569,7 +9584,9 @@ form, `ldr r0,[pc,#imm]` whose pool word IS `main`'s address; and the GOT-indexe
 form a modern `-no-pie` link supplies, `ldr r0,[pc,#imm]` followed by
 `ldr r0,[rN,r0]`, where the pool word is a `.got`-relative offset and the slot at
 `.got + off` holds `main` — written by the linker, with no dynamic relocation to
-find it by. The GOT base is taken to be the `.got` section address, the same
+find it by. A `_start` built for Thumb has the same shapes in Thumb code, and is read
+the same way, in a PIE too where the init and fini functions come from the GOT beside
+`main` and leave oracle 4 three candidates; the pointer's bit 0 paints a Thumb `main`. The GOT base is taken to be the `.got` section address, the same
 invariant oracle 4's PIE path already relies on rather than simulating the
 two-load-plus-add base computation.
 
@@ -11657,7 +11674,8 @@ cannot see and a real user pays in full. With the option on, a target is instead
 admitted on **containment** evidence: no word referencing it may overlap a decoded
 instruction (such a word is an instruction's operand bytes read four-aligned, not a
 table slot), and none may lie in the same discovered function as the target itself
-(that pairing *is* the switch table). The length floor is replaced by a
+(that pairing *is* the switch table). On ARM a word that some decoded instruction loads as a literal is no target either: a
+small offset in an A32 pool decodes as `andeq pc,..`, a computed jump. The length floor is replaced by a
 terminating-routine check — the same speculative walk, accepting when it reaches a
 clean `RET`/computed jump or a call into discovered code with no undecodable byte,
 no flow out of the image and no escape into another dark region, with no minimum

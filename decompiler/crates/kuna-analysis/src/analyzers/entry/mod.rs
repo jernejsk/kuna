@@ -91,6 +91,7 @@ use crate::loader::format::FormatKind;
 mod kuna_arrayrelocs;
 pub mod kuna_entrymainproto;
 pub mod kuna_armlibcmain;
+pub(crate) mod kuna_armbasemode;
 pub mod kuna_elfmain;
 pub mod kuna_machomain;
 pub mod kuna_unwindinfo;
@@ -1439,7 +1440,7 @@ fn arm_main_target(file: &object::File, entry: u64) -> Option<u64> {
 /// libc-start `main` pointer carries the Thumb mode bit in bit 0 (`main|1` for a
 /// Thumb function). The caller masks it for the entry VMA; [`thumb_entry_paints`]
 /// inspects it to decide whether to paint `TMode=1`.
-fn arm_main_target_raw(file: &object::File, entry: u64) -> Option<u64> {
+pub(crate) fn arm_main_target_raw(file: &object::File, entry: u64) -> Option<u64> {
     // _start's entry LSB is the Thumb mode bit; the bytes live at the even VMA.
     let start_vma = entry & !1;
     let (sec_addr, data) = section_bytes_containing(file, start_vma)?;
@@ -1482,10 +1483,14 @@ fn arm_main_target_raw(file: &object::File, entry: u64) -> Option<u64> {
         w += 2; // Thumb literal pools are halfword-stepped; align-check gates it.
     }
     if found == 1 {
-        best
-    } else {
-        None
+        return best;
     }
+    // An older crt1 loads the init and fini functions the same way: `main` goes to `r0`.
+    let word = kuna_armlibcmain::main_pool_word(window, entry, file.is_little_endian())?;
+    let at = word.checked_sub(start_vma)? as usize;
+    let off = read_u32(window.get(at..at + 4)?, file.is_little_endian());
+    let target = *rel.get(&got_addr.checked_add(u64::from(off))?)?;
+    in_executable_section(&execs, target & !1).then_some(target)
 }
 
 /// Decode-mode (`TMode`) paints for ARM-discovered Thumb entries — the analog of
@@ -1509,8 +1514,8 @@ pub(crate) fn thumb_entry_paints(file: &object::File) -> Vec<ContextPaint> {
     raw.retain(|&pointer| pointer & 1 == 1);
     raw.sort_unstable();
     raw.dedup();
-    // `end: None` is the point-set shape `arm_markers`/`ArmSymbolAnalyzer` use.
-    out.extend(raw.into_iter().map(|pointer| ContextPaint { addr: pointer & !1, end: None, var: "TMode", value: 1 }));
+    let modes = if raw.is_empty() { Vec::new() } else { kuna_armbasemode::base_modes(file) };
+    out.extend(raw.into_iter().map(|pointer| kuna_armbasemode::paint(file, &modes, pointer & !1)));
     out
 }
 

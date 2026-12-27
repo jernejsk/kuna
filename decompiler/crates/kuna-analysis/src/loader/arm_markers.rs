@@ -120,6 +120,9 @@ pub(crate) fn scan_arm_markers(file: &object::File) -> AnalysisOutput {
         return out;
     }
 
+    let modes = crate::analyzers::entry::kuna_armbasemode::base_modes(file);
+    out.context_paints.extend(crate::analyzers::entry::kuna_armbasemode::section_paints(&modes));
+
     for sym in file.symbols().chain(file.dynamic_symbols()) {
         let Ok(name) = sym.name() else { continue };
         let addr = sym.address();
@@ -147,7 +150,7 @@ pub(crate) fn scan_arm_markers(file: &object::File) -> AnalysisOutput {
         // [`rehomed_thumb_functions`].
         if sym.kind() == SymbolKind::Text && (addr & 1) != 0 {
             let even = addr & !1;
-            out.context_paints.push(ContextPaint { addr: even, end: None, var: TMODE, value: 1 });
+            out.context_paints.push(crate::analyzers::entry::kuna_armbasemode::paint(file, &modes, even));
         }
     }
 

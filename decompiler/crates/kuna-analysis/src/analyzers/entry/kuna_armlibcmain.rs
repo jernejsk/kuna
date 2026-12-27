@@ -41,11 +41,15 @@
 //! argument in `r0`, and the last write to `r0` before that call is by
 //! definition the value the C runtime is being handed as `main`.
 //!
+//! A glibc built for Thumb has the same `_start` in Thumb code (`e_entry` with bit 0
+//! set): `ldr r0,[pc,#imm]`, `ldr.w r0,[rN,r0]` and a `blx` to the stub. The
+//! recovered pointer keeps its mode bit, which paints a Thumb `main`. Oracle 4 asks
+//! [`main_pool_word`] too, where a PIE's `_start` also loads the init and fini
+//! functions from the GOT and the relocations alone leave three candidates.
+//!
 //! ## What it refuses
 //!
-//! - any image that is not a 32-bit ARM ELF, and any Thumb `_start` (`e_entry`
-//!   with bit 0 set) — glibc's ARM crt1 is A32 and the shapes above are A32
-//!   encodings;
+//! - any image that is not a 32-bit ARM ELF;
 //! - an image with no PLT stub named `__libc_start_main` — a static link, or an
 //!   entry point that is not a C runtime, leaves the landmark absent and nothing
 //!   is claimed;
@@ -86,9 +90,13 @@ impl AnalysisPass for ArmLibcMainPass {
 
     fn run(&self, ctx: &AnalysisCtx) -> AnalysisOutput {
         let mut out = AnalysisOutput::default();
-        let Some(vma) = main_vma(ctx.file, ctx.bytes) else {
+        let Some(pointer) = main_pointer(ctx.file, ctx.bytes) else {
             return out;
         };
+        let vma = pointer & !1;
+        if pointer != vma {
+            out.context_paints.push(super::kuna_armbasemode::paint(ctx.file, &super::kuna_armbasemode::base_modes(ctx.file), vma));
+        }
         out.entries.push(vma);
         out.entry_names.push((vma, MAIN.to_string()));
         out
@@ -102,26 +110,110 @@ impl AnalysisPass for ArmLibcMainPass {
 /// Visible to the sibling [`super::kuna_elfmain`], which parks the
 /// `int main(int, char **, char **)` prototype on the name this pass installs.
 pub(super) fn main_vma(file: &object::File, bytes: &[u8]) -> Option<u64> {
+    main_pointer(file, bytes).map(|pointer| pointer & !1)
+}
+
+/// [`main_vma`] with the mode bit of the pointer the runtime is handed.
+fn main_pointer(file: &object::File, bytes: &[u8]) -> Option<u64> {
     if file.architecture() != object::Architecture::Arm {
         return None;
     }
-    let entry = file.entry();
-    // A Thumb `_start` (the mode bit in `e_entry`) is not the shape below.
-    if entry == 0 || entry & 1 != 0 {
+    let (entry, thumb) = (file.entry() & !1, file.entry() & 1 != 0);
+    if entry == 0 || super::arm_main_target_raw(file, file.entry()).is_some() {
         return None;
     }
     let stub = libc_start_main_stub(file, bytes)?;
     let (sec_addr, data) = super::section_bytes_containing(file, entry)?;
     let start = (entry - sec_addr) as usize;
     let end = (start + WINDOW as usize).min(data.len());
-    let vma = decode_window(file, entry, data.get(start..end)?, stub)? & !1;
+    let window = data.get(start..end)?;
+    let pointer = if thumb { decode_thumb_window(file, entry, window, stub)? } else { decode_window(file, entry, window, stub)? };
+    let vma = pointer & !1;
     if vma == entry || !in_executable_section(&executable_sections(file), vma) {
         return None;
     }
     if existing_function_addrs(file, bytes).binary_search(&vma).is_ok() {
         return None;
     }
-    Some(vma)
+    Some(pointer)
+}
+
+/// The pool word `_start` loads into `r0` and then uses as a GOT offset, in either
+/// instruction set: the offset of the slot that holds `main`.
+pub(super) fn main_pool_word(window: &[u8], entry: u64, le: bool) -> Option<u64> {
+    if entry & 1 == 0 {
+        return window.chunks_exact(4).enumerate().find_map(|(i, insn)| {
+            let pool = ldr_literal(super::read_u32(insn, le), entry + 4 * i as u64, 0)?;
+            let next = window.get(4 * i + 4..4 * i + 8)?;
+            is_ldr_reg_offset_r0(super::read_u32(next, le)).then_some(pool)
+        });
+    }
+    thumb_steps(window, entry & !1, le).find_map(|(_, step)| match step {
+        ThumbStep::Pool { word, indexed: true } => Some(word),
+        _ => None,
+    })
+}
+
+/// The instructions of a Thumb `_start` that matter.
+enum ThumbStep {
+    /// `ldr r0,[pc,#imm]`, and whether `ldr.w r0,[rN,r0]` follows it.
+    Pool { word: u64, indexed: bool },
+    Call(u64),
+    Other,
+}
+
+fn thumb_steps(window: &[u8], entry: u64, le: bool) -> impl Iterator<Item = (u64, ThumbStep)> + '_ {
+    let half = move |at: usize| {
+        let b: [u8; 2] = window.get(at..at + 2)?.try_into().ok()?;
+        Some(u32::from(if le { u16::from_le_bytes(b) } else { u16::from_be_bytes(b) }))
+    };
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        let (here, pc) = (entry + at as u64, (entry + at as u64 + 4) & !3);
+        let first = half(at)?;
+        let wide = first >> 11 >= 0x1d;
+        let second = if wide { half(at + 2)? } else { 0 };
+        at += if wide { 4 } else { 2 };
+        let indexed = half(at).is_some_and(|h| h & 0xfff0 == 0xf850) && half(at + 2) == Some(0);
+        let step = match (first, second) {
+            (0x4800..=0x48ff, _) => ThumbStep::Pool { word: pc + u64::from(first & 0xff) * 4, indexed },
+            (0xf8df, 0..=0xfff) => ThumbStep::Pool { word: pc + u64::from(second), indexed },
+            // `bl` stays in Thumb, `blx` counts from the word-aligned address.
+            (0xf000..=0xf7ff, 0xc000..=0xffff) => {
+                let bit = |v: u32, n: u32| v >> n & 1;
+                let (s, exchange) = (bit(first, 10), bit(second, 12) == 0);
+                let (i1, i2) = (1 ^ s ^ bit(second, 13), 1 ^ s ^ bit(second, 11));
+                let raw = s << 24 | i1 << 23 | i2 << 22 | (first & 0x3ff) << 12 | (second & 0x7ff) << 1;
+                let away = i64::from((raw << 7) as i32 >> 7);
+                ThumbStep::Call(if exchange { pc } else { here + 4 }.wrapping_add_signed(away))
+            }
+            _ => ThumbStep::Other,
+        };
+        Some((here, step))
+    })
+}
+
+/// [`decode_window`] for a Thumb `_start`.
+fn decode_thumb_window(file: &object::File, entry: u64, window: &[u8], stub: u64) -> Option<u64> {
+    let le = file.is_little_endian();
+    let mut pool = None;
+    for (_, step) in thumb_steps(window, entry, le) {
+        match step {
+            ThumbStep::Pool { word, indexed } => pool = Some((word, indexed)),
+            ThumbStep::Call(to) if to == stub => {
+                let (at, indexed) = pool?;
+                let word = u64::from(read_word_at(file, at, le)?);
+                return if indexed {
+                    let got = file.section_by_name(".got")?.address();
+                    read_word_at(file, got.checked_add(word)?, le).map(u64::from)
+                } else {
+                    Some(word)
+                };
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Walk the `_start` window as A32 instructions, remembering the most recent
@@ -231,6 +323,17 @@ mod tests {
     #[test]
     fn claims_main_from_a_statically_filled_got_slot() {
         assert_eq!(claim("armlibcmain_got_le32"), Some(0x10518));
+    }
+
+    /// `ldr r0,[pc,#16]; ldr.w r0,[r10,r0]; blx` as Ubuntu's Thumb crt1 has them.
+    #[test]
+    fn decodes_a_thumb_start() {
+        let window = [0x04, 0x48, 0x5a, 0xf8, 0x00, 0x00, 0xff, 0xf7, 0xa6, 0xef];
+        let steps: Vec<_> = thumb_steps(&window, 0x10422, true).collect();
+        assert!(matches!(steps[0], (0x10422, ThumbStep::Pool { word: 0x10434, indexed: true })));
+        assert!(matches!(steps[1], (0x10424, ThumbStep::Other)));
+        assert!(matches!(steps[2], (0x10428, ThumbStep::Call(0x10378))));
+        assert_eq!(main_pool_word(&window, 0x10423, true), Some(0x10434));
     }
 
     /// The refusal that keeps this off the PIE ARM images oracle 4 already

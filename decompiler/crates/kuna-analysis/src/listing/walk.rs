@@ -780,9 +780,13 @@ fn walk_carried(
     let jumps = jumps.as_ref();
     loop {
         walk_items(ctx, &mut modes, jumps, std::mem::take(&mut resumed), func_worklist, sinks);
-        while let Some(entry) = func_worklist.pop() {
-            if visited_funcs.insert(entry) {
-                let start = vec![(entry, modes.entry(entry))];
+        // A call may still state the mode of an entry that nothing states yet: those wait.
+        let mut unstated = Vec::new();
+        while let Some(entry) = func_worklist.pop().or_else(|| unstated.pop()) {
+            if !func_worklist.is_empty() && !modes.states(entry) {
+                unstated.push(entry);
+            } else if visited_funcs.insert(entry) {
+                let start = vec![(entry, modes.entry(arch, ctx.code_space, entry))];
                 walk_items(ctx, &mut modes, jumps, start, func_worklist, sinks);
             }
         }

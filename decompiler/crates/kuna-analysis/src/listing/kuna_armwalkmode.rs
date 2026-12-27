@@ -58,6 +58,8 @@ pub(super) const RETURN_SEARCH_LIMIT: usize = 1 << 16;
 pub(super) struct ArmWalkMode {
     field: ModeField,
     roots: BTreeMap<u64, u32>,
+    /// The sections whose bytes say their instruction set.
+    sections: Vec<(u64, u64, u32)>,
 }
 
 /// The SLEIGH `TMode` field shared by the object and raw ARM walks.
@@ -238,12 +240,14 @@ impl ArmWalkMode {
             .map(|sym| sym.address())
             .chain(std::iter::once(file.entry()))
             .chain(crate::analyzers::entry::dynamic_function_pointers(file))
+            .chain(crate::analyzers::entry::arm_main_target_raw(file, file.entry()))
             .filter(|&at| at != 0)
             .collect();
         // Where an address is stated both ways, the Thumb bit was set on purpose.
         stated.sort_unstable_by_key(|at| at & 1);
         let roots = stated.into_iter().map(|at| (at & !1, (at & 1) as u32)).collect();
-        Some(ArmWalkMode { field: ModeField::from_arch(arch)?, roots })
+        let sections = crate::analyzers::entry::kuna_armbasemode::base_modes(file);
+        Some(ArmWalkMode { field: ModeField::from_arch(arch)?, roots, sections })
     }
 
     /// The per-walk state.
@@ -276,9 +280,19 @@ pub(super) struct WalkModes<'a> {
 }
 
 impl WalkModes<'_> {
-    /// The carried mode of a function entry: a root's own, else its call's.
-    pub fn entry(&self, at: u64) -> Option<u32> {
-        self.mode.roots.get(&at).or_else(|| self.calls.get(&at)).copied()
+    /// Does a root or a call seen so far state the mode of the entry `at`?
+    pub fn states(&self, at: u64) -> bool {
+        self.mode.roots.contains_key(&at) || self.calls.contains_key(&at)
+    }
+
+    /// The carried mode of a function entry: a root's own, else its call's, else the
+    /// database's where the bytes of its section say the same.
+    pub fn entry(&self, arch: &Architecture, space: &Rc<AddrSpace>, at: u64) -> Option<u32> {
+        let stated = self.mode.roots.get(&at).or_else(|| self.calls.get(&at)).copied();
+        stated.or_else(|| {
+            let &(.., mode) = self.mode.sections.iter().find(|s| (s.0..s.1).contains(&at))?;
+            (self.database_mode(arch, space, at) == mode).then_some(mode)
+        })
     }
 
     /// The mode `at`, a successor of an instruction decoded in `mode`, takes.
