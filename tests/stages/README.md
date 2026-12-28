@@ -1146,7 +1146,9 @@ table, where it was a call of the one entry that was read. A table whose rows en
 in nulls and a switch whose mask is wider than its table are still switches.
 `kuna-parttable-labels.xml` checks that two more such tables stay switches: the
 labels of a computed `goto` in writable memory, and an object file's constant
-table in `.data.rel.ro`.
+table in `.data.rel.ro`. `kuna-labeltabletail.xml` checks that such a table ends at
+its last label where a dynamic section follows it, whose small numbers were read as
+addresses, and that a table whose index the code checks keeps every row.
 
 `kuna-hiddenret-negative-a64.xml` checks that a small negative number left in `x8`
 is not the first argument of a call to an unknown function, while the address of a
