@@ -2478,3 +2478,5 @@ the high four bytes on a big-endian target.
 
 `kuna-arcompact.xml` checks two things of ARCompact code: a zero-overhead loop whose end
 another path branches to, and helpers that save and restore registers for their callers.
+`kuna-choicestore.xml` checks that a value is read behind a store that may change it,
+where two choices in a row move the store's pointer.
