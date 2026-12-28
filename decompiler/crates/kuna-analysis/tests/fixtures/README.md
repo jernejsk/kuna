@@ -4649,3 +4649,11 @@ takes them. Used by `kuna-cli/tests/calleereadarg_forwarded.rs`.
 `recursivefloat_i386.c` (Homebrew clang 22.1, recipe in the file). `last` returns what it
 got from itself or from a function pointer, and copies a double behind the call; `store`
 reads the result. Used by `kuna-cli/tests/x87_empty_return.rs`.
+## switchonly_pe_i386
+
+`switchonly_pe_i386.exe` (2048 bytes, SHA-256
+`323eb138805acc00581a3fab3bec8e4c3a5ab87d414ae2e8834ccf291c575e5e`) is built from `switchonly_pe_i386.s` with the
+commands in its first comment (clang 22.1.2, LLD 21.1.8). Only the cases of a `switch` call its functions `moves`
+(0x401040) and `adds` (0x401060), and in each the instruction before the frame is made ends in the byte of a `ret`.
+`picks` (0x4010a0) jumps through a table of the three functions behind it, which nothing else names. Used by
+`kuna-console/tests/verify_falseentry.rs`.
