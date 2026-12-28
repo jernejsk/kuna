@@ -2484,3 +2484,5 @@ another path branches to, and helpers that save and restore registers for their 
 where two choices in a row move the store's pointer.
 `kuna-pushedarray.xml` checks that an indexed array in the eight bytes of a `push rax` is one
 array and that no value of the pushed register is printed.
+`kuna-pointerstep.xml` checks that a pointer declared `struct record *` that code moves by 8
+bytes is stepped by 8 bytes in C too, not by one record.
