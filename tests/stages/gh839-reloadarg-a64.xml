@@ -49,5 +49,5 @@ e0031faab30340f966000094e00313aaf30b40f9fd7bc2a862000014
 </script>
 <stringmatch name="GH839-A64 #1: fa1 and fa4 pass the saved frame pointer" min="2" max="2">  use\(v1\); // tail-call</stringmatch>
 <stringmatch name="GH839-A64 #2: fa2 prints the saved frame pointer" min="1" max="1">printf\("%d %p\\n",a0,v1\);</stringmatch>
-<stringmatch name="GH839-A64 #3: fa3 passes the saved frame pointer" min="1" max="1">use3\(&amp;Stackfffffffffffffff0,v1\);</stringmatch>
+<stringmatch name="GH839-A64 #3: fa3 passes the saved frame pointer and the return address" min="1" max="1">use3\(&amp;Stackfffffffffffffff0,v1,v2\);</stringmatch>
 </decompilertest>

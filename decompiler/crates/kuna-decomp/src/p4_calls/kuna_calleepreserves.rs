@@ -125,6 +125,7 @@ pub fn seed_callee_preserves(
     crate::kuna_rustabi::seed_callee_write_probe(arch, data);
     crate::p4_calls::kuna_argkeep::seed(arch, data);
     crate::p4_calls::kuna_savedslot::seed(arch, data);
+    crate::p4_calls::kuna_linkvalue::seed(arch, data);
 }
 
 /// Does the decoded body of `fc`'s callee prove it never writes

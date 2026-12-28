@@ -1707,6 +1707,9 @@ mod signed_result_cli;
 #[path = "second_register_cli.rs"]
 mod second_register_cli;
 
+#[path = "return_address_cli.rs"]
+mod return_address_cli;
+
 #[path = "split_result_cli.rs"]
 mod split_result_cli;
 

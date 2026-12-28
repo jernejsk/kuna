@@ -3402,6 +3402,7 @@ impl AncestorRealistic {
                     Some(v) => v,
                     None => return AncestorCmd::PopSolid,
                 };
+                let mut reader = op;
                 loop {
                     let v_marked = fd.vbank().get(curvn).map(|v| v.is_mark()).unwrap_or(false);
                     let v_input = fd.vbank().get(curvn).map(|v| v.is_input()).unwrap_or(false);
@@ -3410,6 +3411,10 @@ impl AncestorRealistic {
                         && (!fd.vbank().get(curvn).map(|v| v.is_direct_write()).unwrap_or(false)
                             || self.forbids(fd, curvn))
                     {
+                        // (kuna) `mov x1,x30`: the return address is the value.
+                        if crate::p4_calls::kuna_linkvalue::meant(fd, reader) {
+                            return AncestorCmd::PopSolid;
+                        }
                         return AncestorCmd::PopFail;
                     }
                     let curdef = fd.vbank().get(curvn).and_then(|v| v.get_def());
@@ -3422,6 +3427,7 @@ impl AncestorRealistic {
                         Some(d) => d,
                         None => break,
                     };
+                    reader = op2;
                     let opc = fd.obank().get(op2).map(|o| o.code());
                     if opc == Some(OpCode::CPUI_COPY) || opc == Some(OpCode::CPUI_SUBPIECE) {
                         curvn = fd.obank().get(op2).and_then(|o| o.get_in(0)).unwrap_or(curvn);

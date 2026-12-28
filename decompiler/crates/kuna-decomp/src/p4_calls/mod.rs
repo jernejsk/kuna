@@ -24,6 +24,7 @@ pub mod kuna_devicereadreturn; // (kuna) what a device register held before a wr
 pub mod kuna_boolargs; // (kuna) an argument its callee tests one byte of
 pub mod kuna_setforcall; // (kuna) a register written for a call is its argument
 pub mod kuna_surearg; // (kuna) a certain argument register behind empty ones
+pub mod kuna_linkvalue; // (kuna) the return address as an argument or a result
 pub mod kuna_savedslot; // (kuna) a register the prologue saves is no stack argument
 pub mod kuna_quotientreturn; // (kuna) a division's quotient is no return value when the float return is computed from its remainder
 pub mod kuna_floatlane; // (kuna) an x86-64 float return is the low lane of xmm0, not the register half around it

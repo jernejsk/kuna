@@ -726,6 +726,9 @@ pub struct Funcdata {
     /// (kuna) The instructions that save the return address with other registers
     /// ([`crate::p4_calls::kuna_savedslot`]).
     kuna_prologue_saves: std::collections::BTreeSet<u64>,
+    /// (kuna) The instructions that move the link register into another register to stay
+    /// ([`crate::p4_calls::kuna_linkvalue`]).
+    kuna_link_moves: std::collections::BTreeSet<u64>,
     /// (kuna `argkeep`) Per direct CALL op, the registers this function's own code reads
     /// after it without having written them.
     kuna_argkeep_own: std::collections::HashMap<crate::context::OpId, Vec<(int4, u64, int4)>>,
@@ -1238,6 +1241,7 @@ impl Funcdata {
             kuna_argkeep_trees: std::collections::HashMap::new(),
             kuna_argkeep_carried: std::collections::HashMap::new(),
             kuna_prologue_saves: std::collections::BTreeSet::new(),
+            kuna_link_moves: std::collections::BTreeSet::new(),
             kuna_argkeep_own: std::collections::HashMap::new(),
             kuna_cleared: std::collections::HashMap::new(),
             kuna_held_slots: std::collections::HashMap::new(),
@@ -1750,6 +1754,16 @@ impl Funcdata {
     /// (kuna `argkeep`) Does some carried register reach the CALL `op`?
     pub fn kuna_argkeep_is_reader(&self, op: crate::context::OpId) -> bool {
         self.kuna_argkeep_readers.contains(&op)
+    }
+
+    /// (kuna) Record the moves of the link register ([`crate::p4_calls::kuna_linkvalue`]).
+    pub fn kuna_set_link_moves(&mut self, moves: std::collections::BTreeSet<u64>) {
+        self.kuna_link_moves = moves;
+    }
+
+    /// (kuna) See [`Self::kuna_set_link_moves`].
+    pub fn kuna_link_moves(&self) -> &std::collections::BTreeSet<u64> {
+        &self.kuna_link_moves
     }
 
     /// (kuna) Record the prologue's saves ([`crate::p4_calls::kuna_savedslot`]).

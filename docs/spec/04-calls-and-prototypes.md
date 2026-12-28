@@ -3065,6 +3065,13 @@ classified:
   second register (`CalleeEntryDead::consumes_low_byte`).
   `kuna-cli/tests/known_callee_cli.rs` pins the three.
 
+  (kuna) The link register is no parameter, so its entry value was refused as an
+  argument and as a result: `trace(a, __builtin_return_address(0))` printed as
+  `trace(0)`. An instruction that moves the link register into another register
+  means the value (`kuna_linkvalue.rs`). One that loads it from the stack does not
+  (`pop {r0}; bx r0`), and neither does a move that is undone later.
+  `kuna-cli/tests/return_address_cli.rs` pins the moves.
+
   (kuna) Where both bodies speak for a value, the other call that uses it does
   not count against it in `checkCallDoubleUse`
   (`decompiler/crates/kuna-decomp/src/substrate/funcdata_varnode.rs
