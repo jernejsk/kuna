@@ -493,6 +493,11 @@ impl CalleeReturnWrites {
         self.stopped_short
     }
 
+    /// Did it stop at a returning call, not at its bounds? What lies behind the bounds is unknown.
+    pub fn stopped_at_call(&self) -> bool {
+        self.stopped_short && self.call_facts.last().is_some_and(|&(_, terminal)| !terminal)
+    }
+
     /// The direct call targets the walk met, each with whether it was read as
     /// a no-return call.
     pub(crate) fn call_facts(&self) -> &[(Address, bool)] {

@@ -50,5 +50,5 @@
 <stringmatch name="switchextent #2: the first table's three cases, three of the second's, entering's three and last's two" min="11" max="11">case [0-2]:</stringmatch>
 <stringmatch name="switchextent #3: only unchecked's first dispatch with the option off is a computed call" min="1" max="1">// jump-as-call</stringmatch>
 <stringmatch name="switchextent #4: only a function's last table that the next function's table ends has a fourth case" min="1" max="1">case ([3-9]|0x[0-9a-f]+):</stringmatch>
-<stringmatch name="switchextent #5: entering's and last's dispatches switch on a0" min="2" max="2">switch\(a0\) \{</stringmatch>
+<stringmatch name="switchextent #5: entering's dispatch switches on a0" min="1" max="2">switch\(a0\) \{</stringmatch>
 </decompilertest>

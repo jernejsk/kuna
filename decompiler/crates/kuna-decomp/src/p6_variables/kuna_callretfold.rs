@@ -371,7 +371,7 @@ fn print_point_is_order_safe(data: &Funcdata, call: OpId, use_op: OpId) -> bool 
 /// `p->f >> g(p)` leaves it to the C compiler whether `g` has stored `p->f` yet.
 fn callee_stores(data: &Funcdata, call: OpId) -> bool {
     let entry = data.get_call_specs_index(call).map(|i| data.get_call_specs(i).get_entry_address()).filter(|entry| !entry.is_invalid());
-    entry.and_then(|entry| data.kuna_callee_ret_writes(entry)).is_some_and(|w| !w.store_spaces().is_empty() || w.stopped_at_call())
+    entry.and_then(|entry| data.kuna_callee_ret_writes(entry)).is_some_and(|w| !w.store_spaces().is_empty() || w.stopped_short())
 }
 
 /// Follow only expressions evaluated inside this statement, declining on exhaustion.

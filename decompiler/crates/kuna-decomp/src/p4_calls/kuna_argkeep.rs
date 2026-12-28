@@ -190,7 +190,7 @@ pub fn seed(arch: &mut Architecture, data: &mut Funcdata) {
         let Some(entry) = local_callee(fc) else { continue };
         cleared.push((fc.get_op(), cleared_before(data, fc.get_op())));
         let Some(w) = data.kuna_callee_ret_writes(entry) else { continue };
-        if !w.is_complete() && !w.stopped_short() {
+        if !w.is_complete() && !w.stopped_at_call() {
             continue;
         }
         let Some(model) = model_of(data, fc) else { continue };

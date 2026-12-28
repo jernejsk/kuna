@@ -455,6 +455,7 @@ pub fn scan_partition(listing: &Listing, wide: bool, candidates: &BTreeSet<u64>,
             continues: super::kuna_poolextents::falls_through_with(insn, &returns, true),
             filler: !insn.mnemonic.is_empty() && filler(insn.mnemonic.as_str(), &insn.operands, wide),
             cases,
+            tabled: false,
         })
     };
     interior_entries(candidates, &BTreeSet::new(), vouched, step)
