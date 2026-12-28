@@ -2155,7 +2155,9 @@ created are the same.
 `kuna-pushedslot.xml` checks that a store into the upper half of a frame slot, which a
 wider write filled before, stays when that half's address goes to a call, and that a
 slot `push rax` only made room with is cut into the locals stored in it, which have no
-value before their own first store. A value stored there and read stays.
+value before their own first store. A value stored there and read stays, and so does a
+register that a `mov` stored: it made no room. A pair whose first half's address goes to a
+call is one object and is not cut.
 
 `kuna-pushedvalue.xml` checks that a double stored in a 32-bit stack slot reaches the reads
 of its halves, and a callee, where a later push or store covers a part of the slot. #2: a
@@ -2480,3 +2482,5 @@ the high four bytes on a big-endian target.
 another path branches to, and helpers that save and restore registers for their callers.
 `kuna-choicestore.xml` checks that a value is read behind a store that may change it,
 where two choices in a row move the store's pointer.
+`kuna-pushedarray.xml` checks that an indexed array in the eight bytes of a `push rax` is one
+array and that no value of the pushed register is printed.
