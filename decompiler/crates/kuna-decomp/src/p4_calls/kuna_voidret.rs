@@ -1969,7 +1969,10 @@ fn score_trial(
         return false;
     }
     let left = live.iter().filter(|&&r| leaves_argument(data, r, slot)).count();
-    if left == live.len() || (left > 0 && !data.kuna_return_computed_with()) {
+    // An argument that every return copies onto itself, as ARM does, is `return x;`
+    // ([`returns_its_argument`]).
+    let bare = |r: crate::context::OpId| data.obank().get(r).and_then(|o| o.get_in(slot)).and_then(|vn| data.vbank().get(vn)).is_some_and(|v| v.is_input());
+    if (left == live.len() && live.iter().all(|&r| bare(r))) || (left > 0 && left < live.len() && !data.kuna_return_computed_with()) {
         return false;
     }
     let every = live.iter().all(|&r| {

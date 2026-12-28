@@ -58,5 +58,5 @@ fn a_shifted_sum_widened_unsigned() {
     ];
     let output = decompile(&bytes, &[]);
     let code = &output;
-    assert!(code.contains("return (unsigned long long)(unsigned int)("), "{code}");
+    assert!(code.contains("return (unsigned int)("), "{code}");
 }

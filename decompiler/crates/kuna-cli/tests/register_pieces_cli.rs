@@ -22,5 +22,5 @@ fn a_partial_write_of_the_return_register_is_joined_back() {
         "0x10000", "--entry", "0x10000", "--sleighpath", specs.to_str().unwrap(),
     ]);
     assert_eq!(status, 0, "{stderr}");
-    assert!(stdout.contains("& 0xffff0000 | (unsigned int)v1 & 0xffff;"), "{stdout}");
+    assert!(stdout.contains("v1 = (unsigned int)v1 & 0xffff0000 | (unsigned int)(((unsigned short)v1 | 0x3c) & "), "{stdout}");
 }

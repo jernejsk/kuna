@@ -3422,7 +3422,7 @@ pub fn arm_entry_thumb_hint(file: &object::File, bytes: &[u8]) -> Option<u64> {
             || !crate::loader::arm_markers::scan_arm_markers(file).context_paints.is_empty()
             || !crate::analyzers::entry::cortexm_thumb_paints(file, true).is_empty()
             || crate::loader::kuna_armfloatabi::thumb_only(file)
-            || crate::analyzers::entry::thumb_entry_paints(file).iter().any(|paint| paint.addr <= file.entry())
+            || crate::analyzers::entry::arm_main_target_raw(file, file.entry()).is_some_and(|main| main & 1 == 1 && main <= file.entry())
         {
             return None;
         }
@@ -4307,7 +4307,8 @@ mod tests {
     }
 
     /// An ELF's odd `e_entry` seeds the walk only where nothing else states an
-    /// instruction set: `entrymain_arm` holds no function or mapping symbol,
+    /// instruction set: `entrymain_arm` holds no function or mapping symbol, but the
+    /// modes of its sections are painted already (`kuna_armbasemode`),
     /// `arm_thumb_linked_le32` holds both, the entry of `armpoolgrid_le32` is
     /// even, and `cortexm_ccm_vectors_le32` holds a Cortex-M vector table. The
     /// Thumb `main` of `armfloat_libm_hard` lies before its entry, so a copy
@@ -4315,7 +4316,8 @@ mod tests {
     #[test]
     fn a_bare_elf_s_thumb_entry_seeds_the_entry_walk() {
         for (name, seed) in [
-            ("entrymain_arm", Some(0x3dc)),
+            ("entrymain_arm", None),
+            ("arm_interwork_thumb_entry_le32", Some(0x20000c0)),
             ("arm_thumb_linked_le32", None),
             ("armpoolgrid_le32", None),
             ("cortexm_ccm_vectors_le32", None),

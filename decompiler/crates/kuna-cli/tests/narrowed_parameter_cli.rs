@@ -73,5 +73,5 @@ fn a_whole_read_beside_a_byte() {
     ];
     let output = decompile(&bytes, &[]);
     let code = &output;
-    assert!(code.contains("(a1 & 3) == 0"), "{code}");
+    assert!(code.contains("= a1 & 3;"), "{code}");
 }

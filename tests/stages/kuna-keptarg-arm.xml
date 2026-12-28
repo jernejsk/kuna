@@ -22,7 +22,7 @@
 <com>print C</com>
 </script>
 <stringmatch name="keptarg-arm #1: a tail call's result beside the kept argument is returned" min="1" max="1">^int keep_or_call\(int a0,unsigned int a1\)$</stringmatch>
-<stringmatch name="keptarg-arm #2: the path that leaves the argument in place returns it" min="2" max="2">^ +return a0;$</stringmatch>
+<stringmatch name="keptarg-arm #2: the path that leaves the argument in place returns it" min="3" max="3">^ +return a0;$</stringmatch>
 <stringmatch name="keptarg-arm #3: a pointer stored through and kept is returned" min="1" max="1">^int \* store_or_call\(int \*a0,int a1\)$</stringmatch>
-<stringmatch name="keptarg-arm #4: a function that never changes the register stays void" min="1" max="1">^void store_only\(int \*a0,int a1\)</stringmatch>
+<stringmatch name="keptarg-arm #4: a function that never changes the register returns the argument to a caller that reads it" min="1" max="1">^int \* store_only\(int \*a0,int a1\)</stringmatch>
 </decompilertest>

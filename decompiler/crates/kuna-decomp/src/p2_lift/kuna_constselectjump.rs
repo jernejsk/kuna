@@ -258,10 +258,12 @@ fn fixed_value(fd: &Funcdata, vn: VarnodeId, at: &Address, writable: bool, reads
     if v.is_constant() {
         return Some(v.get_offset());
     }
+    // An offset behind the table's end reads as 0: on the first path into a loop the index may
+    // still be one that the check refuses, and the row holds the place until the others are known.
     let read = |address: &Address| {
         let flags = fd.get_arch().query_global_properties(address, size, at) & (varnode_flags::readonly | varnode_flags::volatil);
         let register = address.get_space().is_none_or(|space| Some(space.get_index()) != fd.get_arch().manage().get_default_data_space().map(|space| space.get_index()));
-        (flags == varnode_flags::readonly || writable && flags == 0 && !register).then(|| fd.get_arch().get_load_image_value(address, size).ok()).flatten()
+        (flags == varnode_flags::readonly || writable && flags == 0 && !register).then(|| fd.get_arch().get_load_image_value(address, size).ok().or(writable.then_some(0))).flatten()
     };
     let Some(op) = v.get_def().and_then(|def| fd.obank().get(def)) else {
         *reads += 1;
