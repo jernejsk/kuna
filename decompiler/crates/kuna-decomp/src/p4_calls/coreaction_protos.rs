@@ -1705,7 +1705,8 @@ impl Action for ActionActiveReturn {
                 continue;
             }
             crate::p4_calls::kuna_splitresult::join_pieces(fc, data);
-            let trialvn = check_output_trial_use(fc, data);
+            let mut trialvn = check_output_trial_use(fc, data);
+            crate::kuna_highbyteret::widen_trial(data, fc, &mut trialvn);
             let _ = fc.derive_output_map_self(&manager_rc);
             build_output_from_trials(fc, data, &trialvn);
             crate::p4_calls::kuna_passthrough::return_result_directly(data, fc.get_op());
