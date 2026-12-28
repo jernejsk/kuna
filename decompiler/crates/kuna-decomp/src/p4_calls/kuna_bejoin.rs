@@ -210,9 +210,8 @@ pub fn keep_proven_pair(data: &Funcdata, active: &mut ParamActive, return_ops: &
 
 /// Mark `pair`'s two output trials active when each is one trial of
 /// `active` and every live RETURN of `return_ops` reads both as values the
-/// function wrote; with `computed`, not when either holds what a call left
-/// there (an indirect creation, which the output model never joins) or, on
-/// some path, the register's own entry value ([`written_on_every_path`]).
+/// function wrote; with `computed`, not when either holds, on some path, what
+/// a call left there or the register's own entry value ([`written_on_every_path`]).
 pub(crate) fn mark_written_pair(data: &Funcdata, active: &mut ParamActive, return_ops: &[OpId], pair: &WidePair, computed: bool) {
     let mut indices = Vec::new();
     for (address, size) in [&pair.hi, &pair.lo] {
@@ -223,9 +222,6 @@ pub(crate) fn mark_written_pair(data: &Funcdata, active: &mut ParamActive, retur
             })
             .collect();
         let [index] = matching[..] else { return };
-        if computed && active.get_trial(index).is_ind_create_formed() {
-            return;
-        }
         indices.push(index);
     }
     if indices[0] == indices[1] {
@@ -254,13 +250,16 @@ pub(crate) fn mark_written_pair(data: &Funcdata, active: &mut ParamActive, retur
         return;
     }
     for index in indices {
+        // The output model joins no trial that a call may have set.
+        active.get_trial_mut(index).clear_ind_create_formed();
         active.get_trial_mut(index).mark_active();
     }
 }
 
 /// Does every definition of `vn` reached back through choices and indirect
 /// effects write it? Not when one is the register's entry value or what a
-/// call left there.
+/// call left there, but for a callee proven to return the pair: both words of
+/// its result are values (`return x ? g() : a * b` with one epilogue).
 fn written_on_every_path(data: &Funcdata, vn: VarnodeId) -> bool {
     let mut seen: BTreeSet<VarnodeId> = BTreeSet::new();
     let mut work = vec![vn];
@@ -275,12 +274,23 @@ fn written_on_every_path(data: &Funcdata, vn: VarnodeId) -> bool {
         let Some(op) = v.get_def().and_then(|d| data.obank().get(d)) else { return false };
         match op.code() {
             OpCode::CPUI_MULTIEQUAL => work.extend((0..op.num_input()).filter_map(|i| op.get_in(i))),
-            OpCode::CPUI_INDIRECT if op.is_indirect_creation() => return false,
+            OpCode::CPUI_INDIRECT if op.is_indirect_creation() => {
+                if !left_by_wide_callee(data, op) {
+                    return false;
+                }
+            }
             OpCode::CPUI_INDIRECT => work.extend(op.get_in(0)),
             _ => {}
         }
     }
     true
+}
+
+/// Is `creation` a word of the result of a callee proven to return the pair?
+fn left_by_wide_callee(data: &Funcdata, creation: &crate::op::PcodeOp) -> bool {
+    let call = creation.get_in(1).and_then(|vn| data.vbank().get(vn)).map(|vn| OpId::from(slotmap::KeyData::from_ffi(vn.get_offset())));
+    call.and_then(|call| data.get_call_specs_index(call))
+        .is_some_and(|i| evidence::proven(data, data.get_call_specs(i).get_entry_address()))
 }
 
 /// Is the function being decompiled proven, under a proof mode, to return its

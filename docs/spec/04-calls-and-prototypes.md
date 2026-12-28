@@ -4380,7 +4380,9 @@ including the SPARC register-window controls in the regression.
 result: 392 of the 393 functions that did so among 4,200 compiled ones returned 64
 bits. That is proof by itself (`kuna_bejoin/unread.rs (leaves_low_word)`), found by a data flow over
 the instructions, loops included. A comparison with an addend (the carry) and the shift that makes
-the sign are no reads.
+the sign are no reads. What a call left in `r12` counts for nothing, so an epilogue that a
+call's path shares is judged by the other paths, and that path returns the call's own two words
+when the callee is proven to return them (`kuna_bejoin.rs (left_by_wide_callee)`).
 
 (kuna) A low word that a call left behind is not returned beside a high word worked out from
 something else: `(x >> y) - (u32)((u64)x * x >> 33)` shifts and subtracts the first register of
@@ -13543,6 +13545,11 @@ byte of a pair also counts as a parameter's register, and the walk back to the
 value may go as many times deeper as the result has bytes.
 An argument that nothing touched is such a value too: `bx lr` is `return x;` where a caller reads
 the result (`returns_its_argument`, `kuna-cli/tests/returned_argument_cli.rs`).
+Where the other register of a pair is returned as well, the callers read a part of a wider value,
+and the register is kept whole however little of it they read. A result that comes from an
+undeclared callee could be a float in a general register, which keeps the function `void`, but not
+where a caller takes less than four bytes of it, or adds, multiplies, divides, shifts left or
+accesses memory with it (`counts_with`). `kuna-cli/tests/wide_result_cli.rs` pins these.
 
 The trial is returned no wider than the callers read and than every path sets
 (`kuna_voidret.rs (defined_width)`). Heritage sizes the trial by the range the

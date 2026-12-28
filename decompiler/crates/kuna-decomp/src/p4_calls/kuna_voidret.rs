@@ -193,6 +193,8 @@ pub struct Ledger {
     /// it back.
     pub used: BTreeMap<(int4, uintb), Vec<(Address, int4)>>,
     pub used_in_machine_code: BTreeSet<(int4, uintb)>,
+    /// The functions whose result a caller treats as an integer or a pointer ([`counts_with`]).
+    pub counted: BTreeSet<(int4, uintb)>,
     pub forced_before_use: BTreeSet<(int4, uintb)>,
     /// Per function, the callees whose result it returns as it is ([`hands_on`]).
     pub handed: BTreeMap<(int4, uintb), BTreeSet<(int4, uintb)>>,
@@ -356,6 +358,9 @@ pub fn record(arch: &mut Architecture, entry: &Address, data: &Funcdata) {
             None => (used_storage(data, result), data.vbank().get(result).and_then(read_storage)),
         };
         if let Some(used) = used {
+            if used.1 < 4 || counts_with(data, result) {
+                arch.kuna_voidret.counted.insert(callee);
+            }
             file_use(arch, callee, used);
         }
         // A `calleesets` result the callee is proven to set is its own.
@@ -908,6 +913,31 @@ fn file_word(arch: &mut Architecture, own: (int4, uintb), word: Option<(Address,
 /// word the unsigned vote retypes.
 fn widens(storage: &(Address, int4), word: &(Address, int4, bool)) -> bool {
     crate::kuna_zextreturn::wider_over(&storage.0, storage.1, &word.0, word.1) && (storage.1 > 4 || word.2)
+}
+
+/// Does `data` do with the call result `out` what no float's bits are used for: add, multiply,
+/// divide, shift left, or access memory through it? A sign or an exponent is masked, shifted
+/// right and compared.
+fn counts_with(data: &Funcdata, out: crate::context::VarnodeId) -> bool {
+    use kuna_num::opcodes::OpCode::*;
+    let mut work = vec![out];
+    let mut seen = BTreeSet::new();
+    while let Some(v) = work.pop() {
+        if !seen.insert(v) || seen.len() > 64 {
+            continue;
+        }
+        let Some(node) = data.vbank().get(v) else { continue };
+        for op in node.descend_iter().filter_map(|r| data.obank().get(r)).filter(|o| !o.is_dead()) {
+            match op.code() {
+                CPUI_COPY | CPUI_CAST | CPUI_MULTIEQUAL => work.extend(op.get_out()),
+                CPUI_INT_ADD | CPUI_INT_SUB | CPUI_INT_MULT | CPUI_INT_DIV | CPUI_INT_SDIV | CPUI_INT_REM | CPUI_INT_SREM
+                | CPUI_INT_LEFT | CPUI_INT_2COMP | CPUI_PTRADD | CPUI_PTRSUB => return true,
+                CPUI_LOAD | CPUI_STORE if op.get_in(1) == Some(v) => return true,
+                _ => {}
+            }
+        }
+    }
+    false
 }
 
 /// The storage of the call result `out` that an operation of `data` computes
@@ -1666,6 +1696,7 @@ pub fn seed(arch: &Architecture, data: &mut Funcdata) {
         arch.kuna_voidret.used.contains_key(&k)
             || arch.kuna_voidret.used_in_machine_code.contains(&k)
     }));
+    data.kuna_set_return_counted(own.is_some_and(|k| arch.kuna_voidret.counted.contains(&k)));
     let Some((addr, size)) =
         own.filter(|_| !withdrawn).and_then(|k| handed_back(arch, k).or_else(|| arch.kuna_voidret.forced.get(&k).cloned()))
     else {
@@ -1944,7 +1975,12 @@ fn score_trial(
     }
     // A value updated a byte at a time is pieced together again after each byte.
     let maxancestor = if settled_by_bytes(data) { maxancestor * size.max(1) } else { maxancestor };
-    let mut width = read_width(data, &addr, size).unwrap_or(size);
+    // With the other register of a pair returned as well, the callers read a part of a value
+    // that is wider than this register, and all of it counts.
+    let pair = (0..active.get_num_trials()).filter(|&j| j != i).map(|j| active.get_trial(j)).any(|other| {
+        other.is_active() && other.get_size() == size && other.get_address().get_space().map(|space| space.get_index()) == addr.get_space().map(|space| space.get_index())
+    });
+    let mut width = if pair { size } else { read_width(data, &addr, size).unwrap_or(size) };
     for &r in live {
         let set = data
             .obank()
@@ -2135,7 +2171,7 @@ fn callee_return(data: &Funcdata, fc: &crate::p4_calls::fspec::FuncCallSpecs) ->
 /// against the callee's real declaration: a relocatable object's `strtod`
 /// printed `unsigned long parse(..) { return strtod(..); }`.  A call through a
 /// pointer is typed by the listing itself.  Either keeps the function as it
-/// was.
+/// was.  It is no float where a caller counts with it ([`counts_with`]).
 fn hands_on_unstated(
     data: &Funcdata,
     addr: &Address,
@@ -2145,7 +2181,7 @@ fn hands_on_unstated(
     slot: int4,
 ) -> bool {
     let cut = callers_width(data, addr, size) > width;
-    let float = may_carry_a_float(data, addr, size);
+    let float = !data.kuna_return_counted() && may_carry_a_float(data, addr, size);
     if !cut && !float {
         return false;
     }

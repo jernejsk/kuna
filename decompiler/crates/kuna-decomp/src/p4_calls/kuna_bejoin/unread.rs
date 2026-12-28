@@ -6,7 +6,8 @@
 //!
 //! The walk is a forward data flow over the instructions from the entry. A comparison (the
 //! carry out of the low word) and an arithmetic shift into the first register (the sign) do
-//! not count as reads. A call leaves its own value in the register, which says nothing.
+//! not count as reads. A call leaves its own value in the register, which says nothing: where
+//! paths meet it leaves the word to the other one, `return x ? g() : a * b` with one epilogue.
 
 use std::collections::BTreeMap;
 
@@ -20,8 +21,11 @@ use crate::architecture::Architecture;
 
 const MAX_INSNS: usize = 16_384;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// Where paths meet, the later of the two counts.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Low {
+    /// What the last call left, not read.
+    Called,
     /// Written since the last call, and not read.
     Unread,
     Other,
@@ -41,7 +45,7 @@ pub(super) fn leaves_low_word(arch: &Architecture, hi: &Key, lo: &Key, entry: &A
     let mut todo = vec![(entry.get_offset(), Low::Other)];
     while let Some((at, state)) = todo.pop() {
         let known = at_start.get(&at).copied();
-        let mut low = if known.is_none_or(|k| k == state) { state } else { Low::Other };
+        let mut low = known.map_or(state, |known| known.max(state));
         if known == Some(low) {
             continue;
         }
@@ -59,7 +63,8 @@ pub(super) fn leaves_low_word(arch: &Architecture, hi: &Key, lo: &Key, entry: &A
                 low = Low::Other;
             }
             match opc {
-                OpCode::CPUI_CALL | OpCode::CPUI_CALLIND | OpCode::CPUI_CALLOTHER => low = Low::Other,
+                OpCode::CPUI_CALL | OpCode::CPUI_CALLIND => low = Low::Called,
+                OpCode::CPUI_CALLOTHER => low = Low::Other,
                 OpCode::CPUI_RETURN => {
                     returns.insert(at, low);
                     falls = false;

@@ -843,6 +843,8 @@ pub struct Funcdata {
     kuna_float_return_withdrawn: bool,
     /// (kuna `voidret`) Whether a caller computes with what this function returns.
     kuna_return_computed_with: bool,
+    /// (kuna `voidret`) Whether a caller treats what this function returns as an integer.
+    kuna_return_counted: bool,
     /// (kuna `floatbits`) An inference pass typed this function's return a
     /// float because its float-register input reaches it only through bit ops.
     kuna_float_bits_return: bool,
@@ -1272,6 +1274,7 @@ impl Funcdata {
             kuna_forced_return_planted: Vec::new(),
             kuna_float_return_withdrawn: false,
             kuna_return_computed_with: false,
+            kuna_return_counted: false,
             kuna_float_bits_return: false,
             kuna_callee_returns: std::collections::BTreeMap::new(),
             kuna_callee_float_bits: std::collections::BTreeSet::new(),
@@ -2253,6 +2256,16 @@ impl Funcdata {
     /// (kuna `voidret`) Record whether a caller computes with what this function returns.
     pub fn kuna_set_return_computed_with(&mut self, computed: bool) {
         self.kuna_return_computed_with = computed;
+    }
+
+    /// (kuna `voidret`) Record whether a caller treats what this function returns as an integer.
+    pub fn kuna_set_return_counted(&mut self, counted: bool) {
+        self.kuna_return_counted = counted;
+    }
+
+    /// (kuna `voidret`) Does a caller treat what this function returns as an integer?
+    pub fn kuna_return_counted(&self) -> bool {
+        self.kuna_return_counted
     }
 
     /// (kuna `voidret`) Does a caller compute with what this function returns?
