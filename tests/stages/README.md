@@ -1632,6 +1632,7 @@ readability defaults measured on the angr `fmt` corpus binary, DIV-34+ in
 | `kuna-devirtualize-sound.xml` | A devirtualized function must not print anything false about its program: loops whose exit tests need more than two observed counter values, branches on memory, globals and pointer arguments, two branches to one label, values across System V calls, two virtual exits into one native epilogue that must run once, a virtual branch decided by a flag a join merged, memory a call writes through a stack-passed pointer and past the first 16 bytes behind a pointer argument. The synthetic `devirt_vm2_x86_64` fixture runs twenty hand-written bytecode programs through one interpreter; three of them report an incomplete program in the header | P2 flow-follow (VM devirtualization) | the default `auto`, one pass (strict correctness fixes) |
 | `kuna-devirtualize-frame.xml` | A read through a computed frame address in a devirtualized function is printed ahead of every direct write of frame storage it may read. The `devirt_frame_x86_64` fixture (gcc -O0 from `devirt_frame_x86_64.c`) is a hand-written Tigress-style interpreter whose program reads `st[i]`, stores the sum to `st[2]` and reads `st[i]` again; the first read printed inside both sums, so the one after the store read `st[2]` back for `i = 2` | P6 implied expressions (`p6_variables/kuna_stackloadcover.rs` `crosses_write`, body policy `loads_before_frame_writes`) | the default `auto`, one pass (strict correctness fix) |
 | `kuna-devirtualize-slot.xml` | A value stays out of a frame slot that a read through a computed frame address may still see. The `devirt_slot_x86_64` fixture (gcc -O0 from `devirt_slot_x86_64.c`) is a hand-written Tigress-style interpreter whose program computes `st[0] & st[1]` and then reads `st[i]`; the AND took `st[1]`'s variable and printed as `v2[1] &= v2[0];` ahead of the read, which returned 8 for `a = 7` where the program returns 16 | P6 merge (`p6_variables/kuna_slotloadorder.rs` `keeps_apart`, in the copy and adjacent merges) | the default `auto`, one pass (strict correctness fix) |
+| `kuna-devirtualize-alias.xml` | a devirtualized body took two pointer arguments to point apart, so `*p` read after a store through `q` kept the value stored through `p`: `two_pointers` in the `devirt_alias_x86_64` fixture printed `return 0xb;`, wrong when `p == q` | P2 flow-follow (`deobf/kuna_devirtalias.rs` `AliasRule`) | the default `auto`, one pass (strict correctness fix) |
 | `kuna-devirtualize-store.xml` | A store into a devirtualized frame through an address the program keeps XOR-ed or offset had no guard, so a later read of the slot kept the value from before it: `store_through_a_keyed_address` and one path of `store_on_each_branch` in the `devirt_store_x86_64` fixture printed `return a0;` where the program returns `a0 + 5` | P3 heritage (`p3_dataflow/kuna_framestores.rs` `mark`, body policy `guard_stack_stores`) | the default `auto`, one pass (strict correctness fix) |
 
 | `kuna-deobfuscate-again.xml` | Setting `option deobfuscate` again and decompiling the same function again printed the raw interpreter: the second recovery read its instructions from the body the first one had installed, and the header of the first result stayed on the page, after `off` too. `sw_writable` of the `devirt_interp_x86_64` fixture is decompiled six times in one session, with the technique named four times and off twice, with and without a new `load function`; two comments the user attached, one the recovered body prints and one the interpreter prints, have to survive all of them | P2 flow-follow (`kuna_deobf.rs` `front` and `clear_stale_warnings`) | `option deobfuscate devirtualize` vs `option deobfuscate off` in one session (strict correctness fix) |
@@ -2148,6 +2149,22 @@ of its halves, and a callee, where a later push or store covers a part of the sl
 
 `kuna-anddistribute.xml` checks `RuleAndDistribute` on gcc -O2 x86-64: a mask over
 an OR of three bit fields moves onto the one field that needs it.
+
+`kuna-delphiregister.xml` checks that a 32-bit Delphi program is read under
+`x86delphi.cspec`, on i386 PE assembly in the fast mode. A `register` function shows
+its parameters in EAX, EDX and ECX and those on the stack, an Int64 result in EDX:EAX
+and a Double in ST0; its callers pass them. A `stdcall` function and an import take
+the stack alone. Before, the registers read as unset variables and
+the calls passed none.
+
+`kuna-delphistack.xml` checks the calls of the same model on assembly in the shape
+Delphi compiles: a nested routine that takes its parent's frame on the stack and the
+call after it, a stack argument after a loop of pushes that clears locals, two calls
+that pop an Int64 above a local, two calls through a class's table that pass their
+object, a call through a pointer between two saved registers, a constructor with a
+`try`, a call through a class's table with a stack argument before a `finally`, a nested
+routine that calls through EBP, a value saved around a call that can pop its own
+return address, and a nested routine that takes the result of a virtual call.
 
 `kuna-crtnames.xml` checks option `crtnames` on two clean-room PE files, i386
 and x64, whose runtime helpers have no symbols. With the option off the i386
