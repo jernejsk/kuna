@@ -866,9 +866,6 @@ impl Action for ActionLateDoNothing {
             if !data.bb_is_do_nothing(bb) {
                 continue;
             }
-            if ActionLateDoNothing::removing_creates_redundancy(data, bb) {
-                continue;
-            }
             if data.bblocks_ref().block(bb).size_out() == 1
                 && data.bblocks_ref().block(bb).get_out(0) == bb
             {
