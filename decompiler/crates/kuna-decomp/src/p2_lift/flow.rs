@@ -4801,6 +4801,7 @@ truncating the fall-through here"
                         &entry,
                         end,
                         super::kuna_switchextent::enum_calls(arch, self.env.translate(), &entry).as_ref(),
+                        super::kuna_switchextent::preserved_registers(arch).as_ref().map(|saved| saved as _),
                     );
                     for (&table, &rows) in arch.kuna_reloc_table_rows.iter() {
                         tables.cases.entry(table).or_insert(rows);
@@ -4822,6 +4823,7 @@ truncating the fall-through here"
                     let later = std::rc::Rc::new(end.map_or_else(Vec::new, |end| {
                         super::kuna_switchextent::later_tables(
                             self.env.translate(), self.env.mapped_flow_image(), &entry, end, table, next_entry,
+                            super::kuna_switchextent::preserved_registers(arch).as_ref().map(|saved| saved as _),
                         )
                     }));
                     if let Some(partial) = shared_partial.as_mut() {
